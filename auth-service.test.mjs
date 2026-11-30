@@ -313,7 +313,7 @@ test("KV 저장소는 삭제 tombstone과 체험 표식에 절대 만료 시각�
   assert.deepEqual(deletes, ["setting:ai-trial-used:pending-user"]);
 });
 
-test("체험은 계정당 한 번만 시작되고 가입 다음 날 밤에 만료된다", async () => {
+test("체험은 계정당 한 번만 시작되고 가입 7일 뒤 밤에 만료된다", async () => {
   const now = Date.parse("2026-01-15T03:00:00.000Z"); // 2026-01-15 12:00 KST
   const user = { id: "google:explicit-trial", status: "active", role: "member", plan: "expired", createdAt: now - 1 };
   const store = memoryStore([user]);

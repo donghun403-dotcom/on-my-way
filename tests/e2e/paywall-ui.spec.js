@@ -239,7 +239,7 @@ test("가입 게이트는 체험 종료 시점·종료 후 조건·결제 수단
 
   const notice = page.locator("#authSheetGateNotice");
   await expect(notice).toBeVisible();
-  await expect(notice).toContainText("가입 다음 날 밤 11시 59분");
+  await expect(notice).toContainText("가입 7일 뒤 밤 11시 59분");
   await expect(notice).toContainText("Pro를 결제해야 AI 기능을 이어서 쓸 수 있어요");
   await expect(notice).toContainText("결제 수단을 받지 않으니");
   await expect(notice).toContainText("원본 내보내기(.md 텍스트), 탈퇴는 계속 무료");

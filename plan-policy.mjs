@@ -68,8 +68,11 @@ export const PLAN_CONFIG = deepFreeze({
     trial: {
       enabled: true,
       // 체험 종료는 "가입 + N시간"이 아니라 달력 경계다. 가입한 날의 endsAfterDays일 뒤,
-      // 그 날 23:59:59.999 KST에 끝난다(resolveTrialEndsAt). 1이면 "가입 다음 날 끝".
-      endsAfterDays: 1,
+      // 그 날 23:59:59.999 KST에 끝난다(resolveTrialEndsAt). 7이면 "가입 7일 뒤 밤에 끝".
+      // 2026-11-20 1 → 7: 핵심 기능(밀린 계획 다시 짜기)은 계획이 밀려 봐야 쓸 수 있는데
+      // 하루 체험에는 밀릴 틈이 없었다. 종료 시각은 가입 때 trialExpiresAt으로 저장되므로
+      // 이 값을 바꿔도 이미 시작한 체험은 늘어나지 않는다.
+      endsAfterDays: 7,
       credits: 15,
     },
     features: {
@@ -214,10 +217,10 @@ function zoneOffsetMs(timestamp, timeZone) {
   return asUtc - Math.floor(timestamp / 1_000) * 1_000;
 }
 
-/* 체험 종료 시각 — 가입한 날의 다음 날 23:59:59.999 (KST).
-   "가입 + 24시간"이 아니라 달력 경계인 이유: 밤 11시에 가입한 사람이 사실상 한 시간짜리
-   체험을 받는 일이 없어야 하고, 종료 시각을 날짜로 말할 수 있어야 가입 화면에 적을 수 있다.
-   그래서 체험 길이는 24~48시간 사이에서 가입 시각에 따라 달라진다.
+/* 체험 종료 시각 — 가입한 날의 endsAfterDays일 뒤 23:59:59.999 (KST).
+   "가입 + N시간"이 아니라 달력 경계인 이유: 밤 11시에 가입한 사람이 한 시간을 손해 보는
+   일이 없어야 하고, 종료 시각을 날짜로 말할 수 있어야 가입 화면에 적을 수 있다.
+   그래서 체험 길이는 가입 시각에 따라 7일~8일 사이에서 달라진다(endsAfterDays 7).
 
    경계는 DEFAULT_TIME_ZONE(Asia/Seoul) 기준으로 잡는다. KST는 서머타임이 없어 연중
    UTC+9로 고정이므로 오프셋을 한 번만 재서 빼도 경계가 어긋나지 않는다. 서머타임이 있는

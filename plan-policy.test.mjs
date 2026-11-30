@@ -49,7 +49,7 @@ test("플랜은 trial_pending·expired·pro 셋이고 값은 한 곳에서만 �
     maxGoals: null,
     maxActivePlans: null,
     creditsRollover: false,
-    trial: { enabled: true, endsAfterDays: 1, credits: 15 },
+    trial: { enabled: true, endsAfterDays: 7, credits: 15 },
     features: {
       basicRecords: true,
       fullReschedule: true,
@@ -222,16 +222,16 @@ test("PRO 전용 판정은 유효 플랜 문자열이 정확히 pro일 때만 �
 
 const KST = (text) => Date.parse(`${text}+09:00`);
 
-test("체험은 가입 다음 날 23:59:59.999 KST에 끝난다", () => {
-  // 아침 가입 — 약 38시간
-  assert.equal(resolveTrialEndsAt(KST("2026-07-29T10:00:00.000")), KST("2026-07-30T23:59:59.999"));
-  // 자정 직후 가입 — 가장 긴 48시간
-  assert.equal(resolveTrialEndsAt(KST("2026-07-29T00:00:00.000")), KST("2026-07-30T23:59:59.999"));
-  // 자정 직전 가입 — 가장 짧은 24시간. "가입 + 24시간"이면 한 시간짜리 체험이 됐을 자리다.
-  assert.equal(resolveTrialEndsAt(KST("2026-07-29T23:59:59.000")), KST("2026-07-30T23:59:59.999"));
+test("체험은 가입 7일 뒤 23:59:59.999 KST에 끝난다", () => {
+  // 아침 가입 — 약 7일 14시간
+  assert.equal(resolveTrialEndsAt(KST("2026-07-29T10:00:00.000")), KST("2026-08-05T23:59:59.999"));
+  // 자정 직후 가입 — 가장 긴 8일
+  assert.equal(resolveTrialEndsAt(KST("2026-07-29T00:00:00.000")), KST("2026-08-05T23:59:59.999"));
+  // 자정 직전 가입 — 가장 짧은 7일. "가입 + N시간"이 아니라 달력 경계라 가입 시각에 손해 보지 않는다.
+  assert.equal(resolveTrialEndsAt(KST("2026-07-29T23:59:59.000")), KST("2026-08-05T23:59:59.999"));
   // 월·연 경계를 넘어가도 달력이 맞는다.
-  assert.equal(resolveTrialEndsAt(KST("2026-07-31T22:00:00.000")), KST("2026-08-01T23:59:59.999"));
-  assert.equal(resolveTrialEndsAt(KST("2026-12-31T09:00:00.000")), KST("2027-01-01T23:59:59.999"));
+  assert.equal(resolveTrialEndsAt(KST("2026-07-31T22:00:00.000")), KST("2026-08-07T23:59:59.999"));
+  assert.equal(resolveTrialEndsAt(KST("2026-12-31T09:00:00.000")), KST("2027-01-07T23:59:59.999"));
   assert.equal(resolveTrialEndsAt(0), 0);
   assert.equal(resolveTrialEndsAt(null), 0);
 });
@@ -240,9 +240,9 @@ test("만료 판정은 23:59:59와 00:00:00 KST 양쪽에서 정확하다", () =
   const startedAt = KST("2026-07-29T10:00:00.000");
   const user = { plan: "trial", trialStartedAt: startedAt, trialUsedAt: startedAt, trialExpiresAt: resolveTrialEndsAt(startedAt) };
 
-  assert.equal(resolveEffectivePlan(user, KST("2026-07-30T23:59:59.000")), "trial", "마지막 날 23:59:59는 아직 체험 중이다");
-  assert.equal(resolveEffectivePlan(user, KST("2026-07-30T23:59:59.999")), "expired", "경계 그 밀리초에 끝난다");
-  assert.equal(resolveEffectivePlan(user, KST("2026-07-31T00:00:00.000")), "expired", "다음 날 자정에는 만료다");
+  assert.equal(resolveEffectivePlan(user, KST("2026-08-05T23:59:59.000")), "trial", "마지막 날 23:59:59는 아직 체험 중이다");
+  assert.equal(resolveEffectivePlan(user, KST("2026-08-05T23:59:59.999")), "expired", "경계 그 밀리초에 끝난다");
+  assert.equal(resolveEffectivePlan(user, KST("2026-08-06T00:00:00.000")), "expired", "다음 날 자정에는 만료다");
 });
 
 /* ---------- 상태 머신 ---------- */

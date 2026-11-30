@@ -106,6 +106,15 @@ jobs:
         working-directory: mobile
         run: node scripts/patch-billing.mjs
 
+      # Meta 광고가 클릭이 아니라 설치·가입을 최적화하려면 앱이 그 사실을 Meta에 알려야 한다.
+      # 앱 ID는 공개값이라 저장소 변수, 클라이언트 토큰은 시크릿이다. 없으면 여기서 죽는다.
+      - name: Attach the Meta SDK
+        working-directory: mobile
+        env:
+          META_APP_ID: ${{ vars.META_APP_ID }}
+          META_CLIENT_TOKEN: ${{ secrets.META_CLIENT_TOKEN }}
+        run: node scripts/patch-meta.mjs
+
       - name: Inject the version and signing config
         working-directory: mobile
         env:
