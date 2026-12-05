@@ -8724,7 +8724,8 @@ function renderCalendar(schedule, state, plan) {
     const actualDate = new Date(year, month, dayNumber);
     const planDayNumber = getCalendarDayDifference(actualDate, planStartDate) + 1;
     const dayPlan = planDayNumber >= 1 && planDayNumber <= schedule.length ? schedule[planDayNumber - 1] : null;
-    const completion = dayPlan ? getDayCompletion(dayPlan, state.checkedByDay) : { percent: 0 };
+    const taskCount = dayPlan?.tasks.length || 0;
+    const completion = taskCount ? getDayCompletion(dayPlan, state.checkedByDay) : { percent: 0 };
     const button = document.createElement("button");
     const day = document.createElement("strong");
     const percent = document.createElement("span");
@@ -8738,16 +8739,19 @@ function renderCalendar(schedule, state, plan) {
     button.style.setProperty("--day-progress", `${completion.percent}%`);
     button.classList.toggle("selected", button.dataset.date === getDiaryDate());
     button.setAttribute("aria-pressed", String(button.dataset.date === getDiaryDate()));
+    button.setAttribute("aria-controls", "calendarDayDetail");
+    button.classList.toggle("has-schedule", taskCount > 0);
     button.classList.toggle("today", isSameCalendarDate(actualDate, today));
     button.classList.toggle("saturday", actualDate.getDay() === 6);
     button.classList.toggle("sunday", actualDate.getDay() === 0);
-    button.classList.toggle("done", Boolean(dayPlan && completion.percent === 100));
-    button.classList.toggle("partial", Boolean(dayPlan && completion.percent > 0 && completion.percent < 100));
-    button.classList.toggle("outside-plan", !dayPlan);
+    button.classList.toggle("done", Boolean(taskCount && completion.percent === 100));
+    button.classList.toggle("partial", Boolean(taskCount && completion.percent > 0 && completion.percent < 100));
+    button.classList.toggle("outside-plan", !taskCount);
 
     day.textContent = String(dayNumber);
-    planLabel.textContent = isSameCalendarDate(actualDate, today) ? "오늘" : dayPlan ? `D${dayPlan.day}` : "";
-    percent.textContent = dayPlan?.tasks.length ? `${completion.completed}/${completion.total} 완료` : "";
+    planLabel.textContent = isSameCalendarDate(actualDate, today) ? "오늘" : "";
+    percent.className = "diary-calendar-progress";
+    percent.textContent = taskCount && completion.completed ? `${completion.completed}/${completion.total} 완료` : "";
     const memory = (state.dailyMemories || []).find((item) => !item.autoCreated && memoryDateKey(item) === button.dataset.date);
     const preview = document.createElement("span");
     preview.className = "diary-calendar-preview";
@@ -8761,14 +8765,23 @@ function renderCalendar(schedule, state, plan) {
     if (memory) decorateDiary(button, memory);
     button.setAttribute(
       "aria-label",
-      dayPlan
-        ? `${year}년 ${month + 1}월 ${dayNumber}일, 계획 ${dayPlan.day}일차, ${completion.percent}% 완료`
-        : `${year}년 ${month + 1}월 ${dayNumber}일, 연결된 계획 없음`,
+      taskCount
+        ? `${year}년 ${month + 1}월 ${dayNumber}일, 일정 ${taskCount}개, ${completion.completed}개 완료`
+        : `${year}년 ${month + 1}월 ${dayNumber}일, 일정 없음`,
     );
     if (memory || diaryPhotoDates.has(button.dataset.date)) button.setAttribute("aria-label", `${button.getAttribute("aria-label")}${memory ? `, ${getMemoryMoodDisplay(memory).label} 기록 있음` : ""}${diaryPhotoDates.has(button.dataset.date) ? ", 사진 있음" : ""}`);
-    button.append(day, planLabel, preview, percent, marks);
+    button.append(day);
+    if (planLabel.textContent) button.append(planLabel);
+    if (taskCount) {
+      const count = document.createElement("span");
+      count.className = "diary-calendar-count";
+      count.textContent = `일정 ${taskCount}`;
+      button.append(count, preview);
+    }
+    if (percent.textContent) button.append(percent);
+    if (marks.textContent) button.append(marks);
     scheduleCalendar.append(button);
-    if (dayPlan) monthPlanDays.push(dayPlan);
+    if (taskCount) monthPlanDays.push(dayPlan);
   }
 
   const usedCells = firstDayOffset + daysInMonth;
@@ -8785,7 +8798,7 @@ function renderCalendar(schedule, state, plan) {
   if (monthlyCompletion) monthlyCompletion.textContent = `${monthProgress}%`;
   if (calendarSummary) {
     calendarSummary.textContent = monthPlanDays.length
-      ? `목표 일정 ${monthPlanDays.length}일 · 완료한 날 ${completedDays}일`
+      ? `일정 있는 날 ${monthPlanDays.length}일 · 완료한 날 ${completedDays}일`
       : "이 달에는 연결된 목표 일정이 없어요";
   }
 
@@ -8801,8 +8814,10 @@ function renderCalendarDayDetail(schedule, state, plan) {
   const checked = state.checkedByDay[String(day)] || [];
   const future = date > getTodayKey();
   calendarDayDetail.dataset.date = date;
-  calendarDayDetailTitle.textContent = `${formatDayPageDate(date)}의 실천`;
-  calendarDayDetailMeta.textContent = `${completion.completed}/${completion.total} 완료${future ? " · 미래 일정은 해당 날짜부터 체크할 수 있어요" : " · 체크하면 실천 기록에 남아요"}`;
+  calendarDayDetailTitle.textContent = `${formatDayPageDate(date)} 일정`;
+  calendarDayDetailMeta.textContent = completion.total
+    ? `일정 ${completion.total}개 · ${completion.completed}개 완료${future ? " · 미래 일정은 해당 날짜부터 체크할 수 있어요" : " · 체크하면 실천 기록에 남아요"}`
+    : "일정 0개";
   document.querySelector("#diaryScheduleEmpty").hidden = Boolean(dayPlan?.tasks.length);
   calendarDayDetailList.replaceChildren();
   dayPlan?.tasks.forEach((task, index) => {
