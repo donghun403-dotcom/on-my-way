@@ -5,7 +5,7 @@ test.beforeEach(async ({ page }) => prepareApp(page));
 
 test("날짜가 바뀌면 Today는 실제 계획 일차로 이동하고 Plan의 선택일은 보존한다", async ({ page }) => {
   const diagnostics = monitorPage(page);
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
   const fixture = await page.evaluate(() => {
     const current = new Date();
@@ -93,15 +93,10 @@ test("날짜가 바뀌면 Today는 실제 계획 일차로 이동하고 Plan의 
   });
   expect(completedAfterStaleClick).toBe(completedBeforeStaleClick);
 
-  await page.locator("#tab-plan").click();
-  /* 달력이 계획 홈의 첫 카드라 서브뷰로 들어갈 필요가 없다.
-     픽스처의 계획은 어제 시작한다. 달력은 오늘이 속한 달로 열리므로 매달 1일에는
-     보존된 선택일(1일차 = 어제)이 지난달에 있어 이번 달 격자에서 찾을 수 없다.
-     날짜에 기대지 않도록, 없으면 지난달로 넘겨서 확인한다. */
-  if ((await page.locator(".calendar-day.selected").count()) === 0) {
-    await page.locator("#previousCalendarMonth").click();
-  }
-  await expect(page.locator(".calendar-day.selected")).toHaveAttribute("data-day", String(fixture.selectedDay));
+  await page.locator("#tab-memory").click();
+  // 달력은 실제 오늘을 선택하고 계획 관리의 선택일은 바꾸지 않는다.
+  await expect(page.locator(".calendar-day.selected")).toHaveAttribute("data-day", String(fixture.expectedTodayDay));
+  expect(await page.evaluate(() => getExecutionState().selectedDay)).toBe(fixture.selectedDay);
   await page.locator("#tab-today").click();
   await page.locator("#openPlanAdjustButton").click();
   expect(await page.evaluate(() => activePlanAdjustAnchorDay)).toBe(fixture.expectedTodayDay);
@@ -110,7 +105,7 @@ test("날짜가 바뀌면 Today는 실제 계획 일차로 이동하고 Plan의 
 
 test("일정을 검증하고 한 번만 추가해 새로고침 후 유지한다", async ({ page }) => {
   const diagnostics = monitorPage(page);
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
   const initialRows = await page.locator("#executionChecklist .task-row").count();
 
@@ -145,7 +140,7 @@ test("일정을 검증하고 한 번만 추가해 새로고침 후 유지한다"
 
 test("완료, 해제, 재완료에도 XP와 완료 기록이 중복되지 않는다", async ({ page }) => {
   const diagnostics = monitorPage(page);
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
   await page.locator("#completeTodayButton").click();
   const rewarded = await readStored(page, "omwCompanionState");
@@ -171,7 +166,7 @@ test("완료, 해제, 재완료에도 XP와 완료 기록이 중복되지 않는
 
 test("올리와 첫 행동을 완료하면 기본 기록과 성장 상태를 먼저 저장하고 선택 회고를 덧붙인다", async ({ page }, testInfo) => {
   const diagnostics = monitorPage(page);
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
   const actionTitle = await page.locator("#focusTaskTitle").textContent();
 
@@ -233,7 +228,7 @@ test("놓친 날 회복은 위협 문구나 AI 호출 없이 5분 행동·기록
   page.on("request", (request) => {
     if (new URL(request.url()).pathname.startsWith("/api/ai/")) aiRequests.push(request.url());
   });
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
   await page.evaluate(() => {
     const bundle = getPlanBundle();
@@ -303,7 +298,7 @@ test("같은 제목·시각·legacy id 일정도 stable task key와 완료 상�
       })),
     },
   };
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
   await page.evaluate((plan) => {
     localStorage.setItem("omwExecutionPlan", JSON.stringify(plan));
@@ -345,7 +340,7 @@ test("같은 제목·시각·legacy id 일정도 stable task key와 완료 상�
 });
 
 test("ACTION만 체크 가능하고 REVIEW·TIP은 별도 표시하며 SYSTEM_RULE과 HTML은 실행하지 않는다", async ({ page }) => {
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
   await page.evaluate(() => {
     const planId = "typed-display-plan";
@@ -393,7 +388,7 @@ test("모바일 첫 화면은 오늘의 한 걸음과 CTA를 우선하고 가로
     { width: 430, height: 932 },
   ]) {
     await page.setViewportSize(viewport);
-    await page.goto("/app.html");
+    await page.goto("/app.html?tab=today");
     await waitForAppReady(page);
     await expectNoHorizontalOverflow(page);
     await expect(page.locator("#focusTaskTitle")).toBeVisible();
@@ -424,45 +419,33 @@ async function swipeView(page, direction) {
   }, direction);
 }
 
-test("앱은 항상 오늘 탭에서 열리고 좌우 스와이프로 탭을 넘긴다", async ({ page }) => {
+test("앱은 다이어리에서 열리고 좌우 스와이프와 마지막 탭을 유지한다", async ({ page }) => {
   const diagnostics = monitorPage(page);
   await page.goto("/app.html");
   await waitForAppReady(page);
+  await expect(page.locator("#tab-memory")).toHaveAttribute("aria-selected", "true");
+  await swipeView(page, "right");
+  await expect(page.locator("#tab-memory")).toHaveAttribute("aria-selected", "true");
+  await swipeView(page, "left");
   await expect(page.locator("#tab-today")).toHaveAttribute("aria-selected", "true");
-
   await swipeView(page, "left");
   await expect(page.locator("#tab-plan")).toHaveAttribute("aria-selected", "true");
-  await expect(page.locator("#view-plan")).toBeVisible();
-
   await swipeView(page, "left");
   await expect(page.locator("#tab-mate")).toHaveAttribute("aria-selected", "true");
-
-  await swipeView(page, "right");
-  await expect(page.locator("#tab-plan")).toHaveAttribute("aria-selected", "true");
-
-  // 첫 탭보다 더 오른쪽으로 넘겨도 순환하지 않고 그대로 머문다.
-  await swipeView(page, "right");
-  await expect(page.locator("#tab-today")).toHaveAttribute("aria-selected", "true");
-  await swipeView(page, "right");
-  await expect(page.locator("#tab-today")).toHaveAttribute("aria-selected", "true");
-
-  // 같은 세션의 새로고침은 보던 탭을 유지한다.
-  await page.locator("#tab-memory").click();
+  await swipeView(page, "left");
+  await expect(page.locator("#tab-mate")).toHaveAttribute("aria-selected", "true");
   await page.reload();
   await waitForAppReady(page);
-  await expect(page.locator("#tab-memory")).toHaveAttribute("aria-selected", "true");
-
-  // 앱을 새로 열면(세션이 바뀌면) 마지막 탭이 남아 있지 않고 항상 오늘에서 시작한다.
-  expect(await page.evaluate(() => localStorage.getItem("onmyway.activeView"))).toBeNull();
+  await expect(page.locator("#tab-mate")).toHaveAttribute("aria-selected", "true");
   await page.evaluate(() => sessionStorage.removeItem("onmyway.activeView"));
   await page.reload();
   await waitForAppReady(page);
-  await expect(page.locator("#tab-today")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#tab-memory")).toHaveAttribute("aria-selected", "true");
   diagnostics.expectClean();
 });
 
 test("시트가 열려 있으면 스와이프로 탭이 바뀌지 않는다", async ({ page }) => {
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
   await page.locator("#addTodayScheduleButton").click();
   await expect(page.locator("#addScheduleSheet")).toBeVisible();
@@ -472,7 +455,7 @@ test("시트가 열려 있으면 스와이프로 탭이 바뀌지 않는다", as
 });
 
 test("일정이 많으면 세 개만 보여주고 펼치고 다시 접는다", async ({ page }) => {
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
   await page.evaluate(() => {
     const state = getPlanBundle().state;
@@ -506,7 +489,7 @@ test("미완료 일정 직접 편집은 크레딧 없이 반영되고 한 번 �
   page.on("request", (request) => {
     if (new URL(request.url()).pathname.startsWith("/api/ai/")) aiRequestCount += 1;
   });
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
   await captureAcceptance(page, testInfo, "today-first-action");
 
@@ -545,7 +528,7 @@ test("미완료 일정 직접 편집은 크레딧 없이 반영되고 한 번 �
 });
 
 test("일정 날짜 이동과 오늘만 건너뛰기는 완료 기록을 바꾸지 않고 되돌릴 수 있다", async ({ page }) => {
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
 
   const originalState = await page.evaluate(() => getExecutionState());
@@ -584,7 +567,7 @@ test("일정 날짜 이동과 오늘만 건너뛰기는 완료 기록을 바꾸�
 });
 
 test("반복 일정 범위 편집은 변경 개수를 미리 보여준 뒤에만 적용한다", async ({ page }) => {
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
 
   const originalState = await page.evaluate(() => getExecutionState());
@@ -612,7 +595,7 @@ test("반복 일정 범위 편집은 변경 개수를 미리 보여준 뒤에만
    이제는 완료한 그 자리에서 올리가 잠깐 나타나 도장을 찍는다. */
 test("일정을 완료하면 오늘 탭에서 올리가 직접 축하하고 잠시 뒤 사라진다", async ({ page }) => {
   const diagnostics = monitorPage(page);
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
 
   const celebration = page.locator("#ollieCelebration");
@@ -640,7 +623,7 @@ test("일정을 완료하면 오늘 탭에서 올리가 직접 축하하고 잠�
 
 test("하루를 모두 완료하면 완주 도장으로 축하한다", async ({ page }) => {
   const diagnostics = monitorPage(page);
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
 
   await page.locator("#completeTodayButton").click();

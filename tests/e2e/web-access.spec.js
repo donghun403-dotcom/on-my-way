@@ -36,7 +36,7 @@ test("기존 계획이 있으면 홈페이지에서 웹 실행 화면으로 돌�
   await mockAccountExperience(page, { user: { ...USER, plan: "pro" }, usage: createUsageResponse({ plan: "pro" }) });
   await page.goto("/index.html");
   await waitForBootstrap(page);
-  await expect(page.locator("#heroPrimaryCta")).toHaveText("내 계획으로 돌아가기");
+  await expect(page.locator("#heroPrimaryCta")).toHaveText("내 다이어리 열기");
   await page.locator("#heroPrimaryCta").click();
   await waitForAppReady(page);
   await expect(page).toHaveURL(/\/app\.html$/);

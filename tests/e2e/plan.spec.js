@@ -106,15 +106,15 @@ test("모든 탭을 클릭과 키보드로 이동한다", async ({ page }) => {
   await page.locator("#tab-today").press("ArrowRight");
   await expect(page.locator("#tab-plan")).toHaveAttribute("aria-selected", "true");
   await page.locator("#tab-plan").press("End");
+  await expect(page.locator("#tab-mate")).toHaveAttribute("aria-selected", "true");
+  await page.locator("#tab-mate").press("Home");
   await expect(page.locator("#tab-memory")).toHaveAttribute("aria-selected", "true");
-  await page.locator("#tab-memory").press("Home");
-  await expect(page.locator("#tab-today")).toHaveAttribute("aria-selected", "true");
   await page.locator("#tab-today").click({ clickCount: 3 });
   await expect(page.locator("#view-today")).toBeVisible();
   diagnostics.expectClean();
 });
 
-test("계획 홈은 달력을 먼저 보여주고 일정 목록은 서브뷰로 보낸다", async ({ page, isMobile }, testInfo) => {
+test("계획 홈에서 다이어리 달력과 전체 일정 관리로 이동한다", async ({ page, isMobile }, testInfo) => {
   await page.goto("/app.html");
   await waitForAppReady(page);
   await page.evaluate(() => {
@@ -126,16 +126,11 @@ test("계획 홈은 달력을 먼저 보여주고 일정 목록은 서브뷰로 
   await waitForAppReady(page);
   await page.locator("#tab-plan").click();
   await captureAcceptance(page, testInfo, "plan-week-view");
-  // 달력이 홈 최상단 카드로 먼저 나오고, 목표 상세 카드는 그 아래로 내려간다.
+  await expect(page.locator(".diary-plan-link")).toBeVisible();
+  await page.locator(".diary-plan-link button").click();
   await expect(page.locator(".schedule-calendar-card")).toBeVisible();
   expect(await page.locator("#scheduleCalendar .calendar-day").count()).toBeGreaterThan(27);
-  const cardOrder = await page.evaluate(() => ({
-    calendarTop: document.querySelector(".schedule-calendar-card").getBoundingClientRect().top,
-    upcomingTop: document.querySelector(".plan-upcoming-card").getBoundingClientRect().top,
-    overviewTop: document.querySelector(".plan-overview-card").getBoundingClientRect().top,
-  }));
-  expect(cardOrder.calendarTop).toBeLessThan(cardOrder.upcomingTop);
-  expect(cardOrder.upcomingTop).toBeLessThan(cardOrder.overviewTop);
+  await page.locator("#tab-plan").click();
   await expect(page.locator("#weeklyPlanList > li")).toHaveCount(3);
   await expect(page.locator("#planOpenDetailButton")).toContainText("전체 일정 보기");
   await expect(page.locator("#planOpenEditorButton")).toContainText("AI로 조정");
@@ -277,6 +272,7 @@ test("오늘·이번 주 AI 변경은 지정한 날짜에만 남고 reload 뒤�
   });
   await page.reload();
   await waitForAppReady(page);
+  await page.locator("#tab-today").click();
   await page.locator("#openPlanAdjustButton").click();
   await page.locator("#planAiAdjustButton").click();
   const todayAnchor = await page.evaluate(() => activePlanAdjustAnchorDay);
@@ -805,31 +801,18 @@ test("같은 목표의 새 planId는 과거 실행 상태를 재사용하지 않
   expect(result.memoryCount).toBe(result.historicalMemoryCount + 1);
 });
 
-test("홈 달력 날짜에서 상세 시트로 이동하고 Escape로 닫으면 초점이 복원된다", async ({ page, isMobile }) => {
-  test.skip(!isMobile, "모바일 시트 동작");
+test("다이어리 달력에서 날짜를 고르면 같은 화면에 스케줄이 열린다", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-07-13T03:00:00Z"));
   await page.goto("/app.html");
   await waitForAppReady(page);
-  await page.locator("#tab-plan").click();
-  const firstDay = page.locator("#scheduleCalendar .calendar-day:not([disabled])").first();
-  await firstDay.click();
+  const day = page.locator("#scheduleCalendar .calendar-day[data-day]").first();
+  const date = await day.getAttribute("data-date");
+  await day.click();
   await expect(page.locator("#calendarDayDetail")).toBeVisible();
-  await expect(page.locator("#calendarDayDetail")).toHaveAttribute("aria-modal", "true");
-  const sheetBounds = await page.evaluate(() => {
-    const sheet = document.querySelector("#calendarDayDetail").getBoundingClientRect();
-    const tabbar = document.querySelector(".execution-tabbar").getBoundingClientRect();
-    const firstTask = document.querySelector("#calendarDayDetailList li")?.getBoundingClientRect();
-    return { sheetBottom: sheet.bottom, tabbarTop: tabbar.top, firstTaskTop: firstTask?.top, firstTaskBottom: firstTask?.bottom, sheetTop: sheet.top, scrollTop: document.querySelector("#calendarDayDetail").scrollTop };
-  });
-  expect(sheetBounds.sheetBottom).toBeLessThanOrEqual(sheetBounds.tabbarTop + 1);
-  expect(sheetBounds.firstTaskTop).toBeGreaterThanOrEqual(sheetBounds.sheetTop);
-  expect(sheetBounds.firstTaskBottom).toBeLessThanOrEqual(sheetBounds.sheetBottom);
-  expect(sheetBounds.scrollTop).toBe(0);
-  const editButtonBounds = await page.locator("#calendarDayDetailList li button").first().boundingBox();
-  expect(editButtonBounds.width).toBeGreaterThanOrEqual(44);
-  expect(editButtonBounds.height).toBeGreaterThanOrEqual(44);
-  await page.keyboard.press("Escape");
-  await expect(page.locator("#calendarDayDetail")).toBeHidden();
-  await expect(page.locator("#scheduleCalendar .calendar-day.selected")).toBeFocused();
+  await expect(page.locator("#calendarDayDetail")).toHaveAttribute("data-date", date);
+  await expect(page.locator("#calendarDayDetailTitle")).toBeFocused();
+  await expect(page.locator("#calendarDayDetailList input").first()).toBeVisible();
+  await expect(page.locator("#memoryForm")).toBeVisible();
 });
 
 test("계획 수정은 다중 빠른 선택을 자유 입력에 안전하게 반영하고 승인 전 액션을 숨긴다", async ({ page }) => {
@@ -859,6 +842,7 @@ test("계획 조정 범위는 오늘 직접 편집과 주간 일정 목록에 �
   await page.goto("/app.html");
   await waitForAppReady(page);
 
+  await page.locator("#tab-today").click();
   const adjustTrigger = page.locator("#openPlanAdjustButton");
   await adjustTrigger.click();
   await expect(page.locator("[data-plan-adjust-scope='today']")).toHaveAttribute("aria-pressed", "true");

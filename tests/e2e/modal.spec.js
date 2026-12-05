@@ -5,7 +5,7 @@ test.beforeEach(async ({ page }) => prepareApp(page));
 
 test("시트는 하나만 열리고 ESC, 배경, 닫기 버튼과 포커스 복원이 동작한다", async ({ page, browserName }) => {
   const diagnostics = monitorPage(page);
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   const opener = page.locator("#addTodayScheduleButton");
   await opener.focus();
   await opener.click();
