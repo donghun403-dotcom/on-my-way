@@ -9821,13 +9821,6 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   text-transform: uppercase;
 }
 
-.execution-page .memory-journal-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.42fr) minmax(210px, 0.58fr);
-  gap: 14px;
-  margin-top: var(--space-4);
-}
-
 .execution-page .memory-compose-card,
 .execution-page .memory-ollie-guide,
 .execution-page .memory-pattern-panel {
@@ -10745,7 +10738,6 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
     padding: var(--space-4) 16px;
   }
 
-  .execution-page .memory-journal-grid,
   .execution-page .memory-input-grid,
   .execution-page .pattern-list {
     grid-template-columns: 1fr;
@@ -13127,7 +13119,6 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 /* Companion IA: growth lives in Ollie, reflection lives in its own Memory tab. */
 .execution-page #view-mate .view-head,
 .execution-page #view-mate .journey-map-disclosure,
-.execution-page #view-memory .memory-view-head,
 .execution-page #view-memory .memory-conversation-card,
 .execution-page #view-memory .memory-card {
   grid-column: 1 / -1;
@@ -13334,10 +13325,6 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   margin-inline: auto;
 }
 
-.execution-page #view-memory .memory-journal-grid {
-  grid-template-columns: 1fr;
-}
-
 .execution-page .memory-optional-details,
 .execution-page .memory-history-disclosure {
   overflow: hidden;
@@ -13413,7 +13400,6 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   .execution-page #view-mate .companion-home-card,
   .execution-page #view-mate .companion-run-card,
   .execution-page #view-mate .journey-map-disclosure,
-  .execution-page #view-memory .memory-view-head,
   .execution-page #view-memory .memory-conversation-card,
   .execution-page #view-memory .memory-card {
     grid-column: 1;
@@ -14154,38 +14140,6 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   text-decoration: none;
 }
 
-.execution-page #view-memory .memory-compose-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.execution-page .memory-completion-pill {
-  display: grid;
-  flex: 0 0 auto;
-  gap: 2px;
-  min-width: 96px;
-  padding: 9px 12px;
-  background: linear-gradient(145deg, rgba(234, 239, 245, 0.9), rgba(243, 239, 248, 0.84));
-  border-radius: var(--r-sm);
-}
-
-.execution-page .memory-completion-pill span {
-  color: var(--blue-700);
-  font-size: var(--text-2xs);
-  font-weight: 800;
-}
-
-.execution-page .memory-completion-pill strong {
-  color: var(--blue-700);
-  font-size: 12px;
-}
-
-.execution-page #view-memory .memory-journal-grid {
-  margin-top: var(--space-3);
-}
-
 .execution-page #view-memory .memory-compose-card {
   padding: 0;
   background: transparent;
@@ -14219,8 +14173,7 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   background: rgba(228, 238, 248, 0.92);
 }
 
-.execution-page .memory-save-hint:focus-visible,
-.execution-page #memoryComposeHeading:focus-visible {
+.execution-page .memory-save-hint:focus-visible {
   outline: 3px solid rgba(83, 127, 183, 0.3);
   outline-offset: 3px;
 }
@@ -14263,8 +14216,7 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 }
 
 @media (max-width: 759px) {
-  .execution-page #view-mate .view-head,
-  .execution-page #view-memory .memory-view-head {
+  .execution-page #view-mate .view-head {
     display: none;
   }
 
@@ -14383,27 +14335,6 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
     border-radius: var(--r-lg);
   }
 
-  .execution-page #view-memory .memory-compose-heading {
-    gap: 10px;
-  }
-
-  .execution-page #view-memory .memory-compose-heading h2 {
-    font-size: 20px;
-  }
-
-  .execution-page #view-memory .memory-compose-heading > div:first-child > span {
-    font-size: var(--text-2xs);
-  }
-
-  .execution-page .memory-completion-pill {
-    min-width: 78px;
-    padding: 7px 9px;
-  }
-
-  .execution-page #view-memory .memory-journal-grid {
-    margin-top: 10px;
-  }
-
   .execution-page #view-memory .memory-compose-card {
     gap: 10px;
   }
@@ -14471,10 +14402,6 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   .execution-page #view-mate .companion-world img {
     width: 78px;
     height: 96px;
-  }
-
-  .execution-page #view-memory .memory-compose-heading > div:first-child > span {
-    display: none;
   }
 
   .execution-page #view-memory .memory-mood-echo {
@@ -15768,30 +15695,28 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 }
 
 /* 다이어리: 날짜 → 실천 → 한 장 기록 */
-.execution-page #view-memory .schedule-calendar-card { margin-bottom: 18px; min-height: 0; align-self: start; align-content: start; gap: 8px; }
-.execution-page #view-memory .calendar-weekdays img { display: none; }
-.execution-page #view-memory .calendar-day { min-width: 0; min-height: 96px; height: auto; padding: 9px 7px; display: flex; flex-direction: column; gap: 3px; align-items: flex-start; justify-content: flex-start; overflow: hidden; text-align: left; }
+.execution-page #view-memory .calendar-day { min-width: 0; min-height: 78px; height: auto; padding: 7px 5px; display: flex; flex-direction: column; gap: 3px; align-items: flex-start; justify-content: flex-start; overflow: hidden; text-align: left; }
 .execution-page #view-memory .calendar-day strong, .execution-page #view-memory .calendar-day small, .execution-page #view-memory .calendar-day span { position: static; transform: none; max-width: 100%; }
 .execution-page #view-memory .calendar-day.outside-plan { opacity: 1; cursor: pointer; }
 .execution-page #view-memory .calendar-day.selected { outline: 2px solid #5a7353; outline-offset: -2px; }
-.execution-page #view-memory .calendar-day.has-schedule { border-color: #8eab7e; }
 .execution-page #view-memory .calendar-day .diary-calendar-count { padding: 2px 4px; border-radius: 5px; background: #dcebd4; color: #314b26; font-size: 11px; font-weight: 700; white-space: nowrap; line-height: 1.4; }
 .execution-page #view-memory .calendar-day.done .diary-calendar-count { background: #fff; color: #314b26; }
 .execution-page #view-memory .calendar-day .diary-calendar-preview { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; font-weight: 500; width: 100%; color: #4d5c49; }
-.execution-page #view-memory .calendar-day.done .diary-calendar-preview { color: #fff; }
-.execution-page #view-memory .calendar-day .diary-calendar-marks { margin-top: auto; font-size: 15px; min-height: 20px; }
-.execution-page #view-memory .diary-calendar-guide { font-size: 12px; color: #52634b; }
+.execution-page #view-memory .calendar-day .diary-calendar-marks { display: flex; align-items: center; margin-top: auto; font-size: 14px; min-height: 20px; }
+.diary-calendar-marks img { width: 22px; height: 22px; }
 .execution-page [data-paper="cream"] { --diary-paper: #fffaf0; background-color: var(--diary-paper); }
 .execution-page [data-paper="mint"] { --diary-paper: #edf5ec; background-color: var(--diary-paper); }
 .execution-page [data-paper="rose"] { --diary-paper: #fff0f2; background-color: var(--diary-paper); }
 .execution-page [data-paper="lavender"] { --diary-paper: #f2effb; background-color: var(--diary-paper); }
-.execution-page .diary-day-schedule { margin-bottom: 18px; scroll-margin-top: 100px; }
-.diary-day-head, .diary-plan-link { display: flex; justify-content: space-between; gap: 16px; align-items: center; }
-.diary-day-head h2, .diary-plan-link h2 { margin: 0; font-size: 20px; }
-.diary-day-head p, .diary-plan-link p, #diaryScheduleEmpty { color: #586651; font-size: 13px; line-height: 1.6; }
-.diary-day-head button, .diary-plan-link button, .diary-task-list button { flex-shrink: 0; min-width: 44px; min-height: 44px; border: 1px solid #d4dfca; border-radius: 12px; background: #fffdf5; color: #405338; padding: 8px 12px; font: inherit; cursor: pointer; }
+.diary-day-head, .diary-plan-link { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+.diary-day-head h2 { margin: 0; font-size: 22px; }
+.diary-day-head p, #diaryScheduleEmpty { color: #654f39; font-size: 13px; line-height: 1.6; }
+.diary-day-head p:empty { display: none; }
+.diary-day-head button, .diary-task-list button, .diary-plan-link button { flex-shrink: 0; min-width: 44px; min-height: 44px; border: 1px solid #ded4be; border-radius: 7px; background: #fffdf5; color: #4b573f; padding: 7px 9px; font: inherit; font-size: 13px; cursor: pointer; }
+.diary-plan-link h2 { margin: 0; font-size: 20px; }
+.diary-plan-link p { color: #586651; font-size: 13px; line-height: 1.6; }
 .diary-task-list { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
-.diary-task-list li { display: flex; align-items: center; gap: 8px; border-radius: 14px; background: #f6f7ef; padding: 8px; }
+.diary-task-list li { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid #ded4be; }
 .diary-task-list label { flex: 1; min-width: 0; min-height: 48px; display: flex; align-items: center; gap: 12px; cursor: pointer; }
 .diary-task-list input { width: 22px; height: 22px; flex-shrink: 0; accent-color: #617d50; margin: 8px; }
 .diary-task-list label span { display: grid; gap: 4px; min-width: 0; }
@@ -15799,14 +15724,9 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 .diary-task-list small { color: #647358; }
 .diary-task-list .is-complete strong { text-decoration: line-through; color: #627059; }
 .diary-task-list button:disabled { opacity: .5; cursor: default; }
-.execution-page #view-memory .memory-compose-card[data-paper] { background-image: none; transition: background-color .15s; }
-.diary-decoration { display: flex; flex-wrap: wrap; gap: 14px; border: 0; padding: 0; margin: 18px 0; }
-.diary-decoration legend { font-size: 14px; font-weight: 700; margin-bottom: 12px; }
-.diary-decoration label { display: grid; gap: 6px; font-size: 13px; flex: 1; min-width: 130px; }
-.diary-decoration select { width: 100%; min-height: 44px; border: 1px solid #d3dcc8; border-radius: 10px; background: #ffffffc9; color: #35442e; font: inherit; padding: 8px; }
-#diaryStickerPreview { font-size: 32px; align-self: end; }
-.diary-photos { margin: 20px 0; }
-.diary-photos h3 { font-size: 14px; margin: 0 0 10px; }
+.diary-decoration { margin: 14px 0; }
+.diary-decoration label { display: flex; align-items: center; gap: 12px; font-size: 14px; }
+.diary-decoration select { width: min(150px, 60%); min-height: 44px; border: 1px solid #ded4be; border-radius: 7px; background: #fffdf8; color: #35442e; font: inherit; padding: 8px; }
 .diary-photos p { font-size: 12px; line-height: 1.7; color: #52634b; }
 .diary-photo-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; }
 .diary-photo-picker input { width: 100%; max-width: 320px; min-height: 44px; padding: 8px 0; }
@@ -15835,57 +15755,261 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 .execution-page #view-memory [data-paper] { background-color: var(--diary-paper); }
 
 .execution-page #view-memory .calendar-weekdays > span { min-height: 28px; padding: 4px; background: transparent; border: 0; }
-.execution-page #view-memory .diary-day-schedule { align-self: start; }
-.execution-page #view-memory .memory-compose-card[data-paper] { padding: 18px; border-radius: 18px; }
-@media (max-width: 600px) { .execution-page #view-memory .memory-compose-card[data-paper] { padding: 12px; } }
 
 /* 빈 다이어리를 먼저 펼치고, 계획은 기록 뒤에 더한다. */
 .diary-plan-empty { display: none; }
 .execution-page[data-has-plan="false"] #view-today > :not(.diary-plan-empty), .execution-page[data-has-plan="false"] #view-plan > :not(.diary-plan-empty) { display: none; }
 .execution-page[data-has-plan="false"] .diary-plan-empty { display: block; grid-column: 1 / -1; }
 .diary-plan-empty button { min-height: 44px; padding: 10px 16px; margin-top: 18px; border: 1px solid #c9d5bc; border-radius: 10px; background: #fffdf7; color: #405338; cursor: pointer; }
+
+/* 다이어리의 종이 면과 책갈피 */
+.execution-page[data-active-view="memory"] { background: #eae5d9; }
+.execution-page[data-active-view="memory"]::before,
+.execution-page[data-active-view="memory"]::after { display: none; }
+.execution-page[data-active-view="memory"]:has(#view-memory:not([data-diary-page="records"])) #ollieEnergyMeter,
 .execution-page[data-has-plan="false"][data-active-view="memory"] #ollieEnergyMeter { display: none; }
-.execution-page #view-memory .memory-view-head { display: flex; }
-.execution-page #view-memory .memory-view-head > img { width: 70px; height: 84px; }
-.diary-page-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-.diary-page-nav button, .diary-goal-card button, .diary-quick-task button { min-height: 44px; border: 1px solid #c9d5bc; border-radius: 10px; padding: 8px 12px; background: #fffdf7; color: #405338; font: inherit; cursor: pointer; }
-.execution-page #view-memory #diaryWriteCard { grid-column: 1; grid-row: 2 / span 2; max-width: none; align-self: start; padding: 22px; background: #fffdf7; scroll-margin-top: 90px; }
-.execution-page #view-memory .schedule-calendar-card { grid-column: 2; grid-row: 2; scroll-margin-top: 90px; }
-.execution-page #view-memory .diary-goal-card { grid-column: 2; grid-row: 3; align-self: start; }
-.execution-page #view-memory #recordsPanel { grid-column: 1 / -1; max-width: 100%; }
-.execution-page #view-memory #memoryForm { padding: 0; background: var(--diary-paper, #fffdf7); }
-.execution-page #view-memory #memoryNote { min-height: 150px; padding: 12px 4px; background: repeating-linear-gradient(transparent 0, transparent 31px, #e9e6d9 32px); border: 0; border-radius: 0; line-height: 32px; font-size: 16px; resize: vertical; }
-.execution-page #view-memory .memory-note-field > span { font-weight: 500; color: #68715d; }
-.execution-page #view-memory #memorySaveButton { margin-top: 12px; min-height: 44px; }
-.execution-page #view-memory .memory-save-hint { margin: 8px 0 14px; }
-.diary-extras { border-top: 1px solid #e3e4d8; margin-top: 16px; }
-.diary-extras > summary, .diary-goal-card > summary { cursor: pointer; padding: 14px 0; font-size: 14px; font-weight: 600; }
-.diary-extras > summary span { color: #69715f; font-size: 12px; float: right; }
-.diary-goal-card > summary small { display: block; margin-top: 6px; font-size: 12px; color: #69715f; font-weight: 400; }
-.diary-extras .memory-mood-picker { margin-top: 14px; }
-.diary-storage-note { font-size: 12px; line-height: 1.6; margin: 14px 0 !important; }
-.diary-storage-note button { display: inline; min-height: 44px; border: 0; padding: 0; background: transparent; font: inherit; color: #46693c; text-decoration: underline; cursor: pointer; }
-.execution-page #view-memory #calendarDayDetail { padding: 18px 0 0; margin: 18px 0 0; border: 0; border-top: 1px solid #e3e4d8; border-radius: 0; box-shadow: none; background: transparent; }
-.diary-quick-task { display: grid; grid-template-columns: minmax(0, 1fr) 105px auto; gap: 6px; margin-top: 12px; }
-.diary-quick-task input, #diaryGoalInput { min-width: 0; min-height: 44px; border: 1px solid #d7dfcd; border-radius: 9px; padding: 8px; background: #fff; font: inherit; font-size: 14px; }
-#diaryTaskStatus, #diaryGoalStatus { font-size: 12px; margin-top: 8px; color: #52634b; }
-#diaryGoalForm { display: grid; gap: 10px; }
-#diaryGoalForm label { font-size: 13px; }
-.diary-goal-links { display: grid; gap: 12px; margin-top: 18px; font-size: 13px; }
-.diary-goal-links a { display: flex; align-items: center; min-height: 44px; color: #405b36; }
+.execution-page #view-memory.is-active {
+  --diary-ink: #322b21;
+  --diary-muted: #6d604e;
+  --diary-line: #ded4be;
+  --diary-cover: #4a5944;
+  display: block;
+  max-width: 1120px;
+  margin-inline: auto;
+  color: var(--diary-ink);
+}
+.diary-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 0 12px;
+}
+.execution-page #view-memory .diary-header h1 { margin: 0 0 12px; color: var(--diary-cover); font-size: 26px; line-height: 1.3; letter-spacing: -.04em; }
+.diary-page-nav { display: flex; gap: 4px; align-items: flex-end; }
+.diary-page-nav button {
+  min-width: 56px;
+  min-height: 44px;
+  padding: 7px 16px;
+  border: 1px solid #c8bdab;
+  border-bottom: 0;
+  border-radius: 9px 9px 0 0;
+  background: #f3eddf;
+  color: var(--diary-muted);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.diary-page-nav button[aria-pressed="true"] {
+  color: #fffdf6;
+  background: var(--diary-cover);
+  border-color: var(--diary-cover);
+}
+.diary-notebook {
+  display: grid;
+  grid-template-columns: minmax(0, 1.34fr) minmax(0, 1fr);
+  gap: 1px;
+  padding: 7px 8px 11px;
+  border-radius: 14px;
+  background: var(--diary-cover);
+  box-shadow: 0 3px 0 #f4eddd, 0 6px 0 #bcb29e, 0 20px 36px #34261824;
+}
+.diary-leaf {
+  min-width: 0;
+  padding: clamp(20px, 3vw, 38px);
+  border-radius: 8px;
+  background: #fffaf0;
+  color: var(--diary-ink);
+}
+.execution-page #view-memory .schedule-calendar-card {
+  grid-column: 1;
+  grid-row: 1;
+  margin: 0;
+  min-height: 0;
+  align-content: start;
+  gap: 8px;
+  background: #fffaf0;
+  box-shadow: none;
+}
+.execution-page #view-memory .schedule-calendar-card .card-title { align-items: flex-start; }
+.execution-page #view-memory .schedule-calendar-card h2 { color: var(--diary-ink); }
+.execution-page #view-memory .calendar-head-actions { gap: 4px; }
+.execution-page #view-memory .calendar-month-nav { background: transparent; border-color: var(--diary-line); }
+.execution-page #view-memory .calendar-month-nav button { color: var(--diary-cover); }
+.execution-page #view-memory .calendar-day {
+  border: 1px solid var(--diary-line);
+  border-radius: 6px;
+  background: var(--diary-paper, #fffdf5);
+  color: var(--diary-ink);
+  box-shadow: none;
+}
+.execution-page #view-memory .calendar-day::before { background: #6c8a5a16; }
+.execution-page #view-memory .calendar-day.has-schedule { border-color: #8eab7e; }
+.execution-page #view-memory .calendar-day.done { background-image: none; background-color: var(--diary-paper, #e1ead9); }
+.execution-page #view-memory .calendar-day.done::before { background: #6c8a5a30; }
+.execution-page #view-memory .calendar-day.done .diary-calendar-preview,
+.execution-page #view-memory .calendar-day.done > .diary-calendar-progress,
+.execution-page #view-memory .calendar-day.done > small { color: #3f5636; }
+.execution-page #view-memory #recordsPanel,
+.execution-page #view-memory #diaryGoalDetails { grid-column: 1 / -1; width: 100%; max-width: none; }
+.execution-page #view-memory #recordsPanel > * { max-width: 850px; margin-inline: auto; }
+.execution-page #view-memory #recordsPanel .diary-book-card { border: 0; border-radius: 0; }
+.diary-date-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.diary-date-head h2 { margin: 3px 0 0; font-size: clamp(23px, 3.1vw, 38px); line-height: 1.15; letter-spacing: -.055em; }
+#diaryComposeYear { display: block; color: var(--diary-muted); font-size: 13px; font-weight: 600; }
+.diary-date-nav { display: flex; gap: 3px; align-items: center; }
+.diary-date-nav button, .diary-writing-actions button, .diary-goal-card button, .diary-quick-task button,
+.diary-extras-head button, .diary-sticker-heading button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 7px 11px;
+  border: 1px solid var(--diary-line);
+  border-radius: 7px;
+  background: #fffdf6;
+  color: var(--diary-cover);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.diary-date-nav button[data-diary-day-step] { font-size: 23px; line-height: 1; }
+.execution-page #view-memory #memoryForm { gap: 0; margin-top: 16px; }
+.diary-lined-paper {
+  --rule-height: 33px;
+  border-top: 1px solid var(--diary-line);
+  background: repeating-linear-gradient(transparent 0 calc(var(--rule-height) - 1px), #8b75552c calc(var(--rule-height) - 1px) var(--rule-height));
+}
+.execution-page #view-memory #memoryNote {
+  display: block;
+  width: 100%;
+  height: 264px;
+  min-height: 132px;
+  padding: 0 3px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--diary-ink);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: var(--rule-height);
+  resize: vertical;
+}
+.execution-page #view-memory #memoryNote::placeholder { color: var(--diary-muted); }
+.execution-page #view-memory #memoryNote:focus-visible { outline: 2px solid #6a7e60; outline-offset: 2px; }
+.diary-paper-sticker { display: flex; min-height: 66px; justify-content: flex-end; align-items: center; padding-right: 8px; }
+.diary-paper-sticker img { width: 86px; height: 86px; margin: 7px 0 6px; transform: rotate(7deg); filter: drop-shadow(1px 3px 1px #36291935); }
+.diary-paper-sticker .diary-sticker-symbol { font-size: 38px; }
+.diary-writing-actions { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.execution-page #view-memory #memorySaveButton {
+  display: inline-flex;
+  width: auto;
+  min-height: 44px;
+  padding: 7px 18px;
+  color: #fffdf6;
+  background: var(--diary-cover);
+  border: 1px solid var(--diary-cover);
+  border-radius: 7px;
+  box-shadow: none;
+  font-weight: 650;
+}
+.execution-page #view-memory .memory-save-hint { color: var(--diary-muted); margin: 6px 0 0; padding: 3px 0; }
+.execution-page #view-memory .memory-save-hint:empty { display: none; }
+.execution-page #view-memory .memory-save-hint.is-saved { background: transparent; color: var(--diary-cover); }
+.diary-storage-note { color: var(--diary-muted); font-size: 12px; line-height: 1.55; margin: 8px 0 0; }
+.diary-storage-note button { display: inline; min-height: 44px; border: 0; padding: 0; background: transparent; font: inherit; color: var(--diary-cover); text-decoration: underline; cursor: pointer; }
+.execution-page #view-memory #calendarDayDetail { grid-column: 2; grid-row: 1; margin: 0; scroll-margin-top: 86px; background: linear-gradient(to right, #d5c7ae66, transparent 16px), #fdf7eb; }
+#view-memory[data-diary-page="day"] #diaryTaskDate { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#view-memory[data-diary-page="day"] #diaryWriteSelected { display: none; }
+.diary-quick-task { display: grid; grid-template-columns: minmax(0, 1fr) 106px auto; gap: 6px; margin-top: 14px; }
+.diary-quick-task input, #diaryGoalInput { min-width: 0; min-height: 44px; border: 1px solid var(--diary-line); border-radius: 7px; padding: 8px; background: #fffdf8; color: var(--diary-ink); font: inherit; font-size: 16px; }
+.diary-quick-task input[type="time"] { font-size: 14px; }
+#diaryTaskStatus, #diaryGoalStatus { font-size: 12px; margin-top: 8px; color: var(--diary-cover); }
+#diaryTaskStatus:empty, #diaryGoalStatus:empty { display: none; }
+#diaryGoalForm { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+#diaryGoalInput { flex: 1 1 190px; }
+.diary-goal-links { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; font-size: 13px; }
+.diary-goal-links a { display: flex; align-items: center; min-height: 44px; color: var(--diary-cover); }
+
+.diary-extras {
+  width: min(580px, calc(100% - 24px));
+  max-height: 86dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 20px 18px;
+  border: 1px solid var(--diary-line);
+  border-radius: 14px;
+  background: #fffaf0;
+  color: var(--diary-ink);
+  box-shadow: 0 16px 52px #33261540;
+}
+.diary-extras::backdrop { background: #27251c70; }
+.diary-extras-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--diary-line);
+  background: #fffaf0;
+}
+.diary-extras-head, .diary-sticker-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.diary-extras-head h2 { margin: 0; font-size: 21px; }
+.diary-sticker-heading { margin: 7px 0; }
+.diary-sticker-heading h3 { margin: 0; font-size: 15px; }
+.diary-sticker-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.diary-sticker-grid button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-width: 0;
+  min-height: 76px;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--diary-line);
+  border-radius: 8px;
+  background: #fffdf7;
+  color: var(--diary-ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.diary-sticker-grid img { width: 52px; height: 52px; }
+.diary-sticker-grid .diary-sticker-symbol { font-size: 24px; }
+.diary-extras button[data-diary-sticker][aria-pressed="true"] { background: #e7eddf; border-color: #62775a; box-shadow: inset 0 0 0 1px #62775a; }
+.diary-more-stickers > summary, .diary-extra-group > summary {
+  min-height: 44px;
+  padding: 12px 0;
+  color: var(--diary-cover);
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.diary-extra-group { border-top: 1px solid var(--diary-line); margin: 6px 0; }
+.diary-extra-group[open] { padding-bottom: 10px; }
+.diary-extras .memory-mood-picker { margin: 6px 0; }
+.execution-page .diary-extras .memory-optional-details { background: transparent; border: 0; border-top: 1px solid var(--diary-line); border-radius: 0; }
+.execution-page #view-memory .diary-extras .memory-optional-details > summary { min-height: 44px; padding: 10px 0; }
+.execution-page .diary-extras .memory-optional-details > summary strong { color: var(--diary-cover); font-size: 14px; }
+.day-page-note .diary-character-sticker { display: block; width: 68px; height: 68px; margin-left: auto; }
+.memory-mood-badge .diary-character-sticker { width: 32px; height: 32px; vertical-align: middle; }
+
 @media (max-width: 759px) {
-  .execution-page #view-memory .memory-view-head { padding: 12px; min-height: 0; }
-  .execution-page #view-memory .memory-view-head > img { display: none; }
-  .execution-page #view-memory .memory-view-head > div > span { display: none; }
-  .execution-page #view-memory .memory-view-head h1 { margin: 0; font-size: 20px; }
-  .execution-page #view-memory .memory-view-head p { margin: 5px 0; font-size: 12px; }
-  .diary-page-nav { margin-top: 8px; }
-  .diary-page-nav button { font-size: 12px; padding: 6px 10px; }
-  .execution-page #view-memory #diaryWriteCard, .execution-page #view-memory .schedule-calendar-card, .execution-page #view-memory .diary-goal-card { grid-column: 1 / -1; grid-row: auto; }
-  .execution-page #view-memory #diaryWriteCard { padding: 16px; }
-  .execution-page #view-memory #memoryNote { height: 128px; min-height: 128px; }
-  .execution-page #view-memory .memory-compose-heading > div:first-child > span { display: none; }
+  .diary-header { display: block; padding: 0 6px; }
+  .execution-page #view-memory .diary-header h1 { margin-bottom: 8px; font-size: 21px; }
+  .diary-page-nav button { min-width: 44px; padding-inline: 11px; }
+  .diary-notebook { grid-template-columns: minmax(0, 1fr); padding: 5px 5px 8px; }
+  .diary-leaf { padding: 15px; }
+  .execution-page #view-memory #calendarDayDetail { grid-column: 1; grid-row: 2; background: #fdf7eb; }
+  .execution-page #view-memory #memoryForm { margin-top: 13px; }
+  .execution-page #view-memory #memoryNote { height: 165px; }
+  .diary-paper-sticker img { width: 64px; height: 64px; margin: 0; }
   .diary-quick-task { grid-template-columns: minmax(0, 1fr) auto; }
-  .diary-quick-task #diaryTaskText { grid-column: 1 / -1; }
-  .diary-quick-task #diaryTaskTime { width: 120px; }
+  #diaryTaskText { grid-column: 1 / -1; }
+  #diaryTaskTime { width: 112px; }
+  .diary-sticker-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 359px) {
+  .diary-date-head h2 { font-size: 20px; }
 }

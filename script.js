@@ -1216,6 +1216,7 @@ function browseRecordsUnderPaywall() {
   renderPaywallLock();
   // 탭 전환은 app.html의 셸이 갖고 있다. 같은 동작을 두 곳에 두지 않으려고 탭을 그대로 누른다.
   document.querySelector("#tab-memory")?.click();
+  showDiaryPage("records");
 }
 
 function updateTrialStatus(expiresAt) {
@@ -2967,8 +2968,6 @@ const patternList = document.querySelector("#patternList");
 const memoryPatternPanel = document.querySelector("#memoryPatternPanel");
 const memoryPatternLock = document.querySelector("#memoryPatternLock");
 const memoryForm = document.querySelector("#memoryForm");
-const memoryComposeHeading = document.querySelector("#memoryComposeHeading");
-const memoryCompletion = document.querySelector("#memoryCompletion");
 const memoryConversation = document.querySelector("#memoryConversation");
 const memoryConversationSummary = document.querySelector("#memoryConversationSummary");
 const memoryMoodButtons = document.querySelectorAll("[data-memory-mood]");
@@ -7020,7 +7019,19 @@ let diaryPhotoScope = "";
 const memoryPaper = document.querySelector("#memoryPaper");
 const memorySticker = document.querySelector("#memorySticker");
 const diaryPapers = ["cream", "mint", "rose", "lavender"];
-const diaryStickers = ["", "🌱", "⭐", "🌷", "☕", "🎯"];
+const diaryView = document.querySelector("#view-memory");
+const diaryExtras = document.querySelector("#diaryExtras");
+const diaryStickerPreview = document.querySelector("#diaryStickerPreview");
+const diaryStickers = {
+  joy: "기쁨", calm: "평온함", proud: "뿌듯함", sad: "슬픔", tired: "지침", anxious: "불안함",
+  laugh: "신나요", cuddle: "포근함", love: "설렘", hug: "다정함", touched: "감동",
+  cry: "눈물", angry: "화나요", sulky: "서운함", surprised: "깜짝", dazed: "멍해요", shy: "수줍음",
+  sleepy: "졸려요", rest: "쉬어 가기", hungry: "배고파요", curious: "궁금함", down: "풀이 죽었어요",
+  glad: "반가움", comfort: "위로",
+};
+const diarySymbolStickers = {
+  "🌱": "작은 시작", "⭐": "해냈다", "🌷": "나를 돌봄", "☕": "쉬어 가기", "🎯": "목표에 한 걸음",
+};
 
 function getDiaryDate() { return diarySelectedDate || getTodayKey(); }
 function normalizeDiaryTasks(value) {
@@ -7049,6 +7060,42 @@ function decorateDiary(element, memory) {
   if (!element) return;
   element.dataset.paper = diaryPapers.includes(memory?.paper) ? memory.paper : "cream";
 }
+function diaryStickerLabel(value) {
+  if (typeof value !== "string") return "";
+  if (Object.hasOwn(diaryStickers, value)) return diaryStickers[value];
+  return Object.hasOwn(diarySymbolStickers, value) ? diarySymbolStickers[value] : "";
+}
+function createDiarySticker(value) {
+  const label = diaryStickerLabel(value);
+  if (!label) return null;
+  if (Object.hasOwn(diarySymbolStickers, value)) {
+    const symbol = document.createElement("span");
+    symbol.className = "diary-sticker-symbol";
+    symbol.textContent = value;
+    symbol.setAttribute("role", "img");
+    symbol.setAttribute("aria-label", `${label} 스티커`);
+    return symbol;
+  }
+  const image = document.createElement("img");
+  image.className = "diary-character-sticker";
+  image.src = `assets/diary-stickers/${value}.webp`;
+  image.alt = `${label} 스티커`;
+  image.width = image.height = 240;
+  image.loading = "lazy";
+  image.decoding = "async";
+  return image;
+}
+function renderDiaryDecoration(paper, sticker) {
+  decorateDiary(document.querySelector("#diaryWriteCard"), { paper });
+  if (diaryStickerPreview.dataset.sticker === sticker) return;
+  diaryStickerPreview.dataset.sticker = sticker;
+  const decoration = createDiarySticker(sticker);
+  diaryStickerPreview.replaceChildren(...(decoration ? [decoration] : []));
+  diaryStickerPreview.hidden = !decoration;
+  diaryExtras.querySelectorAll("[data-diary-sticker]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.diarySticker === sticker));
+  });
+}
 function captureDiaryDraft() {
   if (!memoryForm?.dataset.draftKey || !memoryPaper) return;
   // 자정이 지나도 현재 표시된 날짜의 초안을 보존한다.
@@ -7059,9 +7106,11 @@ function captureDiaryDraft() {
     note: memoryNote?.value || "", obstacle: memoryObstacle?.value || "none", nextStep: memoryNextStep?.value || "",
     paper: memoryPaper.value, sticker: memorySticker.value,
   });
-  decorateDiary(memoryForm, { paper: memoryPaper.value });
-  document.querySelector("#diaryStickerPreview").textContent = memorySticker.value;
-  if (memorySaveHint) { memorySaveHint.textContent = "작성 중 · 글과 꾸미기는 저장 버튼을 눌러 남겨주세요."; memorySaveHint.classList.remove("is-saved"); }
+  renderDiaryDecoration(memoryPaper.value, memorySticker.value);
+  if (memorySaveHint) {
+    memorySaveHint.textContent = "저장하지 않은 변경이 있어요.";
+    memorySaveHint.classList.remove("is-saved");
+  }
 }
 function selectDiaryDate(date) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
@@ -7798,7 +7847,7 @@ const CHAT_ACTION_CHIPS = [
     run: () => {
       closeCompanionChat();
       document.querySelector("#tab-memory")?.click();
-      document.querySelector("#memoryTitle")?.focus({ preventScroll: false });
+      focusDiaryWriting();
     },
   },
 ];
@@ -8854,8 +8903,10 @@ function renderCalendar(schedule, state, plan) {
     preview.title = [...(dayPlan?.tasks || []), ...diaryTasks].map((task) => task.text).join(" · ");
     const marks = document.createElement("span");
     marks.className = "diary-calendar-marks";
-    const sticker = diaryStickers.includes(memory?.sticker) ? memory.sticker : "";
-    marks.textContent = `${memory ? getMemoryMoodDisplay(memory).icon : ""}${sticker}${diaryPhotoDates.has(button.dataset.date) ? " ▧" : ""}`;
+    const sticker = createDiarySticker(memory?.sticker);
+    if (sticker) marks.append(sticker);
+    else if (memory) marks.textContent = getMemoryMoodDisplay(memory).icon;
+    if (diaryPhotoDates.has(date)) marks.append(" ▧");
     marks.setAttribute("aria-hidden", "true");
     if (memory) decorateDiary(button, memory);
     button.setAttribute(
@@ -8864,7 +8915,12 @@ function renderCalendar(schedule, state, plan) {
         ? `${year}년 ${month + 1}월 ${dayNumber}일, 일정 ${taskCount}개, ${completion.completed}개 완료`
         : `${year}년 ${month + 1}월 ${dayNumber}일, 일정 없음`,
     );
-    if (memory || diaryPhotoDates.has(button.dataset.date)) button.setAttribute("aria-label", `${button.getAttribute("aria-label")}${memory ? `, ${getMemoryMoodDisplay(memory).label} 기록 있음` : ""}${diaryPhotoDates.has(button.dataset.date) ? ", 사진 있음" : ""}`);
+    if (memory || diaryPhotoDates.has(date)) {
+      const record = memory ? ", 기록 있음" : "";
+      const decoration = sticker ? `, ${diaryStickerLabel(memory.sticker)} 스티커` : "";
+      const photo = diaryPhotoDates.has(date) ? ", 사진 있음" : "";
+      button.setAttribute("aria-label", `${button.getAttribute("aria-label")}${record}${decoration}${photo}`);
+    }
     button.append(day);
     if (planLabel.textContent) button.append(planLabel);
     if (taskCount) {
@@ -8874,7 +8930,7 @@ function renderCalendar(schedule, state, plan) {
       button.append(count, preview);
     }
     if (percent.textContent) button.append(percent);
-    if (marks.textContent) button.append(marks);
+    if (marks.hasChildNodes()) button.append(marks);
     scheduleCalendar.append(button);
     if (taskCount) monthCompletions.push(completion);
   }
@@ -8911,10 +8967,10 @@ function renderCalendarDayDetail(schedule, state, plan) {
   const checked = state.checkedByDay[String(day)] || [];
   const future = date > getTodayKey();
   calendarDayDetail.dataset.date = date;
-  calendarDayDetailTitle.textContent = `${formatDayPageDate(date)} 일정`;
+  document.querySelector("#diaryTaskDate").textContent = `${formatDayPageDate(date)} `;
   calendarDayDetailMeta.textContent = completion.total
-    ? `일정 ${completion.total}개 · ${completion.completed}개 완료${future ? " · 미래 일정은 해당 날짜부터 체크할 수 있어요" : " · 체크하면 실천 기록에 남아요"}`
-    : "일정 0개";
+    ? `일정 ${completion.total}개 · ${completion.completed}개 완료${future ? " · 해당 날짜부터 체크할 수 있어요" : ""}`
+    : "";
   document.querySelector("#diaryScheduleEmpty").hidden = completion.total > 0;
   const taskForm = document.querySelector("#diaryTaskForm");
   if (taskForm.dataset.date !== date || taskForm.dataset.scope !== diaryScope()) {
@@ -9529,6 +9585,8 @@ function createDayPageEntry({ dateKey, memory, turns, todayKey }) {
   noteText.textContent = note
     || (memory ? "이 날은 마음만 남겼어요." : "이 날은 다이어리를 쓰지 않았어요. 올리와 나눈 이야기만 남아 있어요.");
   noteBlock.append(noteText);
+  const sticker = createDiarySticker(memory?.sticker);
+  if (sticker) noteBlock.append(sticker);
   if (diaryPhotoDates.has(dateKey)) {
     const photos = document.createElement("button");
     photos.type = "button";
@@ -9536,7 +9594,10 @@ function createDayPageEntry({ dateKey, memory, turns, todayKey }) {
     photos.textContent = "이날의 사진 보기";
     photos.addEventListener("click", () => {
       selectDiaryDate(dateKey);
-      document.querySelector("#diaryPhotosTitle")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      showDiaryPage("day");
+      openDiaryExtras();
+      document.querySelector("#diaryPhotoOptions").open = true;
+      document.querySelector("#diaryPhotosTitle").focus();
     });
     entry.append(photos);
   }
@@ -9741,8 +9802,7 @@ dayPage?.addEventListener("click", (event) => {
   }
   if (!event.target.closest("[data-day-page-compose]")) return;
   selectDiaryDate(getDayPageKey());
-  memoryForm?.scrollIntoView({ behavior: "smooth", block: "center" });
-  window.setTimeout(() => memoryNote?.focus({ preventScroll: true }), 320);
+  focusDiaryWriting();
 });
 
 dayPageEraseStart?.addEventListener("click", () => {
@@ -10284,6 +10344,7 @@ function renderDiaryBookDone() {
    유저가 다시 고르게 하면 안내가 이어지지 않는다. */
 function focusDiaryBookMonth(monthKey) {
   if (!diaryBookMonth) return;
+  document.querySelector("#diaryBookDetails").open = true;
   renderDiaryBookCard();
   if ([...diaryBookMonth.options].some((option) => option.value === monthKey)) {
     diaryBookMonth.value = monthKey;
@@ -10388,21 +10449,19 @@ function renderMemoryCards({ selectedCompletion }) {
   if (!memoryList) return;
   const state = getExecutionState();
   const memories = [...(state.dailyMemories || [])].sort((a, b) => String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt)));
-  const { date, dayPlan, bundle } = getDiaryContext();
+  const date = getDiaryDate();
   const editingId = memoryForm?.dataset.draftKey === diaryDraftKey() ? memoryForm?.dataset.editingMemoryId : "";
   const selectedMemory = memories.find((item) => item.id === editingId && memoryDateKey(item) === date)
     || memories.find((item) => !item.autoCreated && memoryDateKey(item) === date);
   const latestDialogue = getLatestCompanionDialogue(date);
   const conversation = String(latestDialogue?.detail?.reply || "").trim();
-  const completion = getDiaryCompletion(dayPlan, bundle.state, date);
-  if (memoryCompletion) memoryCompletion.textContent = `${completion.percent}% 완료`;
-  memoryCompletion?.closest(".memory-completion-pill")?.toggleAttribute("hidden", !completion.total);
   if (memoryConversation) memoryConversation.textContent = conversation;
   if (memoryConversationSummary) memoryConversationSummary.hidden = !conversation;
   if (memoryCount) memoryCount.textContent = `${memories.length}장`;
-  document.querySelector("#diaryComposeDate").textContent = `${formatDayPageDate(date)}의 기록`;
+  document.querySelector("#diaryComposeYear").textContent = `${date.slice(0, 4)}년`;
+  document.querySelector("#diaryComposeDate").textContent = formatDayPageDate(date);
   const goalInput = document.querySelector("#diaryGoalInput");
-  if (document.activeElement !== goalInput) goalInput.value = bundle.state.diaryGoal || "";
+  if (document.activeElement !== goalInput) goalInput.value = state.diaryGoal || "";
   const storageNote = document.querySelector("#diaryStorageNote");
   storageNote.replaceChildren(document.createTextNode(authUiState.user ? "글과 할 일은 내 계정에 저장돼요. 사진은 이 브라우저에 보관돼요." : "지금 쓴 기록은 이 브라우저에 저장돼요. "));
   if (!authUiState.user) {
@@ -10424,17 +10483,16 @@ function renderMemoryCards({ selectedCompletion }) {
   if (memoryObstacle) memoryObstacle.value = formMemory?.obstacle || "none";
   if (memoryNextStep) memoryNextStep.value = formMemory?.nextStep || "";
   memoryPaper.value = diaryPapers.includes(formMemory?.paper) ? formMemory.paper : "cream";
-  memorySticker.value = diaryStickers.includes(formMemory?.sticker) ? formMemory.sticker : "";
-  decorateDiary(memoryForm, formMemory);
-  document.querySelector("#diaryStickerPreview").textContent = memorySticker.value;
+  memorySticker.value = diaryStickerLabel(formMemory?.sticker) ? formMemory.sticker : "";
+  renderDiaryDecoration(memoryPaper.value, memorySticker.value);
   if (!draft && memoryOptionalDetails) memoryOptionalDetails.open = Boolean(
     (formMemory?.title && formMemory.title !== "오늘의 한 장") || (formMemory?.obstacle && formMemory.obstacle !== "none") || formMemory?.nextStep,
   );
   const saveLabel = memorySaveButton?.querySelector("span");
-  if (saveLabel) saveLabel.textContent = selectedMemory ? "기록 수정하기" : "기록 저장하기";
+  if (saveLabel) saveLabel.textContent = selectedMemory ? "수정 저장" : "기록 저장";
   if (memorySaveHint) {
     memorySaveHint.classList.remove("is-saved");
-    memorySaveHint.textContent = draft ? "작성 중 · 저장을 눌러 남겨주세요." : "한 줄만 적어도 괜찮아요.";
+    memorySaveHint.textContent = draft ? "저장하지 않은 변경이 있어요." : "";
   }
   window.DiaryPhotos?.show(diaryScope(), date);
   if (diaryPhotoScope !== diaryScope()) refreshDiaryPhotoDates();
@@ -10450,7 +10508,7 @@ function renderMemoryCards({ selectedCompletion }) {
     const title = document.createElement("strong");
     title.textContent = "첫 번째 다이어리를 써볼까요?";
     const text = document.createElement("p");
-    text.textContent = "위의 빈 페이지에 오늘을 적어보세요. 쓴 기록이 이곳에 차곡차곡 모여요.";
+    text.textContent = "하루 페이지에 쓴 기록이 여기에 모여요.";
     copy.append(title, text);
     empty.append(image, copy);
     memoryList.append(empty);
@@ -10473,7 +10531,9 @@ function renderMemoryCards({ selectedCompletion }) {
       date.append(small, dateStrong);
       const moodBadge = document.createElement("span");
       moodBadge.className = "memory-mood-badge";
-      moodBadge.textContent = `${mood.icon} ${mood.label} ${diaryStickers.includes(memory.sticker) ? memory.sticker : ""}`;
+      moodBadge.textContent = `${mood.icon} ${mood.label}`;
+      const sticker = createDiarySticker(memory.sticker);
+      if (sticker) moodBadge.append(sticker);
       head.append(date, moodBadge);
 
       const diaryTitle = document.createElement("h4");
@@ -10615,6 +10675,42 @@ memoryCustomMood?.addEventListener("input", () => {
   }
 });
 
+function openDiaryExtras() {
+  if (diaryExtras && !diaryExtras.open) diaryExtras.showModal();
+}
+if (diaryExtras) {
+  const choices = document.querySelector("#diaryStickerChoices");
+  const more = document.querySelector("#diaryExtraStickerChoices");
+  const allStickers = [...Object.entries(diaryStickers), ...Object.entries(diarySymbolStickers)];
+  allStickers.forEach(([key, label], index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.diarySticker = key;
+    button.setAttribute("aria-pressed", "false");
+    const graphic = createDiarySticker(key);
+    graphic.setAttribute("aria-hidden", "true");
+    const text = document.createElement("span");
+    text.textContent = label;
+    button.append(graphic, text);
+    (index < 6 ? choices : more).append(button);
+  });
+  const opener = document.querySelector("#diaryOpenExtras");
+  opener.addEventListener("click", openDiaryExtras);
+  document.querySelector("#diaryCloseExtras").addEventListener("click", () => diaryExtras.close());
+  diaryExtras.addEventListener("close", () => {
+    if (document.activeElement === document.body) opener.focus({ preventScroll: true });
+  });
+  diaryExtras.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-diary-sticker]");
+    if (!button || button.dataset.diarySticker === memorySticker.value) return;
+    memorySticker.value = button.dataset.diarySticker;
+    captureDiaryDraft();
+  });
+  diaryExtras.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && event.target.matches("input[type=text]")) event.preventDefault();
+  });
+}
+
 memoryForm?.addEventListener("input", captureDiaryDraft);
 memoryForm?.addEventListener("change", captureDiaryDraft);
 memoryForm?.addEventListener("submit", (event) => {
@@ -10640,7 +10736,7 @@ memoryForm?.addEventListener("submit", (event) => {
     title: memoryTitle?.value.trim() || "오늘의 한 장", mood, customMood,
     completion, obstacle, note: memoryNote?.value.trim() || "", nextStep,
     paper: diaryPapers.includes(memoryPaper.value) ? memoryPaper.value : "cream",
-    sticker: diaryStickers.includes(memorySticker.value) ? memorySticker.value : "",
+    sticker: diaryStickerLabel(memorySticker.value) ? memorySticker.value : "",
     conversation: latestDialogue?.detail?.reply || existing?.conversation || "",
     hasDialogue: Boolean(latestDialogue || existing?.hasDialogue), autoCreated: false,
     suggestion: buildMemorySuggestion({ mood, obstacle, completion, nextStep }),
@@ -10658,7 +10754,7 @@ memoryForm?.addEventListener("submit", (event) => {
   trackCompanionEvent("daily_memory_saved", { day: memory.day, mood, completion, obstacle });
   showToast("다이어리를 저장했어요");
   renderExecutionPage(getPlanBundle());
-  memorySaveHint.textContent = "저장 완료. 이날의 실천과 마음을 다이어리에 남겼어요.";
+  memorySaveHint.textContent = "저장 완료";
   memorySaveHint.classList.add("is-saved");
   memorySaveHint.focus({ preventScroll: true });
 });
@@ -10673,8 +10769,7 @@ memoryList?.addEventListener("click", (event) => {
     diaryDrafts.set(diaryDraftKey(memoryDateKey(memory)), { ...memory });
     selectDiaryDate(memoryDateKey(memory));
     if (memoryOptionalDetails) memoryOptionalDetails.open = true;
-    memoryForm.scrollIntoView({ behavior: "smooth", block: "center" });
-    window.setTimeout(() => memoryTitle?.focus({ preventScroll: true }), 320);
+    focusDiaryWriting();
     showToast("기록을 다시 펼쳤어요 · 고친 뒤 저장하면 같은 날짜에 업데이트돼요");
     return;
   }
@@ -11677,22 +11772,46 @@ scheduleCalendar?.addEventListener("click", (event) => {
   if (!button?.dataset.date) return;
   selectDiaryDate(button.dataset.date);
   calendarDayDetailTitle?.focus({ preventScroll: true });
-  calendarDayDetail?.scrollIntoView({ behavior: "smooth", block: "start" });
+  calendarDayDetail?.scrollIntoView({ block: matchMedia("(max-width: 759px)").matches ? "start" : "nearest" });
 });
 
-function focusDiaryWriting() {
-  memoryNote?.focus({ preventScroll: true });
-  document.querySelector("#diaryWriteCard")?.scrollIntoView({ behavior: "smooth", block: "start" });
+function showDiaryPage(page, { scroll = true } = {}) {
+  if (!diaryView) return;
+  diaryView.dataset.diaryPage = page;
+  diaryView.querySelectorAll("[data-diary-panel]").forEach((panel) => {
+    panel.hidden = !panel.dataset.diaryPanel.split(" ").includes(page);
+  });
+  diaryView.querySelectorAll(".diary-page-nav button").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.diaryPage === page));
+  });
+  if (scroll) window.scrollTo({ top: 0, behavior: "instant" });
 }
-document.querySelector("#diaryOpenToday")?.addEventListener("click", () => { selectDiaryDate(getTodayKey()); focusDiaryWriting(); });
+function focusDiaryWriting() {
+  showDiaryPage("day");
+  memoryNote?.focus({ preventScroll: true });
+}
+diaryView?.querySelectorAll(".diary-page-nav button").forEach((button) => {
+  button.addEventListener("click", () => showDiaryPage(button.dataset.diaryPage));
+});
+diaryView?.querySelectorAll("[data-diary-day-step]").forEach((button) => {
+  button.addEventListener("click", () => selectDiaryDate(shiftDateKey(getDiaryDate(), Number(button.dataset.diaryDayStep))));
+});
+document.querySelector("#diaryOpenToday")?.addEventListener("click", () => {
+  selectDiaryDate(getTodayKey());
+  showDiaryPage("day");
+});
 document.querySelector("#diaryWriteSelected")?.addEventListener("click", focusDiaryWriting);
-document.querySelector("#diaryOpenCalendar")?.addEventListener("click", () => document.querySelector(".schedule-calendar-card").scrollIntoView({ behavior: "smooth", block: "start" }));
-document.querySelector("#diaryOpenGoal")?.addEventListener("click", () => {
-  document.querySelector("#diaryGoalDetails").open = true;
-  document.querySelector("#diaryGoalInput").focus();
+document.querySelector("[data-open-diary-calendar]")?.addEventListener("click", () => {
+  window.requestAnimationFrame(() => {
+    showDiaryPage("calendar");
+    document.querySelector("#diaryOpenCalendar").focus({ preventScroll: true });
+  });
 });
 document.querySelectorAll("[data-open-diary-goal]").forEach((button) => button.addEventListener("click", () => {
-  window.requestAnimationFrame(() => document.querySelector("#diaryOpenGoal").click());
+  window.requestAnimationFrame(() => {
+    showDiaryPage("goal");
+    document.querySelector("#diaryGoalInput").focus({ preventScroll: true });
+  });
 }));
 document.querySelector("#diaryGoalForm")?.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -11766,7 +11885,7 @@ calendarDayDetailList?.addEventListener("change", (event) => {
   }
   renderExecutionPage(bundle);
   calendarDayDetailList.querySelector(`[data-diary-task="${index}"]`)?.focus({ preventScroll: true });
-  showToast(checkbox.checked ? "실천을 기록했어요. 아래에 오늘의 순간도 남겨보세요." : "완료 체크를 해제했어요.");
+  showToast(checkbox.checked ? "실천을 기록했어요." : "완료 체크를 해제했어요.");
 });
 
 previousCalendarMonth?.addEventListener("click", () => {
