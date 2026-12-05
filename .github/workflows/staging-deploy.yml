@@ -391,7 +391,7 @@ jobs:
           STAGING_URL: ${{ steps.deploy.outputs.deployment-url }}
         run: node scripts/verify-deployed-bindings.mjs "$STAGING_URL"
 
-      - name: Verify Staging routes, AI, and disabled billing
+      - name: Verify Staging routes, AI, and test billing
         env:
           STAGING_URL: ${{ steps.deploy.outputs.deployment-url }}
         shell: bash
@@ -406,9 +406,9 @@ jobs:
             health.environment !== "staging" ||
             !health.services.accountStorage ||
             health.services.ai !== true ||
-            health.services.payments !== false
+            health.services.payments !== true
           ) {
-            throw new Error("Staging environment, AI readiness, or disabled billing policy is invalid");
+            throw new Error("Staging environment, AI readiness, or test billing readiness is invalid");
           }
           const providers = JSON.parse(fs.readFileSync("providers.json", "utf8"));
           if (!Array.isArray(providers.providers)) throw new Error("Staging provider response is invalid");

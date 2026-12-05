@@ -1,6 +1,7 @@
 .git/
 .github/
 .wrangler/
+.codex-artifacts/
 node_modules/
 .agents/
 .claude/

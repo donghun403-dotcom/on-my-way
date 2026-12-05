@@ -987,19 +987,6 @@ const nativeBilling = globalThis.OmwBilling || null;
 let billingWaiter = null;
 let storeRestoreAttempted = false;
 
-/* 웹에서는 구독할 방법이 없다(/api/health의 payments가 false). 그래서 사려는 사람을
-   Play 앱으로 넘긴다. 가르는 기준은 플랫폼이 아니라 "여기서 살 수 있는가"다 — 다리가
-   있으면 그 자리에서 결제되므로 인계할 이유가 없다. nativeBilling이 const라 이 함수는
-   반드시 그 선언 아래에 있어야 한다. */
-const PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=com.olivenrich.onmyway";
-const STORE_HANDOFF_DISMISSED_KEY = "omw.storeHandoffDismissed";
-
-function storeHandoffMode() {
-  if (nativeBilling) return "native";
-  /* iOS 앱이 없으므로 아이폰·데스크톱에는 Play를 권하지 않는다 — 없는 것을 권하면 막다른 길이다. */
-  return /Android/i.test(navigator.userAgent) ? "android" : "unsupported";
-}
-
 /* 다리는 결과를 반환값이 아니라 이 전역 호출로 되돌린다 — 구글 결제 결과는
    PurchasesUpdatedListener로 비동기로 오기 때문에 @JavascriptInterface 메서드가 값을
    들고 돌아올 방법이 없다. */
@@ -1134,7 +1121,7 @@ function setAppInert(inert) {
     /* 잠금 화면 자신과 복귀 줄, 토스트, 라이브 리전은 잠기면 안 된다 —
        잠긴 화면에서도 안내는 읽히고 스크린 리더에 전달돼야 한다.
        샘플 북도 잠금 화면에서 여는 것이므로 같이 열어 둔다. */
-    if (element === trialPaywall || element === paywallReturnBar || element === sampleBookDialog) return;
+    if (element === trialPaywall || element === paywallReturnBar || element === sampleBookDialog || element === billingConfirmDialog) return;
     if (element.id === "appLiveRegion" || element.classList.contains("app-toast")) return;
     element.inert = inert;
   });
@@ -1781,20 +1768,13 @@ function formatTrialRemaining(value) {
 
 function getProCtaState(plan, trialEligible) {
   if (plan === "pro") return { label: "현재 이용 중", disabled: true };
-  const handoff = storeHandoffMode();
-  /* 웹에서 결제가 꺼져 있을 때 비활성 버튼을 두면 사려는 사람이 그 자리에서 멈춘다.
-     안드로이드면 살 수 있는 곳으로 보내고, 아닌 곳에서는 없는 길을 권하지 않는다. */
-  const store = handoff === "android"
-    ? { label: "Google Play에서 구독하기", disabled: false, href: PLAY_STORE_URL }
-    : { label: "안드로이드 앱에서 구독", disabled: true };
   if (plan === "trial") {
     if (paymentsEnabled) return { label: "지금 Pro로 전환하기", disabled: false };
-    return handoff === "native" ? { label: "Pro 결제 준비 중", disabled: true } : store;
+    return { label: "웹 결제 준비 중", disabled: true };
   }
-  /* 아직 체험을 안 한 사람에게는 체험을 권하는 것이 먼저다. 인계는 그다음 이야기다. */
   if (trialEligible) return { label: "무료 체험 시작", disabled: false };
   if (paymentsEnabled) return { label: "Pro 시작하기", disabled: false };
-  return handoff === "native" ? { label: "Pro 시작하기", disabled: true } : store;
+  return { label: "웹 결제 준비 중", disabled: true };
 }
 
 function renderMyPageSheet() {
@@ -1875,12 +1855,12 @@ function renderAccountUi() {
       navLoginLink.href = "app.html?auth=my";
     } else {
       navLoginLink.textContent = "로그인/회원가입";
-      navLoginLink.href = "app.html?auth=login&return=%2F";
+      navLoginLink.href = "app.html?auth=login";
     }
   }
   if (heroPrimaryCta) {
     const hasSavedPlan = Boolean(user && readExecutionPlan().goal);
-    heroPrimaryCta.textContent = hasSavedPlan ? "내 계획으로 돌아가기" : "내 목표로 무료 체험 시작하기";
+    heroPrimaryCta.textContent = hasSavedPlan ? "내 계획으로 돌아가기" : "웹에서 무료로 시작하기";
     heroPrimaryCta.href = hasSavedPlan ? "app.html" : "#designFlow";
   }
 
@@ -2020,6 +2000,7 @@ function authRedirectPath() {
   if (params.get("return") === "/?resumeGoal=1") return "/?resumeGoal=1";
   // 온보딩에서 바로 연 로그인도 돌아온 뒤 계획 저장을 이어가야 한다.
   if (readManualPlanAuthIntent()) return "/?resumeGoal=1";
+  if (document.body.classList.contains("home-page")) return "/app.html";
   return location.pathname || "/app.html";
 }
 
@@ -2042,7 +2023,7 @@ let tossPaymentsSdkPromise = null;
 let billingConfirmationPromise = null;
 let billingStartPromise = null;
 
-function confirmTrialPaidUpgrade() {
+function confirmPaidSubscription(environment) {
   const price = proPriceKRW();
   // 청구할 금액을 확인하지 못한 채로 결제 동의를 받지 않는다.
   if (price === null) {
@@ -2050,9 +2031,13 @@ function confirmTrialPaidUpgrade() {
     return Promise.resolve(false);
   }
   if (!billingConfirmDialog || typeof billingConfirmDialog.showModal !== "function") {
-    return Promise.resolve(window.confirm(`${formatWonText(price)}을 결제하고 Pro를 시작할까요?`));
+    return Promise.resolve(window.confirm(`오늘 ${formatWonText(price)}을 결제하고 매월 자동 갱신합니다. 마이페이지에서 언제든 해지할 수 있어요. Pro를 시작할까요?`));
   }
   if (billingConfirmationPromise) return billingConfirmationPromise;
+  const testNotice = billingConfirmDialog.querySelector("#billingTestNotice");
+  if (testNotice) testNotice.hidden = environment !== "test";
+  const cancelButton = billingConfirmDialog.querySelector("#billingContinueTrialButton");
+  if (cancelButton) cancelButton.textContent = (aiUsageState?.plan || authUiState.user?.plan) === "trial" ? "체험 계속하기" : "나중에 하기";
 
   let resolveConfirmation;
   const confirmation = new Promise((resolve) => {
@@ -2116,7 +2101,15 @@ async function performStartSubscription() {
   }
   try {
     const config = await accountRequest("/api/billing/config");
-    if (config.configured) {
+    if (config.enabled && config.configured && config.clientKey) {
+      const status = await accountRequest("/api/billing/status");
+      if (status.user) authUiState.user = status.user;
+      if (status.pending) throw new Error("이전 결제 결과를 확인하고 있어요. 새로고침 후 다시 확인해 주세요.");
+      if (status.user?.plan === "pro") {
+        showToast("이미 Pro를 이용 중이에요.");
+        return;
+      }
+      if (!await confirmPaidSubscription(config.environment)) return;
       await loadTossPaymentsSdk();
       if (typeof window.TossPayments !== "function") throw new Error("결제 모듈을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.");
       const tossPayments = window.TossPayments(config.clientKey);
@@ -2130,7 +2123,7 @@ async function performStartSubscription() {
       });
       return;
     }
-    if (!config.demo) throw new Error("자동결제 계약과 결제 키 설정이 아직 필요합니다.");
+    if (!config.demo) throw new Error("웹 결제를 준비 중이에요. 아직 결제는 발생하지 않습니다.");
     const confirmed = window.confirm("로컬 개발용 데모 결제로 PRO를 시작할까요? 실제 결제는 발생하지 않습니다.");
     if (!confirmed) return;
     const data = await accountRequest("/api/billing/subscribe", { method: "POST", body: "{}" });
@@ -2257,6 +2250,11 @@ async function handleBillingQueryParams() {
   const params = new URLSearchParams(location.search);
   const billing = params.get("billing");
   if (!billing) return;
+  // 인증 정보는 승인 요청 동안에도 주소나 이후 페이지의 referrer에 남기지 않는다.
+  const cleanParams = new URLSearchParams(params);
+  ["billing", "authKey", "customerKey", "code", "message"].forEach((key) => cleanParams.delete(key));
+  const cleanQuery = cleanParams.toString();
+  window.history.replaceState(null, "", `${location.pathname}${cleanQuery ? `?${cleanQuery}` : ""}${location.hash}`);
   try {
     if (billing === "success") {
       const data = await accountRequest("/api/billing/activate", {
@@ -2274,10 +2272,6 @@ async function handleBillingQueryParams() {
     }
   } catch (error) {
     showToast(error.message);
-  } finally {
-    ["billing", "authKey", "customerKey", "code", "message"].forEach((key) => params.delete(key));
-    const query = params.toString();
-    window.history.replaceState(null, "", `${location.pathname}${query ? `?${query}` : ""}${location.hash}`);
   }
 }
 
@@ -2356,6 +2350,21 @@ async function initAccountExperience() {
   renderAccountUi();
   initializeAdminGate();
   await handleBillingQueryParams();
+  if (authUiState.user && paymentsEnabled && !nativeBilling) {
+    try {
+      const billing = await accountRequest("/api/billing/status");
+      if (billing.user) {
+        const planChanged = authUiState.user.plan !== billing.user.plan;
+        authUiState.user = billing.user;
+        if (planChanged) await loadAiUsage({ force: true });
+        syncServerPlanToLocal();
+        renderAccountUi();
+      }
+      if (billing.pending) showToast("결제 결과를 확인하고 있어요. 새로고침해도 다시 청구하지 않습니다.");
+    } catch {
+      showToast("구독 상태를 확인하지 못했어요. 잠시 후 새로고침해 주세요.");
+    }
+  }
   handleAuthQueryParams();
   if (!accountOnlyRoute) initializeTrialAccess();
   document.documentElement.classList.remove("account-storage-pending");
@@ -2533,8 +2542,6 @@ function applyAiUsage(usage) {
   renderAccountUi();
   // 차단 여부는 서버 판정(usage.plan + usage.paywallEnabled)에서만 온다.
   renderPaywallLock();
-  /* 플랜이 trial → expired로 바뀌는 순간 배너는 사라지고 잠금이 이어받는다. */
-  renderStoreHandoffBanner();
 }
 
 async function loadAiUsage({ force = false } = {}) {
@@ -2717,24 +2724,17 @@ function renderPricingExperience() {
     setPricingCta(pricingProCta, cta.label, { disabled: cta.disabled, href: cta.href });
     setPricingCta(pricingBottomProCta, cta.label, { disabled: cta.disabled, href: cta.href });
   }
-  /* 앱은 2026-09-02에 출시됐다. 웹에서 "출시 준비 중"이라고 말하는 것은 사려는 사람에게
-     하는 거짓말이므로, 결제가 꺼진 이유를 사실대로 적는다. */
-  const pricingHandoff = storeHandoffMode();
   if (pricingPaymentState) {
     pricingPaymentState.textContent = paymentsEnabled
-      ? "결제 연결 상태를 확인한 뒤 Pro를 시작할 수 있어요."
-      : pricingHandoff === "android"
-        ? "구독은 Google Play 앱에서 할 수 있어요. 같은 계정으로 로그인하면 기록과 남은 체험이 그대로 이어져요."
-        : pricingHandoff === "unsupported"
-          ? "지금은 안드로이드 앱에서만 구독할 수 있어요. 기록 열람과 내보내기는 계속 무료예요."
-          : "현재 운영 결제는 비활성화되어 있어요. 실제 결제는 발생하지 않습니다.";
+      ? nativeBilling
+        ? "앱에서는 Google Play로 구독해요. 같은 계정으로 웹에서도 이용할 수 있어요."
+        : "웹에서 카드로 구독하고 PC·모바일에서 같은 계정으로 이용하세요."
+      : "웹 결제를 준비 중이에요. 무료 체험과 기록 열람·내보내기는 웹에서 이용할 수 있어요.";
   }
   if (pricingProCtaStatus) {
     pricingProCtaStatus.textContent = paymentsEnabled
-      ? "운영 결제 승인 상태"
-      : pricingHandoff === "native"
-        ? "Pro 결제는 현재 준비 중이며 자동 결제되지 않아요."
-        : "구독과 결제는 Google Play가 처리해요.";
+      ? nativeBilling ? "구독과 결제는 Google Play가 처리해요." : "카드 결제는 토스페이먼츠가 안전하게 처리해요."
+      : "웹 결제가 열리기 전에는 청구되지 않아요.";
   }
   renderPricingUsage();
 }
@@ -2751,6 +2751,7 @@ async function loadPaymentAvailability() {
     paymentsEnabled = Boolean(nativeBilling);
   }
   renderPricingExperience();
+  renderAccountUi();
   return paymentsEnabled;
 }
 
@@ -2851,17 +2852,11 @@ async function handleProPricingCta() {
   }
   if (plan === "trial") {
     if (paymentsEnabled) {
-      const confirmed = await confirmTrialPaidUpgrade();
-      if (!confirmed) return;
+      if (nativeBilling && !await confirmPaidSubscription()) return;
       sendFunnelEvent("pro_cta_clicked");
       await startSubscription();
-    } else if (storeHandoffMode() === "android") {
-      sendFunnelEvent("pro_cta_clicked");
-      window.location.assign(PLAY_STORE_URL);
-    } else if (storeHandoffMode() === "unsupported") {
-      showToast("지금은 안드로이드 앱에서만 구독할 수 있어요. 무료 체험은 계속 이용할 수 있어요.");
     } else {
-      showToast("무료 체험은 계속 이용할 수 있어요. Pro 결제는 현재 준비 중이에요.");
+      showToast("웹 결제를 준비 중이에요. 무료 체험은 계속 이용할 수 있어요.");
     }
     return;
   }
@@ -2874,17 +2869,7 @@ async function handleProPricingCta() {
     await startSubscription();
     return;
   }
-  const handoff = storeHandoffMode();
-  if (handoff === "android") {
-    sendFunnelEvent("pro_cta_clicked");
-    window.location.assign(PLAY_STORE_URL);
-    return;
-  }
-  if (handoff === "unsupported") {
-    showToast("지금은 안드로이드 앱에서만 구독할 수 있어요. 기록 열람과 내보내기는 계속 무료예요.");
-    return;
-  }
-  showToast("Pro 결제는 현재 준비 중이에요. 실제 결제는 발생하지 않습니다.");
+  showToast("웹 결제를 준비 중이에요. 기록 열람과 내보내기는 계속 이용할 수 있어요.");
 }
 
 pricingProCta?.addEventListener("click", handleProPricingCta);
@@ -10131,71 +10116,21 @@ paywallSampleOpen?.addEventListener("click", () => openSampleBook(paywallSampleO
 const PRO_CTA_SELECTOR = "[data-pro-purchase]";
 
 document.addEventListener("click", (event) => {
-  if (!nativeBilling) return;
+  if (!paymentsEnabled) return;
   const cta = event.target.closest?.(PRO_CTA_SELECTOR);
   if (!cta) return;
   event.preventDefault();
   if (cta.dataset.busy === "1") return;
   cta.dataset.busy = "1";
-  /* 구매를 직접 부르지 않고 드로어·마이페이지 버튼과 같은 입구로 보낸다. 여기서
-     startStorePurchase를 부르면 이 앵커들만 "이미 Pro인지", "체험을 시작할 수 있는지"를
-     모른 채 결제창을 연다. */
+  // 웹과 앱 모두 회원·체험 상태를 확인하는 공통 입구를 거쳐 각 결제 수단으로 연결한다.
   handleProPricingCta().finally(() => {
     delete cta.dataset.busy;
   });
 });
 
-/* 위 리스너는 다리가 있을 때만 가로챈다. 그래서 웹에서는 이 앵커들이 원래대로
-   index.html#pricing으로 가는데, 웹에는 결제가 없으므로 잠금 → 가격 → 막다른 길이 된다.
-   웹에서는 목적지까지 한 번에 보낸다. 앱 안에서는 손대지 않는다 — 위 리스너의 몫이다. */
-function applyProCtaHandoff() {
-  const mode = storeHandoffMode();
-  if (mode === "native") return;
-  document.querySelectorAll(PRO_CTA_SELECTOR).forEach((cta) => {
-    if (mode === "android") {
-      cta.href = PLAY_STORE_URL;
-      cta.textContent = "Google Play에서 계속하기";
-      cta.removeAttribute("aria-disabled");
-      return;
-    }
-    /* iOS 앱이 없다. 누를 곳을 주는 대신 왜 못 사는지 그 자리에서 말한다. */
-    cta.removeAttribute("href");
-    cta.textContent = "지금은 안드로이드 앱에서만 구독할 수 있어요";
-    cta.setAttribute("aria-disabled", "true");
-  });
-}
-
-applyProCtaHandoff();
-
 const heroStoreCta = document.querySelector("#heroStoreCta");
-if (heroStoreCta) heroStoreCta.hidden = storeHandoffMode() === "native";
+if (heroStoreCta) heroStoreCta.hidden = Boolean(nativeBilling);
 
-/* 체험은 길어야 이틀이다. 안내를 놓치면 만회할 창이 없어 토스트가 아니라 남아 있는
-   배너로 둔다. 닫힘은 localStorage에 남긴다 — "이 기기에 깔라"는 요청이라 기기별로
-   기억하는 것이 맞다. 계정에 저장하면 이미 깐 기기에서 닫은 것이 새 기기까지 따라간다. */
-function renderStoreHandoffBanner() {
-  const banner = document.querySelector("#storeHandoffBanner");
-  if (!banner) return;
-  let dismissed = false;
-  try {
-    dismissed = localStorage.getItem(STORE_HANDOFF_DISMISSED_KEY) === "1";
-  } catch (error) {
-    /* 저장소를 못 읽어도 안내는 떠야 한다 */
-  }
-  const plan = aiUsageState?.plan || authUiState.user?.plan;
-  banner.hidden = dismissed || storeHandoffMode() !== "android" || plan !== "trial";
-}
-
-document.querySelector("#storeHandoffDismiss")?.addEventListener("click", () => {
-  try {
-    localStorage.setItem(STORE_HANDOFF_DISMISSED_KEY, "1");
-  } catch (error) {
-    /* 저장에 실패해도 이번 화면에서는 닫힌다 */
-  }
-  renderStoreHandoffBanner();
-});
-
-renderStoreHandoffBanner();
 diaryBookSampleOpen?.addEventListener("click", () => openSampleBook(diaryBookSampleOpen));
 sampleBookClose?.addEventListener("click", closeSampleBook);
 sampleBookDialog?.addEventListener("click", (event) => {

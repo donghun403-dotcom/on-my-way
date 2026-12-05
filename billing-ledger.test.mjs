@@ -1,10 +1,48 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
 import { createBillingLedger, createMemoryBillingDb } from "./billing-ledger.mjs";
 import { PLAN_CONFIG } from "./plan-policy.mjs";
 
 // 주문 금액 픽스처는 정책에서 읽는다. 여기에 숫자를 다시 적으면 가격이 바뀔 때 갈라진다.
 const PRO_PRICE_KRW = PLAN_CONFIG.pro.priceKRW;
+
+test("다른 인증 키도 미확인 최초 주문이 있으면 새 주문을 만들지 못한다", async () => {
+  const db = createMemoryBillingDb();
+  const ledger = createBillingLedger(db);
+  const args = { userId: "one-customer", customerKey: "customer-one", amount: PRO_PRICE_KRW };
+  const results = await Promise.allSettled(["auth-one", "auth-two"].map((logicalRequestKey) => ledger.createOrReusePaymentOrder({ ...args, logicalRequestKey })));
+  assert.equal(results.filter((result) => result.status === "fulfilled").length, 1);
+  assert.equal(results.find((result) => result.status === "rejected").reason.code, "PAYMENT_RESULT_UNKNOWN");
+  assert.equal(db.orders.size, 1);
+  const order = results.find((result) => result.status === "fulfilled").value;
+  const claims = await Promise.all([1, 2].map(() => ledger.claimPaymentOrder({ orderId: order.orderId })));
+  assert.deepEqual(claims.sort(), [false, true]);
+  await ledger.markOrderUnknown({ orderId: order.orderId });
+  await assert.rejects(ledger.createOrReusePaymentOrder({ ...args, logicalRequestKey: "auth-three" }), (error) => error.code === "PAYMENT_RESULT_UNKNOWN");
+  await ledger.markOrderFailed({ orderId: order.orderId });
+  assert.ok(await ledger.createOrReusePaymentOrder({ ...args, logicalRequestKey: "auth-three" }));
+});
+
+test("D1 마이그레이션은 사용자당 미확인 최초 주문을 하나로 제한한다", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(readFileSync(new URL("./migrations/0001_billing_ledger.sql", import.meta.url), "utf8"));
+    db.exec(readFileSync(new URL("./migrations/0004_one_open_initial_subscription.sql", import.meta.url), "utf8"));
+    const insert = db.prepare("INSERT INTO billing_orders (order_id,user_id,customer_key,purpose,logical_request_fingerprint,amount,currency,idempotency_key,status,created_at,updated_at) VALUES (?, ?, 'customer', 'initial_subscription', ?, 3900, 'KRW', ?, ?, 1, 1)");
+    insert.run("order-one", "user-one", "auth-one", "idem-one", "unknown");
+    assert.throws(() => insert.run("order-two", "user-one", "auth-two", "idem-two", "created"), /UNIQUE/);
+    insert.run("order-other", "user-two", "auth-other", "idem-other", "created");
+    db.exec("UPDATE billing_orders SET status = 'failed' WHERE order_id = 'order-one'");
+    insert.run("order-two", "user-one", "auth-two", "idem-two", "created");
+    const claim = db.prepare("UPDATE billing_orders SET status = 'pending', updated_at = ?1 WHERE order_id = ?2 AND status = 'created'");
+    assert.equal(claim.run(2, "order-two").changes, 1);
+    assert.equal(claim.run(3, "order-two").changes, 0);
+  } finally {
+    db.close();
+  }
+});
 
 test("동일 사용자와 logical request는 하나의 주문과 Idempotency-Key를 재사용한다", async () => {
   const db = createMemoryBillingDb();
