@@ -46,6 +46,7 @@ test("일정 체크는 기존 완료 이력과 연결되고 글·감정·꾸미�
   await page.goto("/app.html", { waitUntil: "domcontentloaded" });
   await waitForAppReady(page);
   await page.locator("#memoryNote").fill("산책을 마치니 기분이 가벼워졌다.");
+  await page.locator("#diaryExtras > summary").click();
   await page.locator("[data-memory-mood='proud']").click();
   await page.locator("#memoryPaper").selectOption("mint");
   await page.locator("#memorySticker").selectOption("🌱");
@@ -153,6 +154,7 @@ test("사진을 새로고침 후 복원하고 날짜·계정별 분리 및 삭�
   const diagnostics = monitorPage(page);
   await page.goto("/app.html", { waitUntil: "domcontentloaded" });
   await waitForAppReady(page);
+  await page.locator("#diaryExtras > summary").click();
   await expect(page.locator("#diaryPhotoInput")).toBeEnabled();
   await page.locator("#diaryPhotoInput").setInputFiles(photo);
   await expect(page.locator("#diaryPhotoList img")).toHaveCount(1);
@@ -160,6 +162,7 @@ test("사진을 새로고침 후 복원하고 날짜·계정별 분리 및 삭�
   const scope = await page.evaluate(() => diaryScope());
   await page.reload({ waitUntil: "domcontentloaded" });
   await waitForAppReady(page);
+  await page.locator("#diaryExtras > summary").click();
   await expect(page.locator("#diaryPhotoList img")).toHaveCount(1);
   await expect(page.locator("#diaryPhotoList a")).toHaveAttribute("download", `OnMyWay-${today}-1.jpg`);
   await page.locator("[data-date='2026-12-04']").click();
@@ -185,6 +188,7 @@ test("사진을 새로고침 후 복원하고 날짜·계정별 분리 및 삭�
 test("사진 형식·개수 제한과 계정 사진 정리를 검증한다", async ({ page }) => {
   await page.goto("/app.html", { waitUntil: "domcontentloaded" });
   await waitForAppReady(page);
+  await page.locator("#diaryExtras > summary").click();
   await expect(page.locator("#diaryPhotoInput")).toBeEnabled();
   await page.locator("#diaryPhotoInput").setInputFiles({ name: "bad.jpg", mimeType: "image/jpeg", buffer: Buffer.from("invalid") });
   await expect(page.locator("#diaryPhotoStatus")).toContainText("읽을 수 없는");
@@ -218,6 +222,7 @@ test("계획 없이 기록하고 사진 저장 실패를 복구한 뒤 하루의
   await page.locator("#memoryNote").fill("계획 없이도 기록하는 하루");
   await page.locator("#memorySaveButton").click();
   await expect(page.locator("#memorySaveHint")).toContainText("저장 완료");
+  await page.locator("#diaryExtras > summary").click();
   await expect(page.locator("#diaryPhotoInput")).toBeEnabled();
   await page.locator("#diaryPhotoInput").setInputFiles(photo);
   await expect(page.locator("#diaryPhotoList img")).toHaveCount(1);

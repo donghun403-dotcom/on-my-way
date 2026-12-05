@@ -1,0 +1,175 @@
+const { test, expect } = require("@playwright/test");
+const { prepareApp, mockAccountExperience, waitForAppReady, readAppReadyToken, waitForNewAppReady, monitorPage, expectNoHorizontalOverflow } = require("./helpers");
+test.use({ timezoneId: "Asia/Seoul" });
+const today = "2026-12-05";
+
+test.beforeEach(async ({ page }) => {
+  await page.clock.setFixedTime(new Date(`${today}T03:00:00Z`));
+  await prepareApp(page, { omwExecutionPlan: {} });
+});
+
+test("처음 방문에서 목표나 가입 없이 다이어리를 펼치고 한 줄을 저장한다", async ({ page }, testInfo) => {
+  const diagnostics = monitorPage(page);
+  await mockAccountExperience(page);
+  await page.goto("/index.html");
+  await page.locator("#heroPrimaryCta").click();
+  await waitForAppReady(page);
+  await expect(page.locator("#authSheet")).toBeHidden();
+  await expect(page.locator("#memoryNote")).toBeInViewport();
+  await expect(page.locator("#memorySaveButton")).toBeInViewport({ ratio: 1 });
+  await expect(page.locator("#diaryExtras")).not.toHaveAttribute("open", "");
+  await expect(page.locator("#diaryGoalDetails")).not.toHaveAttribute("open", "");
+  await expect(page.locator("#calendarDayDetailList li")).toHaveCount(0);
+  await expect(page.locator("#ollieEnergyMeter")).toBeHidden();
+  await page.locator("#tab-plan").click();
+  await expect(page.locator("#view-plan .diary-plan-empty")).toBeVisible();
+  await expect(page.locator("#planOverviewGoal")).toBeHidden();
+  await page.locator("#tab-memory").click();
+  await page.locator("#memoryNote").fill("새 다이어리를 펼친 날. 가볍게 시작해보자.");
+  await page.locator("#memorySaveButton").click();
+  await expect(page.locator("#memorySaveHint")).toContainText("저장 완료");
+  expect(await page.evaluate(() => readExecutionPlan().goal)).toBeUndefined();
+  expect(await page.evaluate(() => getExecutionState().dailyMemories[0].mood)).toBe("none");
+  await page.reload();
+  await waitForAppReady(page);
+  await expect(page.locator("#memoryNote")).toHaveValue("새 다이어리를 펼친 날. 가볍게 시작해보자.");
+  await expectNoHorizontalOverflow(page);
+  await page.screenshot({ path: testInfo.outputPath("first-page.png") });
+  diagnostics.expectClean();
+});
+
+test("목표 없이 날짜에 할 일을 적고 수정·체크하며 나중에 만든 계획과 기록을 함께 유지한다", async ({ page }) => {
+  await mockAccountExperience(page);
+  await page.goto("/app.html");
+  await waitForAppReady(page);
+  await page.locator("#memoryNote").fill("오늘은 산책이 좋았다.");
+  await page.locator("#memorySaveButton").click();
+  await page.locator("#diaryTaskText").fill("친구 만나기");
+  await page.locator("#diaryTaskTime").fill("14:00");
+  await page.locator("#diaryTaskForm button").click();
+  const row = page.locator("#calendarDayDetailList li").filter({ hasText: "친구 만나기" });
+  await row.getByRole("button", { name: "수정", exact: true }).click();
+  await page.locator("#diaryTaskTime").fill("15:00");
+  await page.locator("#diaryTaskForm button").click();
+  await expect(row).toContainText("15:00");
+  await row.locator("input").check();
+  await expect(page.locator(`[data-date='${today}'] .diary-calendar-count`)).toHaveText("일정 1");
+  await page.locator("#diaryOpenGoal").click();
+  await page.locator("#diaryGoalInput").fill("나를 위한 시간을 갖기");
+  await page.locator("#diaryGoalForm button").click();
+  await page.reload();
+  await waitForAppReady(page);
+  await expect(row.locator("input")).toBeChecked();
+  await page.locator("#diaryOpenCalendar").click();
+  await page.locator("#scheduleCalendar [data-date='2026-12-06']").click();
+  await page.locator("#diaryTaskText").fill("내일의 산책");
+  await page.locator("#diaryTaskForm button").click();
+  await expect(page.locator("[data-diary-quick-task]")).toBeDisabled();
+  await expect(page.locator("#memoryNote")).toHaveValue("");
+  await page.evaluate(() => {
+    const plan = { goal: "매일 걷기", planId: "later-plan", period: 7, planStartDate: "2026-12-05", firstAction: "공원 걷기", createdAt: new Date().toISOString() };
+    writeExecutionPlan(plan);
+    resetExecutionStateForActivatedPlan(plan);
+    renderExecutionPage(getPlanBundle());
+  });
+  await page.locator("#diaryOpenToday").click();
+  await expect(row.locator("input")).toBeChecked();
+  await expect(page.locator("#memoryNote")).toHaveValue("오늘은 산책이 좋았다.");
+  expect(await page.evaluate(() => getExecutionState().diaryGoal)).toBe("나를 위한 시간을 갖기");
+  expect(await page.evaluate(() => buildRecordsMarkdown())).toContain("[x] 15:00 친구 만나기");
+  await page.locator("#diaryOpenGoal").click();
+  await page.locator("#diaryPlanBuildLink").click();
+  await expect(page.locator("#designGoal")).toHaveValue("나를 위한 시간을 갖기");
+});
+
+test("기록 가져오기가 실패하면 계정과 게스트 원본을 보존하고 재시도한다", async ({ page }) => {
+  const account = await mockAccountExperience(page);
+  await page.goto("/app.html");
+  await waitForAppReady(page);
+  await page.locator("#memoryNote").fill("잃어버리면 안 되는 첫 기록");
+  await page.locator("#memorySaveButton").click();
+  account.user = { id: "retry-diary", provider: "kakao", name: "기록 사용자", email: "retry@example.com", role: "member", plan: "expired" };
+  account.accountState = { omwExecutionState: JSON.stringify({ dailyMemories: [{ id: today, diaryDate: today, note: "원래 기록", mood: "proud" }] }) };
+  account.revision = 3;
+  await page.reload();
+  await waitForAppReady(page);
+  await expect(page.locator("#planChoiceSheet")).toBeVisible();
+  const failSave = (route) => route.request().method() === "PUT" ? route.fulfill({ status: 503, json: { error: "검사용 저장 실패" } }) : route.fallback();
+  await page.route("**/api/account/state", failSave);
+  await page.locator("[data-plan-choice='guest']").click();
+  await expect(page.locator("[data-plan-choice='guest'] [data-plan-choice-label]")).toHaveText("다시 시도");
+  expect(await page.evaluate(() => getExecutionState().dailyMemories.map((m) => m.note))).toEqual(["원래 기록"]);
+  expect(await page.evaluate(() => snapshotHasDiary(readAccountSnapshot(readPendingPlanChoice().guestScope)))).toBe(true);
+  await page.unroute("**/api/account/state", failSave);
+  const token = await readAppReadyToken(page);
+  await page.locator("[data-plan-choice='guest']").click();
+  await waitForNewAppReady(page, token);
+  expect(await page.evaluate(() => getExecutionState().dailyMemories.map((m) => m.note))).toEqual(expect.arrayContaining(["원래 기록", "잃어버리면 안 되는 첫 기록"]));
+});
+
+test("목표 없이 쓴 다이어리와 사진은 로그인 후 기존 계정 기록을 보존하며 가져온다", async ({ page }) => {
+  const account = await mockAccountExperience(page);
+  await page.goto("/app.html");
+  await waitForAppReady(page);
+  await page.locator("#memoryNote").fill("로그인 전에 쓴 첫 기록");
+  await page.locator("#memorySaveButton").click();
+  await page.locator("#diaryTaskText").fill("내 첫 할 일");
+  await page.locator("#diaryTaskForm button").click();
+  await page.locator("#diaryExtras > summary").click();
+  await page.locator("#diaryPhotoInput").setInputFiles(require("node:path").join(__dirname, "../../assets/ollie-action.png"));
+  await expect(page.locator("#diaryPhotoList img")).toHaveCount(1);
+  const guestScope = await page.evaluate(() => diaryScope());
+  account.user = { id: "diary-member", name: "기록 사용자", provider: "kakao", email: "diary@example.com", role: "member", plan: "expired" };
+  account.accountState = { omwExecutionPlan: JSON.stringify({ goal: "원래 계정 목표", planId: "original", period: 7 }), omwExecutionState: JSON.stringify({ dailyMemories: [{ id: today, diaryDate: today, note: "기존 계정 기록", mood: "proud", autoCreated: false }] }) };
+  account.revision = 2;
+  await page.reload();
+  await waitForAppReady(page);
+  await expect(page.locator("#planChoiceSheet")).toContainText("기록을 내 계정에 가져올까요?");
+  const token = await readAppReadyToken(page);
+  await page.locator("[data-plan-choice='guest']").click();
+  await waitForNewAppReady(page, token);
+  const state = await page.evaluate(() => ({ goal: readExecutionPlan().goal, notes: getExecutionState().dailyMemories.map((m) => m.note), tasks: getExecutionState().diaryTasksByDate }));
+  expect(state.goal).toBe("원래 계정 목표");
+  expect(state.notes).toEqual(expect.arrayContaining(["기존 계정 기록", "로그인 전에 쓴 첫 기록"]));
+  expect(state.tasks[today][0].text).toBe("내 첫 할 일");
+  expect(await page.evaluate(async () => (await DiaryPhotos.read(diaryScope(), "2026-12-05")).length)).toBe(1);
+  expect(await page.evaluate(async (scope) => (await DiaryPhotos.read(scope, "2026-12-05")).length, guestScope)).toBe(1);
+});
+
+test("사진만 남겨도 로그인 때 가져오기를 제안하고 사진 한도 충돌 시 양쪽 원본을 유지한다", async ({ page }) => {
+  const account = await mockAccountExperience(page);
+  await page.goto("/app.html");
+  await waitForAppReady(page);
+  await page.locator("#diaryExtras > summary").click();
+  await page.locator("#diaryPhotoInput").setInputFiles(require("node:path").join(__dirname, "../../assets/ollie-action.png"));
+  await expect(page.locator("#diaryPhotoList img")).toHaveCount(1);
+  const guestScope = await page.evaluate(() => diaryScope());
+  expect(await page.evaluate(() => getExecutionState().diaryHasPhotos)).toBe(true);
+  await page.evaluate(async () => {
+    const [photo] = await DiaryPhotos.read(diaryScope(), "2026-12-05");
+    await new Promise((resolve, reject) => {
+      const request = indexedDB.open("onmyway-diary-photos", 1);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction("days", "readwrite");
+        tx.objectStore("days").put({ scope: "user:photo-member", date: "2026-12-05", photos: [1, 2, 3].map((id) => ({ ...photo, id: `account-photo-${id}` })) });
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onerror = () => reject(tx.error);
+      };
+      request.onerror = () => reject(request.error);
+    });
+  });
+  account.user = { id: "photo-member", provider: "kakao", name: "사진 사용자", plan: "expired", role: "member" };
+  await page.reload();
+  await waitForAppReady(page);
+  await expect(page.locator("#planChoiceSheet")).toContainText("기록을 내 계정에 가져올까요?");
+  await page.locator("[data-plan-choice='guest']").click();
+  await expect(page.locator("#planChoiceMessage")).toContainText("사진이 3장을 넘어요");
+  expect(await page.evaluate(async () => (await DiaryPhotos.read(diaryScope(), "2026-12-05")).length)).toBe(3);
+  expect(await page.evaluate(async (scope) => (await DiaryPhotos.read(scope, "2026-12-05")).length, guestScope)).toBe(1);
+  await page.evaluate(() => DiaryPhotos.removeDay(diaryScope(), "2026-12-05"));
+  const token = await readAppReadyToken(page);
+  await page.locator("[data-plan-choice='guest']").click();
+  await waitForNewAppReady(page, token);
+  expect(await page.evaluate(async () => (await DiaryPhotos.read(diaryScope(), "2026-12-05")).length)).toBe(1);
+});
