@@ -90,6 +90,65 @@ test("일정 없는 날짜의 기록·초안·오늘 대화를 섞지 않고 미
   await expect(page.locator("[data-diary-task]").first()).toBeDisabled();
 });
 
+test("달력은 일정 있는 날을 구분하고 선택한 날짜의 일정만 화면에 보여준다", async ({ page }, testInfo) => {
+  const diagnostics = monitorPage(page);
+  await page.addInitScript(() => {
+    const plan = JSON.parse(localStorage.getItem("omwExecutionPlan"));
+    const tasks = [
+      [{ title: "어제 산책", time: "08:00" }],
+      [{ title: "오늘 독서", time: "09:00" }, { title: "오늘 운동", time: "18:30" }],
+      [],
+      [{ title: "월요일 장보기", time: "10:00" }],
+    ];
+    plan.planStartDate = "2026-12-04";
+    plan.scheduleOccurrences = tasks.map((items, index) => ({
+      dayNumber: index + 1, date: `2026-12-0${index + 4}`, isRestDay: !items.length,
+      items: items.map((item, taskIndex) => ({ ...item, id: `task-${index}-${taskIndex}`, type: "ACTION" })),
+    }));
+    localStorage.setItem("omwExecutionPlan", JSON.stringify(plan));
+  });
+  await page.goto("/app.html", { waitUntil: "domcontentloaded" });
+  await waitForAppReady(page);
+  const date = (key) => page.locator(`#scheduleCalendar [data-date='${key}']`);
+  const list = page.locator("#calendarDayDetailList");
+  await date("2026-12-04").click();
+  await expect(list.locator("li")).toHaveCount(1);
+  await expect(list).toContainText("어제 산책");
+  await expect(list).not.toContainText("오늘 독서");
+  await expect(page.locator("#calendarDayDetailTitle")).toBeInViewport();
+  await expect(list.locator("li").first()).toBeInViewport();
+  await expect(page.locator("#calendarDayDetail")).toHaveAttribute("data-date", "2026-12-04");
+  await expect(date(today).locator(".diary-calendar-count")).toHaveText("일정 2");
+  await expect(date("2026-12-06")).not.toHaveClass(/has-schedule/);
+  await expect(date("2026-12-06")).not.toHaveClass(/done/);
+  await expect(date("2026-12-06")).toHaveCSS("--day-progress", "0%");
+  await expect(date("2026-12-06").locator(".diary-calendar-count")).toHaveCount(0);
+  await expect(page.locator("#calendarSummary")).toContainText("일정 있는 날 3일");
+  await list.locator("input").check();
+  await expect(date("2026-12-04")).toHaveClass(/done/);
+  await expect(date("2026-12-04").locator(".diary-calendar-count")).toHaveText("일정 1");
+  await date(today).click();
+  await expect(list.locator("li")).toHaveCount(2);
+  await expect(list).toContainText("09:00오늘 독서");
+  await expect(list).toContainText("18:30오늘 운동");
+  await expect(list.locator("input:checked")).toHaveCount(0);
+  await page.locator("#calendarDayDetail").screenshot({ path: testInfo.outputPath("selected-date.png") });
+  await date("2026-12-06").click();
+  await expect(list.locator("li")).toHaveCount(0);
+  await expect(page.locator("#diaryScheduleEmpty")).toBeInViewport();
+  await date("2026-12-07").click();
+  await expect(list).toContainText("월요일 장보기");
+  await expect(list.locator("input")).toBeDisabled();
+  await page.locator(".schedule-calendar-card").screenshot({ path: testInfo.outputPath("month-schedules.png") });
+  await page.locator("#nextCalendarMonth").click();
+  await date("2027-01-01").click();
+  await expect(page.locator("#calendarDayDetail")).toHaveAttribute("data-date", "2027-01-01");
+  await expect(page.locator("#diaryScheduleEmpty")).toBeInViewport();
+  await expect(list.locator("li")).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
+  diagnostics.expectClean();
+});
+
 test("사진을 새로고침 후 복원하고 날짜·계정별 분리 및 삭제를 보장한다", async ({ page }) => {
   const diagnostics = monitorPage(page);
   await page.goto("/app.html", { waitUntil: "domcontentloaded" });
