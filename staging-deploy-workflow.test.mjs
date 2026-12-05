@@ -204,11 +204,11 @@ test("post-deploy parser accepts supported Wrangler output and requires all Secr
 });
 
 test("readiness requires Staging AI while keeping storage and payments safety gates", () => {
-  const step = extractStep("Verify Staging routes, AI, and disabled billing");
+  const step = extractStep("Verify Staging routes, AI, and test billing");
   assert.match(step, /health\.environment !== "staging"/);
   assert.match(step, /!health\.services\.accountStorage/);
   assert.match(step, /health\.services\.ai !== true/);
-  assert.match(step, /health\.services\.payments !== false/);
+  assert.match(step, /health\.services\.payments !== true/);
 
   const worker = readFileSync(new URL("./worker.mjs", import.meta.url), "utf8");
   assert.match(worker, /const guestAi = getGuestAiReadiness\(env\)/);

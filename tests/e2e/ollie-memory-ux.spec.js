@@ -82,6 +82,7 @@ test("기록 감정과 선택 입력을 복원하고 aria-pressed를 동기화�
   const diagnostics = monitorPage(page);
   await openApp(page);
   await page.locator("#tab-memory").click();
+  await page.locator("#diaryExtras > summary").click();
 
   await expect(page.locator("[data-memory-mood='proud']")).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("[data-memory-mood='calm']")).toHaveAttribute("aria-pressed", "false");
@@ -100,6 +101,7 @@ test("기록 저장은 status에 초점을 두고 대화 없는 빈 요약을 �
   const diagnostics = monitorPage(page);
   await openApp(page);
   await page.locator("#tab-memory").click();
+  await page.locator("#diaryExtras > summary").click();
 
   await expect(page.locator("#memoryConversationSummary")).toBeHidden();
   await page.locator("[data-memory-mood='happy']").click();
@@ -133,6 +135,7 @@ test("오늘 실제 대화 이벤트가 있을 때만 기록 아래에 요약을
   const diagnostics = monitorPage(page);
   await openApp(page);
   await page.locator("#tab-memory").click();
+  await page.locator("#diaryExtras > summary").click();
 
   await expect(page.locator("#memoryConversationSummary")).toBeVisible();
   await expect(page.locator("#memoryConversation")).toHaveText("합성 대화 요약입니다.");
@@ -168,6 +171,7 @@ test("대화 이벤트가 정리된 뒤 기록을 수정해도 기존 저장 대
   const diagnostics = monitorPage(page);
   await openApp(page);
   await page.locator("#tab-memory").click();
+  await page.locator("#diaryExtras > summary").click();
 
   await expect(page.locator("#memoryConversationSummary")).toBeHidden();
   await page.locator("#memoryNote").fill("수정한 한 장면");

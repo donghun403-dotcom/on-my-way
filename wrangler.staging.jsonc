@@ -19,7 +19,7 @@
     "APPLE_LOGIN_VISIBLE": "false",
     "ALLOW_DEV_LOGIN": "false",
     "ALLOW_DEMO_BILLING": "false",
-    "PAYMENTS_ENABLED": "false",
+    "PAYMENTS_ENABLED": "true",
     "HARD_PAYWALL_ENABLED": "false"
   },
   "ratelimits": [

@@ -103,14 +103,14 @@ test("저장한 수동 계획은 스케줄 코덱 왕복 검증을 통과한다"
   diagnostics.expectClean();
 });
 
-test("게스트가 계획을 완성하면 로그인 게이트가 열리고, 로그인 후 체험이 시작돼 오늘 화면으로 간다", async ({ page }) => {
+test("게스트가 계획을 완성하면 로그인 게이트가 열리고, 로그인 후 체험이 시작돼 다이어리로 간다", async ({ page }) => {
   const diagnostics = monitorPage(page);
   const goalAiRequests = trackGoalAiRequests(page);
   const account = await mockAccountExperience(page);
 
   await page.goto("/index.html#designFlow");
   await waitForBootstrap(page);
-  // everyDay: 아래에서 "오늘 화면에 보인다"를 확인하므로 주말에도 오늘이 실행일이어야 한다.
+  // everyDay: 아래에서 "다이어리의 오늘 일정에 보인다"를 확인하므로 주말에도 오늘이 실행일이어야 한다.
   await completeManualPlan(page, {
     goal: "90일 안에 첫 유료 고객 10명 만들기",
     tasks: [{ time: "09:00", text: "잠재 고객 한 명에게 인터뷰 요청", minutes: 15, rule: "메시지를 보내면 완료" }],
@@ -150,8 +150,9 @@ test("게스트가 계획을 완성하면 로그인 게이트가 열리고, 로�
   expect(goalAiRequests).toEqual([]);
   expect(await page.evaluate(() => sessionStorage.getItem("onmyway:pending-auth-intent"))).toBeNull();
 
-  // 승계된 계획의 할 일이 Today 화면에 그대로 보인다.
-  await expect(page.getByText("잠재 고객 한 명에게 인터뷰 요청").first()).toBeVisible();
+  // 승계된 계획의 할 일이 첫 화면 다이어리에 그대로 보인다.
+  await expect(page.locator("#tab-memory")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#calendarDayDetailList").getByText("잠재 고객 한 명에게 인터뷰 요청", { exact: true })).toBeVisible();
 
   diagnostics.expectClean();
 });
@@ -289,7 +290,7 @@ test("의도 TTL이 지난 뒤 로그인해도 만든 계획은 그대로 이어
   skipRedundantHandoffProject(testInfo);
   const diagnostics = monitorPage(page);
   const account = await mockAccountExperience(page);
-  // everyDay: 아래에서 "오늘 화면에 보인다"를 확인하므로 주말에도 오늘이 실행일이어야 한다.
+  // everyDay: 아래에서 "다이어리의 오늘 일정에 보인다"를 확인하므로 주말에도 오늘이 실행일이어야 한다.
   await buildPlanAndOpenSignupGate(page, {
     time: "07:00", text: "지원 공고 한 곳 정리", minutes: 20, rule: "요구사항을 적어두면 완료",
   }, { everyDay: true });
@@ -303,7 +304,8 @@ test("의도 TTL이 지난 뒤 로그인해도 만든 계획은 그대로 이어
   await waitForAppReady(page);
 
   expect(account.usage.plan).toBe("trial");
-  await expect(page.getByText("지원 공고 한 곳 정리").first()).toBeVisible();
+  await expect(page.locator("#tab-memory")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#calendarDayDetailList").getByText("지원 공고 한 곳 정리", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => sessionStorage.getItem("onmyway:pending-auth-intent"))).toBeNull();
   expect(await page.evaluate(() => sessionStorage.getItem("onmyway:manual-plan-handoff"))).toBeNull();
 
@@ -340,7 +342,7 @@ test("이미 로그인한 사용자는 게이트 없이 바로 체험을 시작�
 
   await page.goto("/index.html#designFlow");
   await waitForBootstrap(page);
-  // everyDay: 아래에서 "오늘 화면에 보인다"를 확인하므로 주말에도 오늘이 실행일이어야 한다.
+  // everyDay: 아래에서 "다이어리의 오늘 일정에 보인다"를 확인하므로 주말에도 오늘이 실행일이어야 한다.
   await completeManualPlan(page, {
     goal: "8주 동안 주 3회 근력 운동하기",
     tasks: [{ time: "07:00", text: "근력 운동 30분", minutes: 30, rule: "정한 세트를 끝내면 완료" }],
@@ -356,7 +358,8 @@ test("이미 로그인한 사용자는 게이트 없이 바로 체험을 시작�
 
   expect(account.usage.plan).toBe("trial");
   expect(goalAiRequests).toEqual([]);
-  await expect(page.getByText("근력 운동 30분").first()).toBeVisible();
+  await expect(page.locator("#tab-memory")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#calendarDayDetailList").getByText("근력 운동 30분", { exact: true })).toBeVisible();
 
   diagnostics.expectClean();
 });

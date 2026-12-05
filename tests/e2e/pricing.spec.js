@@ -12,39 +12,20 @@ const {
   waitForAppReady,
 } = require("./helpers");
 
-/* 웹 결제가 꺼져 있을 때 Pro 버튼이 무엇이 되는지는 기기에 달렸다 — 안드로이드면 살 수
-   있는 곳(Play)으로 보내고, iOS 앱이 없는 그 외에서는 살 곳이 없으니 비활성이다.
-   어느 쪽이든 **웹 결제는 일어나지 않는다.** 이 파일이 지키는 것은 그 사실이다.
-   프로필마다 UA가 달라(mobile-chromium은 Pixel 5다) 기대값도 UA에서 끌어낸다. */
-function isAndroidUa(page) {
-  return page.evaluate(() => /Android/i.test(navigator.userAgent));
-}
-
 async function expectWebProCtaLocked(page, proCta) {
-  if (await isAndroidUa(page)) {
-    await expect(proCta).toHaveText("Google Play에서 구독하기");
-    await expect(proCta).not.toBeDisabled();
-    return;
-  }
-  await expect(proCta).toHaveText("안드로이드 앱에서 구독");
+  await expect(proCta).toHaveText("웹 결제 준비 중");
   await expect(proCta).toBeDisabled();
   await expect(proCta).toHaveAttribute("aria-disabled", "true");
 }
 
-/* 안드로이드에서 누르면 Play로 나가 버려 뒤따르는 검증을 할 수 없다. 그 경로는
-   store-handoff.spec.js가 따로 지킨다. */
 async function clickProCtaWhereInert(page, proCta) {
-  if (await isAndroidUa(page)) return;
   await proCta.evaluate((button) => button.click());
 }
 
 async function expectWebPaymentStateCopy(page) {
   const state = page.locator("#pricingPaymentState");
-  await expect(state).toContainText(
-    (await isAndroidUa(page)) ? "Google Play 앱에서 할 수 있어요" : "안드로이드 앱에서만 구독할 수 있어요",
-  );
-  /* 앱은 이미 출시됐다. 사려는 사람에게 준비 중이라고 말하면 그 자리에서 돌려보낸다. */
-  await expect(page.locator("body")).not.toContainText("출시 준비 중");
+  await expect(state).toContainText("웹 결제를 준비 중이에요");
+  await expect(page.locator("body")).not.toContainText("안드로이드 앱에서만 구독");
 }
 
 // 화면에 보이는 금액 표기. 정책과 어긋나면 여기서 잡힌다.
@@ -135,12 +116,12 @@ test("체험이 끝난 사용자는 서버 사용량 progress와 결제 비활�
   const usagePanel = page.locator("#pricingUsagePanel");
   await expect(usagePanel).toBeVisible();
   await expect(page.locator("#pricingUsagePlan")).toHaveText("이용 종료");
-  /* 체험이 끝난 계정은 어느 카드의 '현재 플랜'도 아니다 — 머무를 수 있는 무료 티어가 없기 때문이다.
-     체험 카드는 다시 시작할 수 없다는 사실을 버튼으로 말한다. */
+  /* AI 체험이 끝나도 기본 다이어리는 계속 열 수 있다. Pro 결제 정책은 그대로 유지한다. */
   await expect(page.locator("#pricingFreeCard")).toHaveAttribute("aria-current", "false");
   await expect(page.locator("#pricingFreeCard [data-current-plan-label]")).toBeHidden();
-  await expect(page.locator("#pricingFreeCta")).toHaveText("무료 체험 종료됨");
-  await expect(page.locator("#pricingFreeCta")).toHaveAttribute("aria-disabled", "true");
+  await expect(page.locator("#pricingFreeCta")).toHaveText("다이어리 펼치기");
+  await expect(page.locator("#pricingFreeCta")).not.toHaveAttribute("aria-disabled", "true");
+  await expect(page.locator("#pricingFreeCta")).toHaveAttribute("href", "app.html?tab=memory");
   await expect(page.locator('[data-policy-usage="daily.used"]')).toHaveText("1");
   await expect(page.locator('[data-policy-usage="daily.limit"]')).toHaveText("2");
   await expect(page.locator('[data-policy-usage="monthly.used"]')).toHaveText("3");
@@ -224,6 +205,7 @@ test("체험 자격이 남은 회원은 무료 체험을 한 번 시작한 뒤 �
 
   const billingDialog = page.locator("#billingConfirmDialog");
   await expect(billingDialog).toBeVisible();
+  await expect(page.locator("#billingTestNotice")).toBeVisible();
   const proPrice = await readProPriceKRW(page);
   await expect(page.locator("#billingConfirmButton")).toHaveText(`${formatPriceWon(proPrice)} 결제하고 Pro 시작`);
   await expect(page.locator("#billingConfirmTitle")).toHaveText(`월 ${formatPriceWon(proPrice)}으로 Pro를 시작할까요?`);
@@ -297,6 +279,7 @@ test("외부 브라우저로 넘어간 뒤 앱으로 돌아오면 결제 CTA 잠
   await expect(proCta).toBeEnabled();
   await proCta.click();
   await expect.poll(() => configRequests).toBe(1);
+  await page.locator("#billingConfirmButton").click();
 
   // 떠나 있는 동안은 잠긴 채로 둔다 — 연속 클릭이 결제를 두 번 시작하면 안 된다.
   await expect(proCta).toBeDisabled();
@@ -310,6 +293,7 @@ test("외부 브라우저로 넘어간 뒤 앱으로 돌아오면 결제 CTA 잠
   // 잠금만 풀고 billingStartPromise가 남으면 startSubscription이 첫 줄에서 돌아나가 재시도가 죽는다.
   await proCta.click();
   await expect.poll(() => configRequests).toBe(2);
+  await page.locator("#billingConfirmButton").click();
   diagnostics.expectClean();
 });
 
@@ -426,7 +410,8 @@ test("유료 Pro 회원은 현재 이용 중 상태로 중복 결제를 막는�
   });
   const billingRequests = [];
   page.on("request", (request) => {
-    if (new URL(request.url()).pathname.startsWith("/api/billing/")) billingRequests.push(request.url());
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/billing/") && path !== "/api/billing/status") billingRequests.push(request.url());
   });
 
   const usageLoaded = page.waitForResponse((response) =>

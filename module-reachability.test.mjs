@@ -18,6 +18,7 @@ const ENTRIES = [
   "core-loop-v2.js",
   "sample-diary-book.js",
   "account-delete.js",
+  "diary-photos.js",   // app.html / delete-account.html의 사진 저장소
   "scripts/deploy-production.cjs",
 ];
 

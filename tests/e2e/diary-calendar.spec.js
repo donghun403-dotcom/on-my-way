@@ -1,0 +1,244 @@
+const { test, expect } = require("@playwright/test");
+const { prepareApp, waitForAppReady, monitorPage, expectNoHorizontalOverflow } = require("./helpers");
+
+test.use({ timezoneId: "Asia/Seoul" });
+const today = "2026-12-05";
+const png = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../assets/ollie-action.png"));
+const photo = { name: "diary.png", mimeType: "image/png", buffer: png };
+
+test.beforeEach(async ({ page }) => {
+  await page.clock.setFixedTime(new Date(`${today}T03:00:00Z`));
+  await prepareApp(page, {
+    omwExecutionPlan: {
+      goal: "매일 걷기", period: 7, planStartDate: today,
+      firstAction: "공원에서 10분 걷기", routineTime: "아침",
+      planSource: "local-template", createdAt: `${today}T01:00:00Z`,
+    },
+  });
+});
+
+test("첫 화면은 다이어리이며 명시한 탭과 마지막 탭은 유지한다", async ({ page }, testInfo) => {
+  const diagnostics = monitorPage(page);
+  await page.goto("/app.html", { waitUntil: "domcontentloaded" });
+  await waitForAppReady(page);
+  await expect(page.locator("#tab-memory")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".execution-tabbar .tab").first()).toHaveAttribute("id", "tab-memory");
+  await expect(page.locator(`#scheduleCalendar [data-date='${today}']`)).toContainText("공원");
+  await expect(page.locator("#calendarDayDetailList input").first()).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await page.screenshot({ path: testInfo.outputPath("diary-calendar.png"), fullPage: false });
+  await page.locator("#tab-plan").click();
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await waitForAppReady(page);
+  await expect(page.locator("#tab-plan")).toHaveAttribute("aria-selected", "true");
+  await page.goto("/app.html?tab=memory", { waitUntil: "domcontentloaded" });
+  await waitForAppReady(page);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await waitForAppReady(page);
+  await expect(page.locator("#tab-memory")).toHaveAttribute("aria-selected", "true");
+  await page.locator("#tab-memory").press("ArrowRight");
+  await expect(page.locator("#tab-today")).toHaveAttribute("aria-selected", "true");
+  diagnostics.expectClean();
+});
+
+test("일정 체크는 기존 완료 이력과 연결되고 글·감정·꾸미기 초안을 보존한다", async ({ page }, testInfo) => {
+  const diagnostics = monitorPage(page);
+  await page.goto("/app.html", { waitUntil: "domcontentloaded" });
+  await waitForAppReady(page);
+  await page.locator("#memoryNote").fill("산책을 마치니 기분이 가벼워졌다.");
+  await page.locator("#diaryExtras > summary").click();
+  await page.locator("[data-memory-mood='proud']").click();
+  await page.locator("#memoryPaper").selectOption("mint");
+  await page.locator("#memorySticker").selectOption("🌱");
+  const check = page.locator("[data-diary-task]").first();
+  await check.check();
+  const count = await page.evaluate(() => getExecutionState().completedLog.length);
+  expect(count).toBe(1);
+  await expect(page.locator("#memoryNote")).toHaveValue("산책을 마치니 기분이 가벼워졌다.");
+  await check.uncheck();
+  await check.check();
+  expect(await page.evaluate(() => getExecutionState().completedLog.length)).toBe(count);
+  await page.locator("#memorySaveButton").click();
+  await expect(page.locator("#memorySaveHint")).toContainText("저장 완료");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await waitForAppReady(page);
+  await expect(check).toBeChecked();
+  await expect(page.locator("#memoryNote")).toHaveValue("산책을 마치니 기분이 가벼워졌다.");
+  await expect(page.locator("#memoryPaper")).toHaveValue("mint");
+  await expect(page.locator("#memorySticker")).toHaveValue("🌱");
+  await expect(page.locator("#memoryForm")).toHaveCSS("background-color", "rgb(237, 245, 236)");
+  await page.locator("#memoryForm").screenshot({ path: testInfo.outputPath("diary-entry.png") });
+  await page.locator("#tab-today").click();
+  await expect(page.locator(".execution-check").first()).toBeChecked();
+  diagnostics.expectClean();
+});
+
+test("일정 없는 날짜의 기록·초안·오늘 대화를 섞지 않고 미래 일정은 미리 완료할 수 없다", async ({ page }) => {
+  await page.goto("/app.html", { waitUntil: "domcontentloaded" });
+  await waitForAppReady(page);
+  await page.locator("#memoryNote").fill("오늘의 초안");
+  await page.locator("[data-date='2026-12-04']").click();
+  await expect(page.locator("#diaryScheduleEmpty")).toBeVisible();
+  await expect(page.locator("#memoryNote")).toHaveValue("");
+  await page.locator("#memoryNote").fill("일정이 없던 어제의 기록");
+  await page.locator("#memorySaveButton").click();
+  const memory = await page.evaluate(() => getExecutionState().dailyMemories.find((item) => item.diaryDate === "2026-12-04"));
+  expect(memory.note).toBe("일정이 없던 어제의 기록");
+  expect(memory.day).toBe(0);
+  await page.locator("#currentCalendarMonth").click();
+  await expect(page.locator("#memoryNote")).toHaveValue("오늘의 초안");
+  await page.locator("[data-date='2026-12-06']").click();
+  await expect(page.locator("[data-diary-task]").first()).toBeDisabled();
+});
+
+test("달력은 일정 있는 날을 구분하고 선택한 날짜의 일정만 화면에 보여준다", async ({ page }, testInfo) => {
+  const diagnostics = monitorPage(page);
+  await page.addInitScript(() => {
+    const plan = JSON.parse(localStorage.getItem("omwExecutionPlan"));
+    const tasks = [
+      [{ title: "어제 산책", time: "08:00" }],
+      [{ title: "오늘 독서", time: "09:00" }, { title: "오늘 운동", time: "18:30" }],
+      [],
+      [{ title: "월요일 장보기", time: "10:00" }],
+    ];
+    plan.planStartDate = "2026-12-04";
+    plan.scheduleOccurrences = tasks.map((items, index) => ({
+      dayNumber: index + 1, date: `2026-12-0${index + 4}`, isRestDay: !items.length,
+      items: items.map((item, taskIndex) => ({ ...item, id: `task-${index}-${taskIndex}`, type: "ACTION" })),
+    }));
+    localStorage.setItem("omwExecutionPlan", JSON.stringify(plan));
+  });
+  await page.goto("/app.html", { waitUntil: "domcontentloaded" });
+  await waitForAppReady(page);
+  const date = (key) => page.locator(`#scheduleCalendar [data-date='${key}']`);
+  const list = page.locator("#calendarDayDetailList");
+  await date("2026-12-04").click();
+  await expect(list.locator("li")).toHaveCount(1);
+  await expect(list).toContainText("어제 산책");
+  await expect(list).not.toContainText("오늘 독서");
+  await expect(page.locator("#calendarDayDetailTitle")).toBeInViewport();
+  await expect(list.locator("li").first()).toBeInViewport();
+  await expect(page.locator("#calendarDayDetail")).toHaveAttribute("data-date", "2026-12-04");
+  await expect(date(today).locator(".diary-calendar-count")).toHaveText("일정 2");
+  await expect(date("2026-12-06")).not.toHaveClass(/has-schedule/);
+  await expect(date("2026-12-06")).not.toHaveClass(/done/);
+  await expect(date("2026-12-06")).toHaveCSS("--day-progress", "0%");
+  await expect(date("2026-12-06").locator(".diary-calendar-count")).toHaveCount(0);
+  await expect(page.locator("#calendarSummary")).toContainText("일정 있는 날 3일");
+  await list.locator("input").check();
+  await expect(date("2026-12-04")).toHaveClass(/done/);
+  await expect(date("2026-12-04").locator(".diary-calendar-count")).toHaveText("일정 1");
+  await date(today).click();
+  await expect(list.locator("li")).toHaveCount(2);
+  await expect(list).toContainText("09:00오늘 독서");
+  await expect(list).toContainText("18:30오늘 운동");
+  await expect(list.locator("input:checked")).toHaveCount(0);
+  await page.locator("#calendarDayDetail").screenshot({ path: testInfo.outputPath("selected-date.png") });
+  await date("2026-12-06").click();
+  await expect(list.locator("li")).toHaveCount(0);
+  await expect(page.locator("#diaryScheduleEmpty")).toBeInViewport();
+  await date("2026-12-07").click();
+  await expect(list).toContainText("월요일 장보기");
+  await expect(list.locator("input")).toBeDisabled();
+  await page.locator(".schedule-calendar-card").screenshot({ path: testInfo.outputPath("month-schedules.png") });
+  await page.locator("#nextCalendarMonth").click();
+  await date("2027-01-01").click();
+  await expect(page.locator("#calendarDayDetail")).toHaveAttribute("data-date", "2027-01-01");
+  await expect(page.locator("#diaryScheduleEmpty")).toBeInViewport();
+  await expect(list.locator("li")).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
+  diagnostics.expectClean();
+});
+
+test("사진을 새로고침 후 복원하고 날짜·계정별 분리 및 삭제를 보장한다", async ({ page }) => {
+  const diagnostics = monitorPage(page);
+  await page.goto("/app.html", { waitUntil: "domcontentloaded" });
+  await waitForAppReady(page);
+  await page.locator("#diaryExtras > summary").click();
+  await expect(page.locator("#diaryPhotoInput")).toBeEnabled();
+  await page.locator("#diaryPhotoInput").setInputFiles(photo);
+  await expect(page.locator("#diaryPhotoList img")).toHaveCount(1);
+  await expect(page.locator("#diaryPhotoStatus")).toContainText("저장");
+  const scope = await page.evaluate(() => diaryScope());
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await waitForAppReady(page);
+  await page.locator("#diaryExtras > summary").click();
+  await expect(page.locator("#diaryPhotoList img")).toHaveCount(1);
+  await expect(page.locator("#diaryPhotoList a")).toHaveAttribute("download", `OnMyWay-${today}-1.jpg`);
+  await page.locator("[data-date='2026-12-04']").click();
+  await expect(page.locator("#diaryPhotoList img")).toHaveCount(0);
+  await page.locator("#currentCalendarMonth").click();
+  await expect(page.locator("#diaryPhotoList img")).toHaveCount(1);
+  await page.evaluate(async () => {
+    localStorage.setItem("onmyway:active-scope", "user:another-account");
+    await DiaryPhotos.show("user:another-account", "2026-12-05");
+  });
+  await expect(page.locator("#diaryPhotoList img")).toHaveCount(0);
+  await page.evaluate(async (scope) => {
+    localStorage.setItem("onmyway:active-scope", scope);
+    await DiaryPhotos.show(scope, "2026-12-05");
+  }, scope);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "1번 사진 삭제" }).click();
+  await expect(page.locator("#diaryPhotoList img")).toHaveCount(0);
+  expect(await page.evaluate((scope) => DiaryPhotos.dates(scope), scope)).toEqual([]);
+  diagnostics.expectClean();
+});
+
+test("사진 형식·개수 제한과 계정 사진 정리를 검증한다", async ({ page }) => {
+  await page.goto("/app.html", { waitUntil: "domcontentloaded" });
+  await waitForAppReady(page);
+  await page.locator("#diaryExtras > summary").click();
+  await expect(page.locator("#diaryPhotoInput")).toBeEnabled();
+  await page.locator("#diaryPhotoInput").setInputFiles({ name: "bad.jpg", mimeType: "image/jpeg", buffer: Buffer.from("invalid") });
+  await expect(page.locator("#diaryPhotoStatus")).toContainText("읽을 수 없는");
+  await page.locator("#diaryPhotoInput").setInputFiles([photo, photo, photo, photo]);
+  await expect(page.locator("#diaryPhotoStatus")).toContainText("3장까지");
+  await page.locator("#diaryPhotoInput").setInputFiles([photo, photo, photo]);
+  await expect(page.locator("#diaryPhotoList img")).toHaveCount(3);
+  await expect(page.locator("#diaryPhotoInput")).toBeDisabled();
+  await page.evaluate(async () => DiaryPhotos.deleteScope(diaryScope()));
+  expect(await page.evaluate(() => DiaryPhotos.dates(diaryScope()))).toEqual([]);
+});
+
+test("저장 용량 실패 시 글을 잃거나 저장 완료를 표시하지 않는다", async ({ page }) => {
+  await page.goto("/app.html", { waitUntil: "domcontentloaded" });
+  await waitForAppReady(page);
+  await page.locator("#memoryNote").fill("실패해도 남아야 하는 초안");
+  await page.evaluate(() => { savePlanBundleState = () => { throw new Error("저장 공간이 부족해요."); }; });
+  await page.locator("#memorySaveButton").click();
+  await expect(page.locator("#memorySaveHint")).toContainText("저장 공간이 부족");
+  await expect(page.locator("#memoryNote")).toHaveValue("실패해도 남아야 하는 초안");
+});
+
+test("계획 없이 기록하고 사진 저장 실패를 복구한 뒤 하루의 사진과 글을 함께 지운다", async ({ page }) => {
+  await page.goto("/app.html", { waitUntil: "domcontentloaded" });
+  await waitForAppReady(page);
+  await page.evaluate(() => { localStorage.removeItem("omwExecutionPlan"); localStorage.removeItem("omwExecutionState"); });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await waitForAppReady(page);
+  await expect(page.locator("#diaryScheduleEmpty")).toBeVisible();
+  await expect(page.locator("[data-diary-task]")).toHaveCount(0);
+  await page.locator("#memoryNote").fill("계획 없이도 기록하는 하루");
+  await page.locator("#memorySaveButton").click();
+  await expect(page.locator("#memorySaveHint")).toContainText("저장 완료");
+  await page.locator("#diaryExtras > summary").click();
+  await expect(page.locator("#diaryPhotoInput")).toBeEnabled();
+  await page.locator("#diaryPhotoInput").setInputFiles(photo);
+  await expect(page.locator("#diaryPhotoList img")).toHaveCount(1);
+  await page.evaluate(() => {
+    window.savedPhotoPut = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = () => { throw new DOMException("full", "QuotaExceededError"); };
+  });
+  await page.locator("#diaryPhotoInput").setInputFiles(photo);
+  await expect(page.locator("#diaryPhotoStatus")).not.toContainText("저장 중");
+  await expect(page.locator("#diaryPhotoList img")).toHaveCount(1);
+  await page.evaluate(() => { IDBObjectStore.prototype.put = window.savedPhotoPut; });
+  expect(await page.evaluate(async () => (await DiaryPhotos.read(diaryScope(), getTodayKey())).length)).toBe(1);
+  await page.locator("#dayPageEraseStart").click();
+  await expect(page.locator("#dayPageEraseDetail")).toContainText("사진");
+  await page.locator("#dayPageEraseCommit").click();
+  await expect(page.locator("#diaryPhotoList img")).toHaveCount(0);
+  await expect(page.locator("#memoryNote")).toHaveValue("");
+  expect(await page.evaluate(() => getExecutionState().dailyMemories)).toEqual([]);
+});

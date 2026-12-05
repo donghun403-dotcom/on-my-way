@@ -1187,6 +1187,7 @@ test("Toss 키 구성은 양쪽 키·동일 환경·Preview 테스트 키를 모
     [{ TOSS_CLIENT_KEY: TEST_TOSS_CLIENT_KEY, TOSS_SECRET_KEY: TEST_TOSS_SECRET_KEY }, true, "test"],
     [{ TOSS_CLIENT_KEY: "test_ck_TEST_FIXTURE", TOSS_SECRET_KEY: "live_sk_TEST_FIXTURE" }, false, "disabled"],
     [{ APP_ENV: "preview", TOSS_CLIENT_KEY: "live_ck_TEST_FIXTURE", TOSS_SECRET_KEY: "live_sk_TEST_FIXTURE" }, false, "disabled"],
+    [{ APP_ENV: "staging", PAYMENTS_ENABLED: "true", TOSS_CLIENT_KEY: "live_ck_TEST_FIXTURE", TOSS_SECRET_KEY: "live_sk_TEST_FIXTURE" }, false, "disabled"],
   ];
   for (const [overrides, configured, environment] of cases) {
     const env = testEnv({ ALLOW_DEV_LOGIN: "true", ...overrides });
@@ -1484,11 +1485,15 @@ test("성공한 최초 주문을 같은 logical request로 다시 호출해도 T
   const user = await store.getUser(login.json.user.id);
   user.plan = "free";
   user.subscriptionStatus = "canceled";
+  const paidUntil = user.currentPeriodEnd;
   await store.putUser(user);
   const second = await handleAccountApi(context({ path: "/api/billing/activate", method: "POST", env, store, cookie, fetcher, body }));
   assert.equal(second.status, 200);
   assert.equal(second.json.recovered, true);
   assert.equal(chargeCalls, 1);
+  assert.equal(user.subscriptionStatus, "canceled");
+  assert.equal(user.currentPeriodEnd, paidUntil);
+  assert.equal(user.plan, "free");
 });
 
 test("최초 승인 금액이 서버 정책과 다르면 Pro를 부여하지 않고 주문을 실패 처리한다", async () => {
@@ -1550,6 +1555,19 @@ test("결과가 불명확한 최초 승인은 같은 원장 주문을 유지하�
   assert.equal(first.json.code, "PAYMENT_RESULT_UNKNOWN");
   assert.equal(second.json.code, "PAYMENT_RESULT_UNKNOWN");
   assert.equal(chargeCalls, 1);
+  await assert.rejects(
+    handleAccountApi(context({ path: "/api/billing/activate", method: "POST", env, store, cookie, fetcher, body: { ...body, authKey: "new-auth-must-not-recharge" } })),
+    (error) => error.code === "PAYMENT_RESULT_UNKNOWN",
+  );
+  const user = await store.getUser(login.json.user.id);
+  const recovered = await handleAccountApi(context({ path: "/api/billing/status", env, store, cookie, fetcher: async (url, options) => {
+    assert.equal(options.method, "GET", "상태 확인은 새 청구를 하지 않는다");
+    return Response.json(initialPaymentFixture({ orderId: user.pendingOrderId, customerKey: user.customerKey, approvedAt: new Date().toISOString() }));
+  } }));
+  assert.equal(recovered.json.pending, false);
+  assert.equal(recovered.json.user.plan, "pro");
+  assert.equal(user.pendingOrderId, null);
+  assert.equal(chargeCalls, 1);
 });
 
 test("갱신 실패는 같은 주문으로 하루 간격 재시도하고 세 번째 실패 후 중단한다", async () => {
@@ -1565,8 +1583,12 @@ test("갱신 실패는 같은 주문으로 하루 간격 재시도하고 세 번
   const store = memoryStore([user]);
   const env = testEnv({ TOSS_CLIENT_KEY: TEST_TOSS_CLIENT_KEY, TOSS_SECRET_KEY: TEST_TOSS_SECRET_KEY, PAYMENTS_ENABLED: "true" });
   const orderIds = [];
+  const idempotencyKeys = [];
   const fetcher = async (url, options) => {
-    if (url.includes("/v1/billing/")) orderIds.push(JSON.parse(options.body).orderId);
+    if (url.includes("/v1/billing/")) {
+      orderIds.push(JSON.parse(options.body).orderId);
+      idempotencyKeys.push(options.headers["Idempotency-Key"]);
+    }
     return Response.json({ code: "TEMPORARY_ERROR", message: "failed" }, { status: url.includes("/payments/orders/") ? 404 : 500 });
   };
 
@@ -1584,6 +1606,8 @@ test("갱신 실패는 같은 주문으로 하루 간격 재시도하고 세 번
   assert.equal(third.failed, 1);
   assert.equal(user.subscriptionStatus, "payment_failed");
   assert.equal(new Set(orderIds).size, 1);
+  assert.equal(new Set(idempotencyKeys).size, 1);
+  assert.ok(idempotencyKeys[0]);
 
   /* 재시도를 다 써도 즉시 잠그지 않는다 — 카드 만료 같은 사유로 정상 유저가 잠기는 것을 막는
      3일 유예다. 차단 시점은 저장된 plan이 아니라 유예 창이 정한다. */
@@ -1609,6 +1633,79 @@ test("결제사 해지를 확인하지 못하면 빌링키와 구독 상태를 �
   assert.equal(result.status, 502);
   assert.equal((await store.getUser(user.id)).billingKey, "billing-key");
   assert.equal((await store.getUser(user.id)).subscriptionStatus, "active");
+});
+
+test("정기결제는 승인 응답과 복구 조회의 금액·주문·유형을 검증한다", async (t) => {
+  for (const invalid of [{ totalAmount: 1 }, { orderId: "wrong-order" }, { type: "NORMAL" }, { status: "PARTIAL_CANCELED" }, { paymentKey: "" }]) {
+    await t.test(JSON.stringify(invalid), async () => {
+      const now = Date.now();
+      const user = { id: "renew-validation", plan: "pro", subscriptionStatus: "active", currentPeriodEnd: now - 1, customerKey: "customer-renew", billingKey: "billing-renew" };
+      const env = testEnv({ TOSS_CLIENT_KEY: TEST_TOSS_CLIENT_KEY, TOSS_SECRET_KEY: TEST_TOSS_SECRET_KEY, PAYMENTS_ENABLED: "true" });
+      const result = await renewDueSubscriptions({ env, store: memoryStore([user]), now, fetcher: async () => Response.json(initialPaymentFixture({
+        customerKey: user.customerKey, orderId: user.pendingRenewalOrderId, approvedAt: new Date(now).toISOString(), ...invalid,
+      })) });
+      assert.equal(result.renewed, 0);
+      assert.equal(user.currentPeriodEnd, now - 1);
+    });
+  }
+});
+
+test("정기결제 작업이 겹쳐도 같은 사용자·기간에 같은 주문과 멱등 키를 쓴다", async () => {
+  const now = Date.now();
+  const user = { id: "renew-overlap", plan: "pro", subscriptionStatus: "active", currentPeriodEnd: now - 1, customerKey: "customer-renew", billingKey: "billing-renew" };
+  const env = testEnv({ TOSS_CLIENT_KEY: TEST_TOSS_CLIENT_KEY, TOSS_SECRET_KEY: TEST_TOSS_SECRET_KEY, PAYMENTS_ENABLED: "true" });
+  const calls = [];
+  const fetcher = async (url, options) => {
+    const body = JSON.parse(options.body);
+    calls.push({ orderId: body.orderId, key: options.headers["Idempotency-Key"] });
+    return Response.json(initialPaymentFixture({ customerKey: user.customerKey, orderId: body.orderId, approvedAt: new Date(now).toISOString() }));
+  };
+  // KV에서 서로 다른 객체를 읽은 두 작업을 재현한다.
+  const userStore = { listUsers: async () => [structuredClone(user)], putUser: async () => {} };
+  const results = await Promise.all([1, 2].map(() => renewDueSubscriptions({ env, store: userStore, now, fetcher })));
+  assert.equal(results.every((result) => result.renewed === 1), true);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0], calls[1]);
+  assert.ok(calls[0].key);
+});
+
+test("Toss의 멱등 요청 처리 중 응답은 실패로 확정하지 않는다", async () => {
+  const env = testEnv({ ALLOW_DEV_LOGIN: "true", TOSS_CLIENT_KEY: TEST_TOSS_CLIENT_KEY, TOSS_SECRET_KEY: TEST_TOSS_SECRET_KEY, PAYMENTS_ENABLED: "true" });
+  const store = memoryStore();
+  const login = await handleAccountApi(context({ path: "/api/auth/dev-login", method: "POST", env, store, body: { provider: "google", name: "처리중 회원" } }));
+  const cookie = login.cookies[0];
+  const config = await handleAccountApi(context({ path: "/api/billing/config", env, store, cookie }));
+  const result = await handleAccountApi(context({ path: "/api/billing/activate", method: "POST", env, store, cookie,
+    body: { authKey: "auth-processing", customerKey: config.json.customerKey }, fetcher: async (url, options) => {
+      if (url.includes("/authorizations/issue")) {
+        assert.match(options.headers["Idempotency-Key"], /_issue$/);
+        return Response.json({ billingKey: "billing-processing" });
+      }
+      return Response.json({ code: "IDEMPOTENT_REQUEST_PROCESSING" }, { status: url.includes("/payments/orders/") ? 404 : 409 });
+    },
+  }));
+  assert.equal(result.status, 409);
+  assert.equal((await store.getUser(login.json.user.id)).subscriptionStatus, "payment_unknown");
+  assert.equal([...env.BILLING_DB.orders.values()][0].status, "unknown");
+});
+
+test("실패 후 새 카드로 인증하면 이전 카드의 빌링키로 청구하지 않는다", async () => {
+  const env = testEnv({ ALLOW_DEV_LOGIN: "true", TOSS_CLIENT_KEY: TEST_TOSS_CLIENT_KEY, TOSS_SECRET_KEY: TEST_TOSS_SECRET_KEY, PAYMENTS_ENABLED: "true" });
+  const store = memoryStore();
+  const login = await handleAccountApi(context({ path: "/api/auth/dev-login", method: "POST", env, store, body: { provider: "google", name: "카드 변경 회원" } }));
+  const cookie = login.cookies[0];
+  const config = await handleAccountApi(context({ path: "/api/billing/config", env, store, cookie }));
+  const user = await store.getUser(login.json.user.id);
+  Object.assign(user, { billingKey: "old-failed-card", subscriptionStatus: "payment_failed" });
+  const result = await handleAccountApi(context({ path: "/api/billing/activate", method: "POST", env, store, cookie,
+    body: { authKey: "new-card-auth", customerKey: config.json.customerKey }, fetcher: async (url, options) => {
+      if (url.includes("/authorizations/issue")) return Response.json({ billingKey: "new-card" });
+      assert.ok(url.endsWith("/v1/billing/new-card"));
+      return Response.json(initialPaymentFixture({ orderId: JSON.parse(options.body).orderId, customerKey: user.customerKey, approvedAt: new Date().toISOString() }));
+    },
+  }));
+  assert.equal(result.json.user.plan, "pro");
+  assert.equal(user.billingKey, "new-card");
 });
 
 test("계정 탈퇴는 인증과 정확한 확인 문구를 요구한다", async () => {

@@ -265,6 +265,7 @@ async function mockAccountExperience(page, {
     contentType: "application/json",
     body: JSON.stringify({ user: state.user }),
   }));
+  await page.route("**/api/billing/status", (route) => route.fulfill({ json: { user: state.user, pending: false } }));
   await page.route("**/api/auth/logout", (route) => {
     state.user = null;
     state.usage = null;

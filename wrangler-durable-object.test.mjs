@@ -41,7 +41,7 @@ test("모든 Worker 환경은 같은 SQLite Durable Object binding과 migration�
       deleted_classes: ["GuestPlanDraftObject"],
     }], file);
     assert.equal("exports" in value, false, `${file}: migrations와 exports를 혼용하지 않음`);
-    assert.equal(value.vars.PAYMENTS_ENABLED, "false", file);
+    assert.equal(value.vars.PAYMENTS_ENABLED, file === "wrangler.staging.jsonc" ? "true" : "false", file);
     assert.equal(value.vars.ALLOW_DEV_LOGIN, "false", file);
     assert.equal(value.vars.ALLOW_DEMO_BILLING, "false", file);
     assert.equal(value.vars.APPLE_LOGIN_VISIBLE, "false", file);
