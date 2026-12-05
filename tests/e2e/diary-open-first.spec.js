@@ -65,7 +65,10 @@ test("목표 없이 날짜에 할 일을 적고 수정·체크하며 나중에 �
   await page.locator("#scheduleCalendar [data-date='2026-12-06']").click();
   await page.locator("#diaryTaskText").fill("내일의 산책");
   await page.locator("#diaryTaskForm button").click();
-  await expect(page.locator("[data-diary-quick-task]")).toBeDisabled();
+  const nextDayTask = page.getByRole("checkbox", { name: /내일의 산책/ });
+  await nextDayTask.locator("..").click();
+  await expect(nextDayTask).toBeChecked();
+  await expect(page.locator("#calendarDayDetailList .is-complete")).toContainText("내일의 산책");
   await page.locator("#diaryWriteSelected").click();
   await expect(page.locator("#memoryNote")).toHaveValue("");
   await page.evaluate(() => {
@@ -100,7 +103,7 @@ test("기분 스티커는 날짜별 초안과 저장 기록에 남고 달력과 
   await extras.locator("#diaryMoreStickers > summary").click();
   const joy = extras.getByRole("button", { name: "기쁨", exact: true });
   await joy.click();
-  await expect(joy).toHaveAttribute("aria-pressed", "true");
+  await expect(extras.locator("#diaryStickerStatus")).toContainText("기쁨 스티커를 붙였어요");
   await expect.poll(() => joy.locator("img").evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
   await expectNoHorizontalOverflow(page);
   await page.screenshot({ path: testInfo.outputPath("sticker-picker.png") });
@@ -126,12 +129,93 @@ test("기분 스티커는 날짜별 초안과 저장 기록에 남고 달력과 
   await page.locator("#diaryOpenRecords").click();
   await expect(page.locator("#dayPageBody").getByRole("img", { name: "기쁨 스티커" })).toBeVisible();
   await page.locator("#diaryOpenWriting").click();
-  await page.locator("#diaryOpenExtras").click();
-  await extras.getByRole("button", { name: "없음", exact: true }).click();
-  await page.locator("#diaryCloseExtras").click();
+  await page.locator("#diaryStickerPreview").getByRole("button", { name: "기쁨 스티커" }).click();
+  await page.getByRole("button", { name: "선택한 꾸미기 제거" }).click();
   await page.locator("#memorySaveButton").click();
   await expect(page.locator("#diaryStickerPreview")).toBeHidden();
   await expect(page.locator("#memoryNote")).toHaveValue("오늘은 오래 웃었다.");
+});
+
+test("스티커 여러 장과 사진을 움직여도 날짜별 배치가 새로고침 뒤 돌아온다", async ({ page, browserName, isMobile }, testInfo) => {
+  await mockAccountExperience(page);
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("paper-old-sticker")) return;
+    localStorage.setItem("omwExecutionState", JSON.stringify({
+      dailyMemories: [{ id: "2026-12-05", diaryDate: "2026-12-05", note: "기존 기록", sticker: "🌱" }],
+    }));
+    sessionStorage.setItem("paper-old-sticker", "true");
+  });
+  await page.goto("/app.html", { waitUntil: "domcontentloaded" });
+  await waitForAppReady(page);
+  const paper = page.locator("#diaryStickerPreview");
+  const oldSticker = paper.getByRole("button", { name: "작은 시작 스티커" });
+  await expect(oldSticker).toBeVisible();
+  await page.locator("#diaryOpenExtras").click();
+  await page.getByRole("button", { name: "기쁨", exact: true }).click();
+  await page.getByRole("button", { name: "평온함", exact: true }).click();
+  await page.locator("#diaryPhotoOptions > summary").click();
+  await page.locator("#diaryPhotoInput").setInputFiles(require("node:path").join(__dirname, "../../assets/ollie-action.png"));
+  await expect(page.locator("#diaryPhotoList img")).toHaveCount(1);
+  await page.locator("#diaryCloseExtras").click();
+  const joy = paper.getByRole("button", { name: "기쁨 스티커" });
+  const photograph = paper.getByRole("button", { name: "1번 사진" });
+  await expect(paper.locator("button")).toHaveCount(4);
+  await expect.poll(() => photograph.locator("img").evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
+  const position = (target) => target.evaluate((node) => [node.style.getPropertyValue("--piece-x"), node.style.getPropertyValue("--piece-y")]);
+  const move = async (target, dx, dy) => {
+    await target.scrollIntoViewIfNeeded();
+    const { x, y, width, height } = await target.boundingBox();
+    const start = { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
+    if (isMobile && browserName === "chromium") {
+      const session = await page.context().newCDPSession(page);
+      await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [start] });
+      await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: start.x + dx, y: start.y + dy }] });
+      await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await session.detach();
+    } else {
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(start.x + dx, start.y + dy, { steps: 4 });
+      await page.mouse.up();
+    }
+  };
+  const originalJoy = await position(joy);
+  await move(joy, -24, -80);
+  expect(await position(joy)).not.toEqual(originalJoy);
+  await expect(page.locator("#tab-memory")).toHaveAttribute("aria-selected", "true");
+  const originalPhoto = await position(photograph);
+  await move(photograph, 84, -49);
+  expect(await position(photograph)).not.toEqual(originalPhoto);
+  await expect(page.locator("#tab-memory")).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("button", { name: "크기 키우기" }).click();
+  await page.getByRole("button", { name: "오른쪽으로 돌리기" }).click();
+  const photoPosition = await position(photograph);
+  await joy.press("ArrowUp");
+  const joyPosition = await position(joy);
+  await page.locator("#memorySaveButton").click();
+  await expect(page.locator("#memorySaveHint")).toContainText("저장 완료");
+  await page.getByRole("button", { name: "이전 날짜", exact: true }).click();
+  await expect(paper).toBeHidden();
+  await page.getByRole("button", { name: "다음 날짜", exact: true }).click();
+  await expect(paper.locator("button")).toHaveCount(4);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await waitForAppReady(page);
+  await expect(photograph).toBeVisible();
+  expect(await position(joy)).toEqual(joyPosition);
+  expect(await position(photograph)).toEqual(photoPosition);
+  await expect(photograph).toHaveCSS("--piece-angle", "15deg");
+  await expect(photograph).toHaveCSS("--piece-size", "28cqw");
+  await expectNoHorizontalOverflow(page);
+  await page.screenshot({ path: testInfo.outputPath("arranged-page.png"), scale: "css" });
+  await photograph.click();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.getByRole("button", { name: "선택한 꾸미기 제거" }).click();
+  await expect(photograph).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "선택한 꾸미기 제거" }).click();
+  await expect(photograph).toHaveCount(0);
+  await expect(paper.locator("button")).toHaveCount(3);
+  await expect(page.locator("#memoryNote")).toHaveValue("기존 기록");
 });
 
 test("기록 가져오기가 실패하면 계정과 게스트 원본을 보존하고 재시도한다", async ({ page }) => {

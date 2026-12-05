@@ -703,10 +703,18 @@
             </div>
           </header>
           <form class="memory-compose-card" id="memoryForm">
-            <div class="diary-lined-paper">
+            <div class="diary-lined-paper" id="diaryPaperSurface">
               <label class="sr-only" for="memoryNote">이날의 기록</label>
               <textarea id="memoryNote" rows="5" maxlength="500" placeholder="오늘을 한 줄로 남겨보세요."></textarea>
-              <div id="diaryStickerPreview" class="diary-paper-sticker" hidden></div>
+              <div id="diaryStickerPreview" class="diary-placements" role="group" aria-label="종이에 붙인 스티커와 사진" hidden></div>
+            </div>
+            <p class="diary-placement-hint" id="diaryPlacementHint" hidden>스티커와 사진을 끌거나 방향키로 옮겨요. 배치는 기록을 저장하면 남아요.</p>
+            <div class="diary-placement-tools" id="diaryPlacementTools" role="group" aria-label="선택한 꾸미기 조정" hidden>
+              <button type="button" data-placement-action="smaller" aria-label="크기 줄이기">−</button>
+              <button type="button" data-placement-action="larger" aria-label="크기 키우기">+</button>
+              <button type="button" data-placement-action="left" aria-label="왼쪽으로 돌리기">↶</button>
+              <button type="button" data-placement-action="right" aria-label="오른쪽으로 돌리기">↷</button>
+              <button type="button" data-placement-action="remove" aria-label="선택한 꾸미기 제거">제거</button>
             </div>
             <div class="diary-writing-actions">
               <button id="diaryOpenExtras" type="button" aria-haspopup="dialog" aria-controls="diaryExtras">꾸미기 · 사진</button>
@@ -720,9 +728,8 @@
               </header>
               <div class="diary-sticker-heading">
                 <h3 id="diaryStickerTitle">기분 스티커</h3>
-                <button type="button" data-diary-sticker="" aria-pressed="true">없음</button>
+                <p id="diaryStickerStatus" role="status" aria-live="polite"></p>
               </div>
-              <input id="memorySticker" type="hidden" />
               <div class="diary-sticker-grid" id="diaryStickerChoices" role="group" aria-labelledby="diaryStickerTitle"></div>
               <details class="diary-more-stickers" id="diaryMoreStickers">
                 <summary>스티커 더 보기</summary>
@@ -750,7 +757,7 @@
               </details>
               <details class="diary-extra-group diary-photos" id="diaryPhotoOptions">
                 <summary id="diaryPhotosTitle">사진으로 남기기</summary>
-                <p id="diaryPhotoNotice">하루 3장 · JPG, PNG, WebP · 장당 10MB 이하. 사진은 첨부 즉시 이 브라우저에만 저장돼요. 다른 기기로 옮기거나 사이트 데이터를 지우기 전에 내려받아 주세요.</p>
+                <p id="diaryPhotoNotice">종이에 붙인 사진도 옮기고 크기와 각도를 바꿀 수 있어요. 사진은 이 브라우저에 저장돼요. 하루 3장 · JPG, PNG, WebP · 장당 10MB 이하.</p>
                 <label class="diary-photo-picker">사진 추가<input id="diaryPhotoInput" type="file" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="diaryPhotoNotice diaryPhotoStatus" /></label>
                 <p id="diaryPhotoStatus" role="status" aria-live="polite"></p>
                 <div id="diaryPhotoList" class="diary-photo-list"></div>
@@ -1375,7 +1382,7 @@
           if (document.body.classList.contains("sheet-open")) return true;
           if (document.querySelector("dialog[open], .is-reordering")) return true;
           if (!(target instanceof Element)) return false;
-          if (target.closest("input[type='range'], [data-mode='priority'] .task-row")) return true;
+          if (target.closest("input[type='range'], [data-mode='priority'] .task-row, .diary-placement")) return true;
           return scrollsHorizontally(target);
         }
 

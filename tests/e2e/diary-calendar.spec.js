@@ -72,7 +72,7 @@ test("일정 체크는 기존 완료 이력과 연결되고 글·감정·꾸미�
   await expect(check).toBeChecked();
   await expect(page.locator("#memoryNote")).toHaveValue("산책을 마치니 기분이 가벼워졌다.");
   await expect(page.locator("#memoryPaper")).toHaveValue("mint");
-  await expect(page.locator("#memorySticker")).toHaveValue("🌱");
+  await expect(page.locator("#diaryStickerPreview").getByRole("img", { name: "작은 시작 스티커" })).toBeVisible();
   await expect(page.locator("#diaryWriteCard")).toHaveCSS("background-color", "rgb(237, 245, 236)");
   await page.locator("#diaryWriteCard").screenshot({ path: testInfo.outputPath("diary-entry.png") });
   await page.locator("#tab-today").click();
@@ -80,7 +80,7 @@ test("일정 체크는 기존 완료 이력과 연결되고 글·감정·꾸미�
   diagnostics.expectClean();
 });
 
-test("일정 없는 날짜의 기록·초안·오늘 대화를 섞지 않고 미래 일정은 미리 완료할 수 없다", async ({ page }) => {
+test("날짜별 글·초안과 계획 일정의 체크 상태를 따로 유지한다", async ({ page }) => {
   await page.goto("/app.html", { waitUntil: "domcontentloaded" });
   await waitForAppReady(page);
   await page.locator("#memoryNote").fill("오늘의 초안");
@@ -98,7 +98,18 @@ test("일정 없는 날짜의 기록·초안·오늘 대화를 섞지 않고 미
   await expect(page.locator("#memoryNote")).toHaveValue("오늘의 초안");
   await page.locator("#diaryOpenCalendar").click();
   await page.locator("[data-date='2026-12-06']").click();
-  await expect(page.locator("[data-diary-task]").first()).toBeDisabled();
+  const task = page.locator("[data-diary-task]").first();
+  await task.locator("..").click();
+  await expect(task).toBeChecked();
+  await expect(page.locator("#calendarDayDetailMeta")).toContainText("1개 완료");
+  await page.locator("#currentCalendarMonth").click();
+  await expect(page.locator("[data-diary-task]").first()).not.toBeChecked();
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await waitForAppReady(page);
+  await page.getByRole("button", { name: "다음 날짜", exact: true }).click();
+  await expect(task).toBeChecked();
+  await task.locator("..").click();
+  await expect(task).not.toBeChecked();
 });
 
 test("달력은 일정 있는 날을 구분하고 선택한 날짜의 일정만 화면에 보여준다", async ({ page }, testInfo) => {
@@ -150,7 +161,9 @@ test("달력은 일정 있는 날을 구분하고 선택한 날짜의 일정만 
   await expect(page.locator("#diaryScheduleEmpty")).toBeInViewport();
   await date("2026-12-07").click();
   await expect(list).toContainText("월요일 장보기");
-  await expect(list.locator("input")).toBeDisabled();
+  await list.locator("input").check();
+  await expect(list.locator("input")).toBeChecked();
+  await expect(date("2026-12-07")).toHaveClass(/done/);
   await page.locator(".schedule-calendar-card").screenshot({ path: testInfo.outputPath("month-schedules.png") });
   await page.locator("#nextCalendarMonth").click();
   await date("2027-01-01").click();
