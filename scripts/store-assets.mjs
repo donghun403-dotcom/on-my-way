@@ -487,11 +487,13 @@ async function captureShots() {
     // ⑥ 기록 — 어제의 하루 페이지(다이어리 + 대화)
     await page.locator("#closeCompanionChat").click();
     await page.locator("#tab-memory").click();
+    await page.locator("#diaryOpenRecords").click();
     await page.locator("#dayPage").waitFor();
     await page.locator("#dayPagePrev").click();
     await framed("screenshot-6-day-page.png");
 
     // ⑦ 다이어리 북 — 만든 책을 뷰어로 연다. 뷰어가 안 열리면 완성된 카드로 찍는다.
+    await page.locator("#diaryBookDetails > summary").click();
     await page.locator("#diaryBookCard").scrollIntoViewIfNeeded();
     await page.locator("#diaryBookCreate").click();
     await page.locator("#diaryBookStatus", { hasText: "완성" }).waitFor();

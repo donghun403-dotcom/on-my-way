@@ -18,7 +18,7 @@ test("처음 방문에서 목표나 가입 없이 다이어리를 펼치고 한 
   await expect(page.locator("#memoryNote")).toBeInViewport();
   await expect(page.locator("#memorySaveButton")).toBeInViewport({ ratio: 1 });
   await expect(page.locator("#diaryExtras")).not.toHaveAttribute("open", "");
-  await expect(page.locator("#diaryGoalDetails")).not.toHaveAttribute("open", "");
+  await expect(page.locator("#diaryGoalDetails")).toBeHidden();
   await expect(page.locator("#calendarDayDetailList li")).toHaveCount(0);
   await expect(page.locator("#ollieEnergyMeter")).toBeHidden();
   await page.locator("#tab-plan").click();
@@ -53,6 +53,7 @@ test("목표 없이 날짜에 할 일을 적고 수정·체크하며 나중에 �
   await page.locator("#diaryTaskForm button").click();
   await expect(row).toContainText("15:00");
   await row.locator("input").check();
+  await page.locator("#diaryOpenCalendar").click();
   await expect(page.locator(`[data-date='${today}'] .diary-calendar-count`)).toHaveText("일정 1");
   await page.locator("#diaryOpenGoal").click();
   await page.locator("#diaryGoalInput").fill("나를 위한 시간을 갖기");
@@ -65,6 +66,7 @@ test("목표 없이 날짜에 할 일을 적고 수정·체크하며 나중에 �
   await page.locator("#diaryTaskText").fill("내일의 산책");
   await page.locator("#diaryTaskForm button").click();
   await expect(page.locator("[data-diary-quick-task]")).toBeDisabled();
+  await page.locator("#diaryWriteSelected").click();
   await expect(page.locator("#memoryNote")).toHaveValue("");
   await page.evaluate(() => {
     const plan = { goal: "매일 걷기", planId: "later-plan", period: 7, planStartDate: "2026-12-05", firstAction: "공원 걷기", createdAt: new Date().toISOString() };
@@ -80,6 +82,56 @@ test("목표 없이 날짜에 할 일을 적고 수정·체크하며 나중에 �
   await page.locator("#diaryOpenGoal").click();
   await page.locator("#diaryPlanBuildLink").click();
   await expect(page.locator("#designGoal")).toHaveValue("나를 위한 시간을 갖기");
+});
+
+test("기분 스티커는 날짜별 초안과 저장 기록에 남고 달력과 지난 기록에서도 보인다", async ({ page }, testInfo) => {
+  await mockAccountExperience(page);
+  await page.goto("/app.html", { waitUntil: "domcontentloaded" });
+  await waitForAppReady(page);
+  const sticker = page.getByRole("img", { name: "기쁨 스티커", exact: true });
+  await page.locator("#memoryNote").fill("오늘은 오래 웃었다.");
+  await page.locator("#diaryOpenExtras").click();
+  const extras = page.getByRole("dialog", { name: "페이지 꾸미기" });
+  await expect(extras).toBeVisible();
+  await expect(extras.locator("#diaryStickerChoices button")).toHaveCount(6);
+  await expect(extras.locator("[data-diary-sticker='comfort']")).toBeHidden();
+  await extras.locator("#diaryMoreStickers > summary").click();
+  await expect(extras.locator("[data-diary-sticker='comfort']")).toBeVisible();
+  await extras.locator("#diaryMoreStickers > summary").click();
+  const joy = extras.getByRole("button", { name: "기쁨", exact: true });
+  await joy.click();
+  await expect(joy).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => joy.locator("img").evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
+  await expectNoHorizontalOverflow(page);
+  await page.screenshot({ path: testInfo.outputPath("sticker-picker.png") });
+  await page.keyboard.press("Escape");
+  await expect(extras).toBeHidden();
+  await expect(page.locator("#diaryStickerPreview").getByRole("img", { name: "기쁨 스티커" })).toBeVisible();
+
+  await page.getByRole("button", { name: "이전 날짜", exact: true }).click();
+  await expect(page.locator("#memoryNote")).toHaveValue("");
+  await expect(page.locator("#diaryStickerPreview")).toBeHidden();
+  await page.getByRole("button", { name: "다음 날짜", exact: true }).click();
+  await expect(page.locator("#memoryNote")).toHaveValue("오늘은 오래 웃었다.");
+  await expect(sticker).toBeVisible();
+  await page.locator("#memorySaveButton").click();
+  await expect(page.locator("#memorySaveHint")).toContainText("저장 완료");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await waitForAppReady(page);
+  await expect(sticker).toBeVisible();
+  await page.locator("#diaryOpenCalendar").click();
+  const date = page.locator(`#scheduleCalendar [data-date='${today}']`);
+  await expect(date).toHaveAccessibleName(/기쁨 스티커/);
+  await expect(date.locator("img")).toBeVisible();
+  await page.locator("#diaryOpenRecords").click();
+  await expect(page.locator("#dayPageBody").getByRole("img", { name: "기쁨 스티커" })).toBeVisible();
+  await page.locator("#diaryOpenWriting").click();
+  await page.locator("#diaryOpenExtras").click();
+  await extras.getByRole("button", { name: "없음", exact: true }).click();
+  await page.locator("#diaryCloseExtras").click();
+  await page.locator("#memorySaveButton").click();
+  await expect(page.locator("#diaryStickerPreview")).toBeHidden();
+  await expect(page.locator("#memoryNote")).toHaveValue("오늘은 오래 웃었다.");
 });
 
 test("기록 가져오기가 실패하면 계정과 게스트 원본을 보존하고 재시도한다", async ({ page }) => {
@@ -115,9 +167,11 @@ test("목표 없이 쓴 다이어리와 사진은 로그인 후 기존 계정 �
   await page.locator("#memorySaveButton").click();
   await page.locator("#diaryTaskText").fill("내 첫 할 일");
   await page.locator("#diaryTaskForm button").click();
-  await page.locator("#diaryExtras > summary").click();
+  await page.locator("#diaryOpenExtras").click();
+  await page.locator("#diaryPhotoOptions > summary").click();
   await page.locator("#diaryPhotoInput").setInputFiles(require("node:path").join(__dirname, "../../assets/ollie-action.png"));
   await expect(page.locator("#diaryPhotoList img")).toHaveCount(1);
+  await page.locator("#diaryCloseExtras").click();
   const guestScope = await page.evaluate(() => diaryScope());
   account.user = { id: "diary-member", name: "기록 사용자", provider: "kakao", email: "diary@example.com", role: "member", plan: "expired" };
   account.accountState = { omwExecutionPlan: JSON.stringify({ goal: "원래 계정 목표", planId: "original", period: 7 }), omwExecutionState: JSON.stringify({ dailyMemories: [{ id: today, diaryDate: today, note: "기존 계정 기록", mood: "proud", autoCreated: false }] }) };
@@ -140,9 +194,11 @@ test("사진만 남겨도 로그인 때 가져오기를 제안하고 사진 한�
   const account = await mockAccountExperience(page);
   await page.goto("/app.html");
   await waitForAppReady(page);
-  await page.locator("#diaryExtras > summary").click();
+  await page.locator("#diaryOpenExtras").click();
+  await page.locator("#diaryPhotoOptions > summary").click();
   await page.locator("#diaryPhotoInput").setInputFiles(require("node:path").join(__dirname, "../../assets/ollie-action.png"));
   await expect(page.locator("#diaryPhotoList img")).toHaveCount(1);
+  await page.locator("#diaryCloseExtras").click();
   const guestScope = await page.evaluate(() => diaryScope());
   expect(await page.evaluate(() => getExecutionState().diaryHasPhotos)).toBe(true);
   await page.evaluate(async () => {

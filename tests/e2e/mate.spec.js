@@ -229,6 +229,7 @@ test("대화 시트는 진입점과 무관하게 같은 헤더를 쓰고 답을 
   await page.locator("#closeCompanionChat").click();
   await expect(sheet).toBeHidden();
   await page.locator("#tab-memory").click();
+  await page.locator("#diaryOpenRecords").click();
   await page.locator("#openCompanionChat").click();
   await expect(sheet).toBeVisible();
   await expect(page.locator("#companionChatTitle")).toHaveText("올리와 대화해요");

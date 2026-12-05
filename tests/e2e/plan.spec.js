@@ -801,10 +801,11 @@ test("같은 목표의 새 planId는 과거 실행 상태를 재사용하지 않
   expect(result.memoryCount).toBe(result.historicalMemoryCount + 1);
 });
 
-test("다이어리 달력에서 날짜를 고르면 같은 화면에 스케줄이 열린다", async ({ page }) => {
+test("다이어리 달력에서 날짜를 고르면 같은 날짜의 일정과 글에 갈 수 있다", async ({ page }) => {
   await page.clock.setFixedTime(new Date("2026-07-13T03:00:00Z"));
   await page.goto("/app.html");
   await waitForAppReady(page);
+  await page.locator("#diaryOpenCalendar").click();
   const day = page.locator("#scheduleCalendar .calendar-day[data-day]").first();
   const date = await day.getAttribute("data-date");
   await day.click();
@@ -812,7 +813,9 @@ test("다이어리 달력에서 날짜를 고르면 같은 화면에 스케줄�
   await expect(page.locator("#calendarDayDetail")).toHaveAttribute("data-date", date);
   await expect(page.locator("#calendarDayDetailTitle")).toBeFocused();
   await expect(page.locator("#calendarDayDetailList input").first()).toBeVisible();
+  await page.locator("#diaryWriteSelected").click();
   await expect(page.locator("#memoryForm")).toBeVisible();
+  await expect(page.locator("#scheduleCalendar")).toBeHidden();
 });
 
 test("계획 수정은 다중 빠른 선택을 자유 입력에 안전하게 반영하고 승인 전 액션을 숨긴다", async ({ page }) => {

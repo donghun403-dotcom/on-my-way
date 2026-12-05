@@ -206,7 +206,8 @@ test("올리와 첫 행동을 완료하면 기본 기록과 성장 상태를 먼
   });
 
   await page.locator("#tab-memory").click();
-  await page.locator(".memory-history-disclosure > summary").click();
+  await page.locator("#diaryOpenRecords").click();
+  await page.locator(".memory-history-disclosure:not(.diary-book-disclosure) > summary").click();
   await expect(page.locator("#memoryList")).toContainText(actionTitle);
   await expect(page.locator("#memoryList")).toContainText("시작 전에는 망설였지만 한 걸음을 마쳤어요.");
   await captureAcceptance(page, testInfo, "record", { fullPage: false });

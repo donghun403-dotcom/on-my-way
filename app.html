@@ -366,7 +366,7 @@
 
         <section class="execution-card diary-plan-link" data-plan-screen="home">
           <div><h2>내 일정은 다이어리에서</h2><p>달력에서 날짜를 고르고, 실천을 체크하고, 하루를 기록해요.</p></div>
-          <button type="button" data-goto-view="memory">다이어리 열기 →</button>
+          <button type="button" data-goto-view="memory" data-open-diary-calendar>다이어리 달력 열기</button>
         </section>
 
         <section class="execution-card plan-upcoming-card" data-plan-screen="home" aria-label="다가오는 일정">
@@ -678,29 +678,63 @@
       </div>
 
       <!-- ============ 기록 (Memory) ============ -->
-      <div class="app-view is-active" id="view-memory" data-view="memory" role="tabpanel" aria-labelledby="tab-memory">
-        <div class="view-head memory-view-head">
-          <div><span>MY DIARY</span><h1>나의 다이어리</h1><p>새 다이어리를 펼치듯, 오늘 한 줄부터.</p><div class="diary-page-nav"><button type="button" id="diaryOpenToday">오늘 쓰기</button><button type="button" id="diaryOpenCalendar">달력 보기</button><button type="button" id="diaryOpenGoal">목표 적기</button></div></div>
-          <img src="assets/ollie-thinking.png" alt="오늘의 기록을 함께 정리하는 올리" loading="lazy" />
-        </div>
+      <div class="app-view is-active" id="view-memory" data-view="memory" data-diary-page="day" role="tabpanel" aria-labelledby="tab-memory">
+        <header class="diary-header">
+          <h1>나의 다이어리</h1>
+          <nav class="diary-page-nav" aria-label="다이어리 책갈피">
+            <button type="button" id="diaryOpenWriting" data-diary-page="day" aria-controls="diaryWriteCard" aria-pressed="true">하루</button>
+            <button type="button" id="diaryOpenCalendar" data-diary-page="calendar" aria-controls="diaryCalendarPanel" aria-pressed="false">달력</button>
+            <button type="button" id="diaryOpenRecords" data-diary-page="records" aria-controls="recordsPanel" aria-pressed="false">지난 기록</button>
+            <button type="button" id="diaryOpenGoal" data-diary-page="goal" aria-controls="diaryGoalDetails" aria-pressed="false">목표</button>
+          </nav>
+        </header>
 
-        <section class="execution-card memory-card" id="diaryWriteCard">
-          <div class="card-title compact memory-compose-heading" id="memoryComposeHeading" tabindex="-1">
+        <div class="diary-notebook">
+        <section class="diary-leaf" id="diaryWriteCard" aria-labelledby="diaryComposeDate" data-diary-panel="day">
+          <header class="diary-date-head">
             <div>
-              <small class="memory-kicker">MY PAGE</small>
-              <h2 id="diaryComposeDate">오늘의 한 장 남기기</h2>
-              <span>생각나는 이야기를 자유롭게 적어보세요.</span>
+              <span id="diaryComposeYear"></span>
+              <h2 id="diaryComposeDate" aria-live="polite">오늘</h2>
             </div>
-            <div class="memory-completion-pill"><span>이날의 실천</span><strong id="memoryCompletion">0% 완료</strong></div>
-          </div>
-          <div class="memory-journal-grid">
-            <form class="memory-compose-card" id="memoryForm">
-              <label class="memory-field memory-note-field" for="memoryNote"><span>오늘의 기록</span><textarea id="memoryNote" rows="5" maxlength="500" placeholder="오늘은 어떤 하루인가요? 한 줄의 생각, 기억하고 싶은 순간, 내일 하고 싶은 일… 무엇이든 좋아요."></textarea></label>
-              <button class="save-memory-button" id="memorySaveButton" type="submit"><span>오늘의 한 장 저장하기</span><b aria-hidden="true">→</b></button>
-              <p class="memory-save-hint" id="memorySaveHint" role="status" aria-live="polite" tabindex="-1">감정과 한 장면, 선택 입력을 현재 계정의 기록에 저장해요.</p>
-              <details class="diary-extras" id="diaryExtras"><summary>기분 · 사진 · 꾸미기 더하기 <span>선택</span></summary>
+            <div class="diary-date-nav" aria-label="날짜 이동">
+              <button type="button" data-diary-day-step="-1" aria-label="이전 날짜">‹</button>
+              <button type="button" id="diaryOpenToday">오늘</button>
+              <button type="button" data-diary-day-step="1" aria-label="다음 날짜">›</button>
+            </div>
+          </header>
+          <form class="memory-compose-card" id="memoryForm">
+            <div class="diary-lined-paper">
+              <label class="sr-only" for="memoryNote">이날의 기록</label>
+              <textarea id="memoryNote" rows="5" maxlength="500" placeholder="오늘을 한 줄로 남겨보세요."></textarea>
+              <div id="diaryStickerPreview" class="diary-paper-sticker" hidden></div>
+            </div>
+            <div class="diary-writing-actions">
+              <button id="diaryOpenExtras" type="button" aria-haspopup="dialog" aria-controls="diaryExtras">꾸미기 · 사진</button>
+              <button class="save-memory-button" id="memorySaveButton" type="submit"><span>기록 저장</span></button>
+            </div>
+            <p class="memory-save-hint" id="memorySaveHint" role="status" aria-live="polite" tabindex="-1"></p>
+            <dialog class="diary-extras" id="diaryExtras" aria-labelledby="diaryExtrasTitle">
+              <header class="diary-extras-head">
+                <h2 id="diaryExtrasTitle">페이지 꾸미기</h2>
+                <button id="diaryCloseExtras" type="button" autofocus>닫기</button>
+              </header>
+              <div class="diary-sticker-heading">
+                <h3 id="diaryStickerTitle">기분 스티커</h3>
+                <button type="button" data-diary-sticker="" aria-pressed="true">없음</button>
+              </div>
+              <input id="memorySticker" type="hidden" />
+              <div class="diary-sticker-grid" id="diaryStickerChoices" role="group" aria-labelledby="diaryStickerTitle"></div>
+              <details class="diary-more-stickers" id="diaryMoreStickers">
+                <summary>스티커 더 보기</summary>
+                <div class="diary-sticker-grid" id="diaryExtraStickerChoices"></div>
+              </details>
+              <div class="diary-decoration">
+                <label for="memoryPaper">종이 색<select id="memoryPaper"><option value="cream">크림</option><option value="mint">민트</option><option value="rose">로즈</option><option value="lavender">라벤더</option></select></label>
+              </div>
+              <details class="diary-extra-group" id="diaryMoodOptions">
+                <summary>기분 적기</summary>
               <fieldset class="memory-mood-picker">
-                <legend>오늘의 기분 (선택)</legend>
+                <legend class="sr-only">이날의 기분</legend>
                 <button type="button" data-memory-mood="happy" aria-pressed="false"><span aria-hidden="true">😊</span> 기쁨</button>
                 <button type="button" data-memory-mood="proud" aria-pressed="false"><span aria-hidden="true">✨</span> 뿌듯함</button>
                 <button type="button" data-memory-mood="calm" aria-pressed="false"><span aria-hidden="true">🌿</span> 평온함</button>
@@ -713,22 +747,16 @@
                 </label>
                 <p class="memory-mood-echo" id="memoryMoodEcho" aria-live="polite">잔잔한 하루도 소중한 기록이 돼요.</p>
               </fieldset>
-
-              <fieldset class="diary-decoration">
-                <legend>페이지 꾸미기</legend>
-                <label for="memoryPaper">종이 색<select id="memoryPaper"><option value="cream">크림</option><option value="mint">민트</option><option value="rose">로즈</option><option value="lavender">라벤더</option></select></label>
-                <label for="memorySticker">오늘의 스티커<select id="memorySticker"><option value="">없음</option><option value="🌱">🌱 작은 시작</option><option value="⭐">⭐ 해냈다</option><option value="🌷">🌷 나를 돌봄</option><option value="☕">☕ 쉬어 가기</option><option value="🎯">🎯 목표에 한 걸음</option></select></label>
-                <span id="diaryStickerPreview" aria-hidden="true"></span>
-              </fieldset>
-              <section class="diary-photos" aria-labelledby="diaryPhotosTitle">
-                <h3 id="diaryPhotosTitle">사진으로 남기기</h3>
+              </details>
+              <details class="diary-extra-group diary-photos" id="diaryPhotoOptions">
+                <summary id="diaryPhotosTitle">사진으로 남기기</summary>
                 <p id="diaryPhotoNotice">하루 3장 · JPG, PNG, WebP · 장당 10MB 이하. 사진은 첨부 즉시 이 브라우저에만 저장돼요. 다른 기기로 옮기거나 사이트 데이터를 지우기 전에 내려받아 주세요.</p>
                 <label class="diary-photo-picker">사진 추가<input id="diaryPhotoInput" type="file" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="diaryPhotoNotice diaryPhotoStatus" /></label>
                 <p id="diaryPhotoStatus" role="status" aria-live="polite"></p>
                 <div id="diaryPhotoList" class="diary-photo-list"></div>
-              </section>
+              </details>
               <details class="memory-optional-details" id="memoryOptionalDetails">
-                <summary><span><strong>제목과 내일의 메모</strong><small>제목 · 방해 요인 · 내일의 행동</small></span><b>선택</b></summary>
+                <summary><strong>제목과 내일의 메모</strong></summary>
                 <div>
                   <label class="memory-field memory-title-field" for="memoryTitle"><span>오늘의 다이어리 제목</span><input id="memoryTitle" type="text" maxlength="60" placeholder="예: 망설였지만 결국 시작한 날" /></label>
                   <div class="memory-input-grid">
@@ -737,39 +765,19 @@
                   </div>
                 </div>
               </details>
-              </details>
-            </form>
-          </div>
-
-          <p class="diary-storage-note" id="diaryStorageNote"></p>
-        <section class="execution-card diary-day-schedule" id="calendarDayDetail" aria-labelledby="calendarDayDetailTitle">
-          <div class="diary-day-head">
-            <div><h2 id="calendarDayDetailTitle" tabindex="-1">오늘의 일정</h2><p id="calendarDayDetailMeta"></p></div>
-            <button type="button" id="diaryWriteSelected">이날의 글쓰기</button>
-          </div>
-          <form id="diaryTaskForm" class="diary-quick-task">
-            <label for="diaryTaskText" class="sr-only">할 일</label><input id="diaryTaskText" maxlength="160" required placeholder="이날 할 일 하나 적기" />
-            <label for="diaryTaskTime" class="sr-only">시간 (선택)</label><input id="diaryTaskTime" type="time" aria-label="시간 (선택)" />
-            <button type="submit">추가</button>
+            </dialog>
           </form>
-          <p id="diaryTaskStatus" role="status"></p>
-          <ul class="diary-task-list" id="calendarDayDetailList"></ul>
-          <p id="diaryScheduleEmpty" hidden>아직 적어둔 일정이 없어요. 생각나는 일이 있을 때 하나씩 적어보세요.</p>
-        </section>
+          <p class="diary-storage-note" id="diaryStorageNote"></p>
         </section>
 
-        <section class="execution-card schedule-calendar-card" aria-labelledby="calendarMonthTitle">
+        <section class="diary-leaf schedule-calendar-card" id="diaryCalendarPanel" aria-labelledby="calendarMonthTitle" data-diary-panel="calendar" hidden>
           <div class="card-title compact">
             <div>
-              <small class="calendar-kicker">나의 실천 달력</small>
-              <h2 id="calendarMonthTitle">이번 달 진행</h2>
+              <h2 id="calendarMonthTitle">이번 달</h2>
               <span id="calendarSummary">날짜를 누르면 그날 일정이 열려요</span>
             </div>
             <div class="calendar-head-actions">
-              <div class="calendar-progress-badge">
-                <img src="assets/ollie-action.png" alt="" />
-                <span class="soft-badge" id="monthlyCompletion">0%</span>
-              </div>
+              <div class="calendar-progress-badge"><span class="soft-badge" id="monthlyCompletion">0%</span></div>
               <div class="calendar-month-nav" aria-label="달력 월 이동">
                 <button id="previousCalendarMonth" type="button" aria-label="이전 달">‹</button>
                 <button id="currentCalendarMonth" type="button">오늘</button>
@@ -778,27 +786,35 @@
             </div>
           </div>
           <div class="calendar-weekdays" aria-hidden="true">
-            <span><img src="assets/ollie-action.png" alt="" /><em>월</em></span>
-            <span><img src="assets/ollie-thinking.png" alt="" /><em>화</em></span>
-            <span><img src="assets/ollie-comfort.png" alt="" /><em>수</em></span>
-            <span><img src="assets/ollie-celebrate.png" alt="" /><em>목</em></span>
-            <span><img src="assets/ollie-action.png" alt="" /><em>금</em></span>
-            <span><img src="assets/ollie-comfort.png" alt="" /><em>토</em></span>
-            <span><img src="assets/ollie-celebrate.png" alt="" /><em>일</em></span>
+            <span><em>월</em></span><span><em>화</em></span><span><em>수</em></span><span><em>목</em></span>
+            <span><em>금</em></span><span><em>토</em></span><span><em>일</em></span>
           </div>
           <div class="schedule-calendar" id="scheduleCalendar" aria-label="일정과 다이어리 달력"></div>
-          <p class="diary-calendar-guide">‘일정’ 표시가 있는 날에 할 일이 있어요. 날짜를 누르면 그날의 일정을 볼 수 있어요.</p>
         </section>
 
+        <section class="diary-leaf diary-day-schedule" id="calendarDayDetail" aria-labelledby="calendarDayDetailTitle" data-diary-panel="day calendar">
+          <div class="diary-day-head">
+            <div><h2 id="calendarDayDetailTitle" tabindex="-1"><span id="diaryTaskDate"></span>할 일</h2><p id="calendarDayDetailMeta"></p></div>
+            <button type="button" id="diaryWriteSelected">이날 쓰기</button>
+          </div>
+          <form id="diaryTaskForm" class="diary-quick-task">
+            <label for="diaryTaskText" class="sr-only">할 일</label><input id="diaryTaskText" maxlength="160" required placeholder="이날 할 일 하나 적기" />
+            <label for="diaryTaskTime" class="sr-only">시간 (선택)</label><input id="diaryTaskTime" type="time" />
+            <button type="submit">추가</button>
+          </form>
+          <p id="diaryTaskStatus" role="status"></p>
+          <ul class="diary-task-list" id="calendarDayDetailList"></ul>
+          <p id="diaryScheduleEmpty" hidden>이날 적어둔 할 일이 없어요.</p>
+        </section>
 
-        <details class="execution-card diary-goal-card" id="diaryGoalDetails">
-          <summary>이루고 싶은 일 <small>목표와 자세한 계획은 필요할 때</small></summary>
-          <form id="diaryGoalForm"><label for="diaryGoalInput">나의 목표</label><input id="diaryGoalInput" maxlength="200" placeholder="예: 올해는 나를 위한 시간을 조금 더 갖기" /><button type="submit">적어두기</button></form>
+        <section class="diary-leaf diary-goal-card" id="diaryGoalDetails" aria-labelledby="diaryGoalTitle" data-diary-panel="goal" hidden>
+          <h2 id="diaryGoalTitle">이루고 싶은 일</h2>
+          <form id="diaryGoalForm"><label class="sr-only" for="diaryGoalInput">나의 목표</label><input id="diaryGoalInput" maxlength="200" placeholder="예: 올해는 나를 위한 시간을 조금 더 갖기" /><button type="submit">목표 저장</button></form>
           <p id="diaryGoalStatus" role="status"></p>
           <div class="diary-goal-links"><a id="diaryPlanBuildLink" href="index.html?from=diary#designFlow">이 목표의 자세한 일정 만들기</a><button type="button" data-goto-view="plan">기존 계획 조정</button></div>
-        </details>
+        </section>
 
-        <section class="execution-card memory-card" id="recordsPanel">
+        <section class="diary-leaf memory-card" id="recordsPanel" aria-label="지난 기록" data-diary-panel="records" hidden>
           <section class="memory-conversation-card memory-conversation-summary" id="memoryConversationSummary" aria-labelledby="memoryConversationTitle" hidden>
             <img src="assets/ollie-comfort.png" alt="오늘 대화를 기억하는 올리" loading="lazy" />
             <div>
@@ -847,6 +863,8 @@
           </section>
 
           <!-- 다이어리 북 (스펙 4장) — 한 달치 기록을 한 권으로 -->
+          <details class="memory-history-disclosure diary-book-disclosure" id="diaryBookDetails">
+            <summary><strong>다이어리 북</strong></summary>
           <section class="diary-book-card" id="diaryBookCard" aria-labelledby="diaryBookTitle">
             <header class="diary-book-head">
               <img src="assets/ollie-celebrate.png" alt="" loading="lazy" />
@@ -901,6 +919,7 @@
               </div>
             </div>
           </section>
+          </details>
 
           <details class="memory-history-disclosure">
             <summary>
@@ -920,6 +939,7 @@
             </div>
           </details>
         </section>
+        </div>
       </div>
     </main>
 
@@ -1279,6 +1299,7 @@
           const target = views.find((view) => view.dataset.view === name);
           if (!target) return;
           activeView = name;
+          if (name === "memory" && target.dataset.diaryPage !== "day") showDiaryPage("day", { scroll: false });
           document.body.dataset.activeView = name;
           views.forEach((view) => {
             const isActive = view === target;

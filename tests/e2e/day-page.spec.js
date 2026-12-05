@@ -69,6 +69,7 @@ async function openMemoryTab(page) {
   await page.goto("/app.html");
   await waitForAppReady(page);
   await page.locator("#tab-memory").click();
+  await page.locator("#diaryOpenRecords").click();
   await expect(page.locator("#dayPage")).toBeVisible();
 }
 
@@ -202,6 +203,7 @@ test("부분 삭제는 확인을 거쳐야 지워지고, 취소하면 그대로 
   // 새로고침해도 지워진 채로 남는다 — 화면에서만 사라지는 삭제는 삭제가 아니다.
   await page.reload();
   await page.locator("#tab-memory").click();
+  await page.locator("#diaryOpenRecords").click();
   await page.locator("#dayPagePrev").click();
   await expect(page.locator("#dayPageBody .day-page-empty")).toBeVisible();
   const memories = (await readStored(page, "omwExecutionState")) || {};

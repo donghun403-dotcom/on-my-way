@@ -156,6 +156,7 @@ test("내 기록 보기를 누르면 잠금이 내려가고 기록 탭이 열린
   await page.locator("#paywallBrowseRecords").click();
   await expect(page.locator("#trialPaywall")).toBeHidden();
   await expect(page.locator("#view-memory")).toBeVisible();
+  await expect(page.locator("#recordsPanel")).toBeVisible();
   // 돌아갈 길을 잃지 않게 안내 줄이 떠 있어야 한다.
   const returnBar = page.locator("#paywallReturnBar");
   await expect(returnBar).toBeVisible();
