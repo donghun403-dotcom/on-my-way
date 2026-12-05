@@ -49,7 +49,7 @@
         } catch (error) { failure = error; transaction.abort(); }
       };
       transaction.oncomplete = () => {
-        window.dispatchEvent(new CustomEvent("diary-photos-changed", { detail: { scope, date } }));
+        window.dispatchEvent(new CustomEvent("diary-photos-changed", { detail: { scope, date, count: result.length } }));
         resolve(result);
       };
       transaction.onabort = transaction.onerror = () => reject(failure || new Error("사진을 저장하지 못했어요. 저장 공간과 브라우저 권한을 확인해 주세요."));
@@ -68,6 +68,34 @@
       };
       tx.oncomplete = resolve;
       tx.onabort = tx.onerror = () => reject(new Error("이 기기의 사진을 지우지 못했어요. 브라우저에서 사이트 데이터를 삭제해 주세요."));
+    });
+  }
+
+  async function copyScope(source, target) {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("days", "readwrite");
+      const store = tx.objectStore("days");
+      let failure;
+      const request = store.index("scope").getAll(source);
+      request.onsuccess = () => {
+        for (const day of request.result) {
+          const current = store.get([target, day.date]);
+          current.onsuccess = () => {
+            if (localStorage.getItem("onmyway:active-scope") !== target) {
+              failure = new Error("계정이 바뀌어 사진 가져오기를 멈췄어요."); tx.abort(); return;
+            }
+            const photos = current.result?.photos || [];
+            const merged = [...photos, ...day.photos.filter((photo) => !photos.some((item) => item.id === photo.id))];
+            if (merged.length > 3) {
+              failure = new Error(`${day.date} 사진이 3장을 넘어요. 계정의 사진을 내려받고 정리한 뒤 다시 가져와 주세요.`); tx.abort(); return;
+            }
+            store.put({ scope: target, date: day.date, photos: merged });
+          };
+        }
+      };
+      tx.oncomplete = resolve;
+      tx.onabort = tx.onerror = () => reject(failure || new Error("사진을 가져오지 못했어요. 원본은 이 기기에 남아 있어요."));
     });
   }
 
@@ -187,5 +215,5 @@
     event.returnValue = "";
   });
 
-  window.DiaryPhotos = { show, dates, read, deleteScope, removeDay: (scope, date) => update(scope, date, () => []) };
+  window.DiaryPhotos = { show, dates, read, copyScope, deleteScope, removeDay: (scope, date) => update(scope, date, () => []) };
 })();

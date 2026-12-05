@@ -23,12 +23,13 @@ test("첫 화면의 주 행동은 설치 없이 웹에서 시작한다", async (
   await page.goto("/index.html");
   await waitForBootstrap(page);
   const cta = page.locator("#heroPrimaryCta");
-  await expect(cta).toHaveText("웹에서 무료로 시작하기");
+  await expect(cta).toHaveText("내 다이어리 펼치기");
   await expect(cta).toHaveClass("hero-trial-button");
+  await expect(cta).toHaveAttribute("href", "app.html?tab=memory");
   await cta.click();
-  await expect(page.locator("#designFlow")).toBeVisible();
-  await expect(page).toHaveURL(/#designFlow$/);
-  await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /설치 없이 웹에서/);
+  await waitForAppReady(page);
+  await expect(page.locator("#memoryNote")).toBeVisible();
+  await expect(page).toHaveURL(/\/app\.html$/);
 });
 
 test("기존 계획이 있으면 홈페이지에서 웹 실행 화면으로 돌아간다", async ({ page }) => {
@@ -37,9 +38,11 @@ test("기존 계획이 있으면 홈페이지에서 웹 실행 화면으로 돌�
   await page.goto("/index.html");
   await waitForBootstrap(page);
   await expect(page.locator("#heroPrimaryCta")).toHaveText("내 다이어리 열기");
+  await expect(page.locator("#heroPrimaryCta")).toHaveAttribute("href", "app.html?tab=memory");
   await page.locator("#heroPrimaryCta").click();
   await waitForAppReady(page);
   await expect(page).toHaveURL(/\/app\.html$/);
+  await expect(page.locator("#memoryNote")).toBeVisible();
 });
 
 test("웹 체험 중 앱 설치를 요구하지 않는다", async ({ page }) => {

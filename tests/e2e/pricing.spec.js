@@ -116,12 +116,12 @@ test("체험이 끝난 사용자는 서버 사용량 progress와 결제 비활�
   const usagePanel = page.locator("#pricingUsagePanel");
   await expect(usagePanel).toBeVisible();
   await expect(page.locator("#pricingUsagePlan")).toHaveText("이용 종료");
-  /* 체험이 끝난 계정은 어느 카드의 '현재 플랜'도 아니다 — 머무를 수 있는 무료 티어가 없기 때문이다.
-     체험 카드는 다시 시작할 수 없다는 사실을 버튼으로 말한다. */
+  /* AI 체험이 끝나도 기본 다이어리는 계속 열 수 있다. Pro 결제 정책은 그대로 유지한다. */
   await expect(page.locator("#pricingFreeCard")).toHaveAttribute("aria-current", "false");
   await expect(page.locator("#pricingFreeCard [data-current-plan-label]")).toBeHidden();
-  await expect(page.locator("#pricingFreeCta")).toHaveText("무료 체험 종료됨");
-  await expect(page.locator("#pricingFreeCta")).toHaveAttribute("aria-disabled", "true");
+  await expect(page.locator("#pricingFreeCta")).toHaveText("다이어리 펼치기");
+  await expect(page.locator("#pricingFreeCta")).not.toHaveAttribute("aria-disabled", "true");
+  await expect(page.locator("#pricingFreeCta")).toHaveAttribute("href", "app.html?tab=memory");
   await expect(page.locator('[data-policy-usage="daily.used"]')).toHaveText("1");
   await expect(page.locator('[data-policy-usage="daily.limit"]')).toHaveText("2");
   await expect(page.locator('[data-policy-usage="monthly.used"]')).toHaveText("3");
