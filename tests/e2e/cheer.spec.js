@@ -36,7 +36,7 @@ test("에너지가 바닥나도 오늘 전부 완료하면 올리가 AI로 축�
   });
   const diagnostics = monitorPage(page);
 
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
   await expect(page.locator("#ollieEnergyBalance")).toHaveText("0 / 250");
 
@@ -88,7 +88,7 @@ test("서버 상한에 걸린 치어링은 오류 없이 로컬 문구로 대체
     allowedConsoleMessages: ["status of 429"],
   });
 
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
   await completeToday(page);
 
@@ -114,7 +114,7 @@ test("게스트는 API 호출 없이 로컬 축하 문구를 받는다", async (
   });
   const diagnostics = monitorPage(page);
 
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
   await completeToday(page);
 

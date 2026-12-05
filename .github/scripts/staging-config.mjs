@@ -128,7 +128,7 @@ export function validateGeneratedStagingConfig(config, knownNamespaceIds = new S
 
   for (const [name, expected] of [
     ["APP_ENV", "staging"],
-    ["PAYMENTS_ENABLED", "false"],
+    ["PAYMENTS_ENABLED", "true"],
     ["ALLOW_DEV_LOGIN", "false"],
     ["ALLOW_DEMO_BILLING", "false"],
     ["APPLE_LOGIN_VISIBLE", "false"],

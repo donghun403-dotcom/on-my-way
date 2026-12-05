@@ -380,17 +380,17 @@ test("스토어 상품 ID가 콘솔에 등록한 값과 같다", () => {
   assert.ok(runbook.includes(`\`${basePlanId}\``), "런북에 없는 기본 요금제 ID를 쓰고 있다");
 });
 
-/* 웹은 이 변경으로 한 줄도 달라지지 않아야 한다. 분기는 네이티브 다리의 존재 하나뿐이고,
-   다리가 없으면 preventDefault를 하지 않아 링크가 원래대로 동작한다. 이 가드가 빠지면
-   웹에서 결제 버튼이 아무 일도 하지 않는 죽은 버튼이 된다. */
-test("네이티브 다리가 없으면 결제 버튼이 웹 링크 그대로다", () => {
+/* 웹 결제가 준비되지 않았을 때는 안내 링크를 유지한다. 결제가 가능하면 웹·앱 모두
+   회원 상태를 확인하는 공통 입구를 거친다. */
+test("결제가 준비되지 않으면 안내 링크를 유지하고 준비되면 공통 결제 입구로 간다", () => {
   const client = readFileSync(new URL("./script.js", import.meta.url), "utf8");
   const handler = client.match(/document\.addEventListener\("click",[\s\S]{0,600}?\n\}\);/)?.[0] || "";
   assert.ok(handler, "결제 버튼 핸들러를 찾지 못했다");
-  const guardAt = handler.indexOf("if (!nativeBilling) return;");
+  const guardAt = handler.indexOf("if (!paymentsEnabled) return;");
   const preventAt = handler.indexOf("preventDefault()");
-  assert.ok(guardAt >= 0, "다리 존재 가드가 없다");
+  assert.ok(guardAt >= 0, "결제 준비 상태 가드가 없다");
   assert.ok(guardAt < preventAt, "preventDefault가 가드보다 먼저다 — 웹에서 링크가 죽는다");
+  assert.ok(handler.includes("handleProPricingCta()"), "회원·체험 상태를 확인하는 공통 입구가 빠졌다");
 });
 
 /* 결제로 이어져야 할 버튼은 한 자리가 아니다 — 잠금 화면, 다이어리 북 잠금, 샘플 북에

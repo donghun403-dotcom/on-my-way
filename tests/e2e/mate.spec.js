@@ -19,7 +19,7 @@ function lastUserBubble(page) {
 }
 
 async function openMateApp(page) {
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
 }
 
