@@ -21,7 +21,7 @@ import {
   publicEntitlement,
   verifyGooglePurchase,
 } from "./entitlement-service.mjs";
-import { applyStoreEntitlement, createSessionToken, handleAccountApi, parseCookies } from "./auth-service.mjs";
+import { applyStoreEntitlement, applySuccessfulPayment, createSessionToken, handleAccountApi, parseCookies } from "./auth-service.mjs";
 
 const NOW = Date.parse("2026-08-04T03:00:00.000Z");
 
@@ -630,6 +630,13 @@ test("Pro를 준 구독이 아닌 다른 구독의 만료는 플랜을 내리지
   const complimentary = { plan: "pro", subscriptionStatus: "complimentary", currentPeriodEnd: 0 };
   assert.equal(applyStoreEntitlement(complimentary, expiredOld, now), false);
   assert.equal(complimentary.plan, "pro");
+
+  // Play 구독이 끝난 뒤 웹 토스 결제로 다시 Pro가 된 회원: 지난 Play 구독의 통보는 무시한다.
+  const movedToWeb = { plan: "expired", billingStore: "google", billingEntitlementId: "ent_old", subscriptionStatus: "expired" };
+  applySuccessfulPayment(movedToWeb, { orderId: "omw_web", paymentKey: "pay_web", approvedAt: new Date(now).toISOString() }, now);
+  assert.equal(movedToWeb.billingStore, null);
+  assert.equal(applyStoreEntitlement(movedToWeb, expiredOld, now), false);
+  assert.equal(movedToWeb.plan, "pro");
 });
 
 /* 예전 해지 API는 토스 빌링키를 지우고 우리 기록만 '해지'로 바꾼다. Play 구독자에게 그대로

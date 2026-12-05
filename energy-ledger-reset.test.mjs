@@ -94,7 +94,7 @@ const EXPECTATIONS = {
   reserved: ({ after }) => assert.equal(after.reserved, 0),
   purchasedBalance: ({ after }) => assert.equal(after.purchasedBalance, 7, "돈을 낸 재화가 사라졌다"),
   lastGrantMonthKey: ({ after }) => assert.equal(after.lastGrantMonthKey, THIS_MONTH_KEY),
-  lastGrantPlan: ({ after }) => assert.equal(after.lastGrantPlan, "pro", "재지급한 플랜이 기록되지 않았다"),
+  lastGrantPlan: ({ after }) => assert.equal(after.lastGrantPlan, "pro"),
   trialGrantKey: ({ after }) => assert.equal(
     after.trialGrantKey,
     "trial-round-1",

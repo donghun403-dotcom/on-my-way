@@ -429,3 +429,11 @@ test("CSP connect-src가 비콘의 수집 엔드포인트(cloudflareinsights.com
   assert.ok(csp.get("connect-src").includes("https://cloudflareinsights.com"), "connect-src에 없으면 비콘 POST가 CSP에 막혀 집계가 0이다");
   assert.equal(csp.get("script-src").includes("https://cloudflareinsights.com"), false, "script-src는 넓히지 않는다");
 });
+
+test("다이어리 사진의 로컬 blob 미리보기를 이미지에만 허용한다", async () => {
+  const res = await worker.fetch(new Request("https://onmyway.olivenrich.com/app.html"), { APP_ENV: "production", ...htmlAssets() });
+  const csp = res.headers.get("content-security-policy");
+  assert.match(csp, /img-src[^;]*\bblob:/);
+  assert.doesNotMatch(csp, /script-src[^;]*\bblob:/);
+  assert.match(csp, /object-src 'none'/);
+});

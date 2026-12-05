@@ -165,9 +165,7 @@ export function emptyLedgerState(now = Date.now(), timeZone = DEFAULT_TIME_ZONE)
     purchasedBalance: 0,
     // 이번 달 정기 지급 여부. lazy-grant 판정에 쓴다.
     lastGrantMonthKey: "",
-    /* 그 달 지급을 받은 플랜. 같은 달 안에서 Pro 보충(applyLazyGrant의 proUpgrade)을 한 번만
-       하게 하는 근거다. 이 필드가 없던 레코드는 ""로 읽혀, 이미 Pro인 계정도 배포 후 첫
-       접근에 한 번 Pro 지급액으로 다시 채워진다 — 실결제 0건 시점이라 관리자 무상 Pro뿐이다. */
+    // 같은 달에 Pro로 바뀌었을 때 한 번만 지급하기 위한 기록.
     lastGrantPlan: "",
     /* 마지막으로 지급한 체험 회차 키(회원 레코드의 trialStartedAt). 같은 회차로 다시
        오면 grantTrialCredits가 아무 일도 하지 않는다 — 체험 크레딧 재충전을 막는 근거다. */
@@ -359,6 +357,12 @@ function rollDailyCheer(state, period) {
 // 않는다(#40과 같은 모양의 리필을 막는다).
 async function applyLazyGrant(storage, state, { plan, period, now, paywallEnabled }) {
   const sameMonth = state.lastGrantMonthKey === period.monthKey;
+  if (sameMonth && plan === "pro" && !state.lastGrantPlan) {
+    const transactions = await listTransactions(storage, { limit: 500 });
+    const grant = transactions.find((txn) => txn.type === TXN_TYPES.GRANT && txn.meta?.month === period.monthKey);
+    // 예전 Pro 레코드의 사용량을 배포만으로 다시 채우지 않는다.
+    state.lastGrantPlan = grant?.meta?.plan || "pro";
+  }
   const proUpgrade = sameMonth && plan === "pro" && state.lastGrantPlan !== "pro";
   if (sameMonth && !proUpgrade) return null;
   const amount = monthlyGrantAmount(plan, { paywallEnabled });

@@ -569,3 +569,16 @@ test("다음 달에는 평소처럼 1일 정기 지급 한 번만 받는다", as
   const again = await getEnergyUsage(storage, { plan: "pro", now: APRIL_2 + 1_000 });
   assert.equal(again.balance, PRO_CREDITS);
 });
+
+test("배포 이전 Pro 잔량은 lastGrantPlan 필드가 없어도 다시 채우지 않는다", async () => {
+  const storage = memoryStorage();
+  await getEnergyUsage(storage, { plan: "pro", now: MARCH });
+  await reserveEnergy(storage, { plan: "pro", action: "companion_chat", requestId: "legacy-spend", now: MARCH });
+  await commitEnergy(storage, { plan: "pro", requestId: "legacy-spend", now: MARCH });
+  const state = await storage.get(STATE_KEY);
+  const remaining = state.balance;
+  delete state.lastGrantPlan;
+  await storage.put(STATE_KEY, state);
+  const usage = await getEnergyUsage(storage, { plan: "pro", now: MARCH_20 });
+  assert.equal(usage.balance, remaining);
+});

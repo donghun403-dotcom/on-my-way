@@ -64,7 +64,7 @@ const CONTENT_SECURITY_POLICY = [
   "script-src 'self' 'unsafe-inline' https://js.tosspayments.com https://static.cloudflareinsights.com/beacon.min.js https://static.cloudflareinsights.com/beacon.min.js/",
   "style-src 'self' 'unsafe-inline' https://fastly.jsdelivr.net",
   "font-src 'self' data: https://fastly.jsdelivr.net",
-  "img-src 'self' data: https:",
+  "img-src 'self' data: blob: https:",
   /* blob: 은 네이티브 셸의 기록 내보내기가 요구한다. Android WebView 는 blob 다운로드를
      DownloadListener 없이 흘리므로 셸이 페이지 안에서 blob 을 fetch 해 네이티브로 넘기는데
      (mobile/scripts/patch-download.mjs), 'self' 는 blob 스킴을 덮지 않아 그 fetch 가 막혔다.

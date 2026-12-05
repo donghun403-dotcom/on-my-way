@@ -13,7 +13,7 @@ for (const [name, storage] of corruptions) {
   test(`손상 복구: ${name}`, async ({ page }) => {
     await prepareApp(page, storage);
     const diagnostics = monitorPage(page);
-    await page.goto("/app.html");
+    await page.goto("/app.html?tab=today");
     await expect(page.locator("#view-today")).toBeVisible();
     const rawBeforeMutation = await page.evaluate(() => localStorage.getItem("omwExecutionState"));
     const originalExecutionState = storage.omwExecutionState;
@@ -40,7 +40,7 @@ for (const [name, storage] of corruptions) {
 
 test("정상 v3 상태는 첫 읽기에 원문을 유지하고 명시적 변경 뒤 완료·일기·진행률과 확장 필드를 v5로 보존한다", async ({ page }) => {
   await prepareApp(page);
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
   const seeded = await page.evaluate(() => {
     const bundle = getPlanBundle();
@@ -91,7 +91,7 @@ test("정상 v3 상태는 첫 읽기에 원문을 유지하고 명시적 변경 
 
 test("account changes isolate local plans and restore only the matching account", async ({ page }) => {
   await mockExternalAssets(page);
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   const result = await page.evaluate(() => {
     switchAccountStorageScope("user:account-a");
     localStorage.setItem("omwExecutionPlan", JSON.stringify({ goal: "A-only goal" }));
@@ -113,7 +113,7 @@ test("account changes isolate local plans and restore only the matching account"
 
 test("logout scope hides account data and the same account login restores it", async ({ page }) => {
   await mockExternalAssets(page);
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   const result = await page.evaluate(() => {
     switchAccountStorageScope("user:account-a");
     localStorage.setItem("omwExecutionPlan", JSON.stringify({ goal: "A-only goal" }));
@@ -132,7 +132,7 @@ test("logout scope hides account data and the same account login restores it", a
 
 test("a corrupt account snapshot recovers without a reload loop", async ({ page }) => {
   await mockExternalAssets(page);
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   const result = await page.evaluate(() => {
     localStorage.setItem("onmyway:active-scope", "user:account-a");
     localStorage.setItem("omwExecutionPlan", JSON.stringify({ goal: "A-only goal" }));
@@ -169,7 +169,7 @@ test("새 목표는 이전 목표의 빈 실행 상태나 시험용 기본 일�
     omwExecutionPlan: startupPlan,
     omwExecutionState: { scheduleKey: "previous-goal-key", planText: "", checkedByDay: { 1: [true, true, true] } },
   });
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await page.locator("#tab-plan").click();
   const planText = await page.locator("#weeklyPlanList").innerText();
   expect(planText).toContain("잠재 고객");
@@ -197,7 +197,7 @@ const GUEST_PLAN = { goal: "방금 만든 게스트 계획", period: 30, planId:
    계획이 화면에서 사라졌다. 이제는 어느 쪽도 버리지 않고 선택 표식만 남긴다. */
 test("재로그인 때 게스트 계획과 계정 계획이 둘 다 있으면 어느 쪽도 버리지 않는다", async ({ page }) => {
   await mockExternalAssets(page);
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   const result = await page.evaluate(({ accountPlan, guestPlan }) => {
     switchAccountStorageScope("user:account-a");
     localStorage.setItem("omwExecutionPlan", JSON.stringify(accountPlan));
@@ -223,7 +223,7 @@ test("재로그인 때 게스트 계획과 계정 계획이 둘 다 있으면 �
 
 test("게스트 데이터가 없으면 선택을 묻지 않는다", async ({ page }) => {
   await mockExternalAssets(page);
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   const pending = await page.evaluate(({ accountPlan }) => {
     switchAccountStorageScope("user:account-a");
     localStorage.setItem("omwExecutionPlan", JSON.stringify(accountPlan));
@@ -267,7 +267,7 @@ test("로그인 뒤 인앱 시트에서 방금 만든 계획을 고르면 그 �
   let nativeDialogs = 0;
   page.on("dialog", (dialog) => { nativeDialogs += 1; return dialog.dismiss(); });
 
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
 
   const sheet = page.locator("#planChoiceSheet");
@@ -294,7 +294,7 @@ test("로그인 뒤 인앱 시트에서 방금 만든 계획을 고르면 그 �
 test("로그인 뒤 인앱 시트에서 이전 계획을 고르면 계정 계획이 유지된다", async ({ page }) => {
   await seedReloginConflict(page);
 
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
   await expect(page.locator("#planChoiceSheet")).toBeVisible();
   await page.locator("[data-plan-choice='account']").click();
@@ -324,7 +324,7 @@ test("선택 저장이 실패하면 시트를 닫지 않고 재시도를 주며 
     return route.fulfill({ status: 500, contentType: "application/json", body: '{"ok":false,"error":"E2E 저장 실패"}' });
   });
 
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
   const sheet = page.locator("#planChoiceSheet");
   await expect(sheet).toBeVisible();
@@ -361,7 +361,7 @@ test("저장이 살아나면 재시도로 고른 계획이 반영된다", async 
     return route.fulfill({ status: 500, contentType: "application/json", body: '{"ok":false,"error":"E2E 저장 실패"}' });
   });
 
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
   await page.locator("[data-plan-choice='guest']").click();
   await expect(page.locator("[data-plan-choice='guest'] [data-plan-choice-label]")).toHaveText("다시 시도");
@@ -387,7 +387,7 @@ test("응답이 오지 않는 저장은 상한에 걸려 재시도로 넘어간�
     await new Promise(() => {});
   });
 
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
   await page.locator("[data-plan-choice='guest']").click();
   await expect(page.locator("[data-plan-choice='guest'] [data-plan-choice-label]")).toHaveText("적용하는 중…");
@@ -419,7 +419,7 @@ test("부트스트랩이 실패한 세션에서도 계획 선택을 묻는다", 
     };
   });
 
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await expect(page.locator("#planChoiceSheet")).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("#planChoiceSheet")).toContainText("방금 만든 게스트 계획");
   diagnostics.expectClean();
@@ -435,7 +435,7 @@ test("인증이 끊긴 동안에도 계획을 잃지 않고 복구되면 다시 
     allowedResponseUrls: ["/api/auth/me"],
   });
 
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
   await expect(page.locator("#planChoiceSheet")).toBeVisible();
 
@@ -487,7 +487,7 @@ test("폐지한 성향 프로필은 라이브 키와 계정 스냅샷에서 통�
     "onmyway:anonymous:device-x:state": { [PROFILE_KEY]: JSON.stringify(dirtyProfile) },
   });
   const diagnostics = monitorPage(page);
-  await page.goto("/app.html");
+  await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
 
   expect(await page.evaluate((key) => localStorage.getItem(key), PROFILE_KEY)).toBeNull();

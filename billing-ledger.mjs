@@ -124,6 +124,13 @@ function d1Adapter(db) {
     async getOrderByLogicalRequest(values) {
       return first("SELECT * FROM billing_orders WHERE user_id = ?1 AND purpose = ?2 AND logical_request_fingerprint = ?3", values.userId, values.purpose, values.logicalRequestFingerprint);
     },
+    async getOpenInitialOrder(userId) {
+      return first("SELECT * FROM billing_orders WHERE user_id = ?1 AND purpose = 'initial_subscription' AND status IN ('created', 'pending', 'unknown') LIMIT 1", userId);
+    },
+    async claimOrder(orderIdValue, now) {
+      const result = await run("UPDATE billing_orders SET status = 'pending', updated_at = ?1 WHERE order_id = ?2 AND status = 'created'", now, orderIdValue);
+      return result.meta.changes === 1;
+    },
     async getOrderByIdempotencyKey(idempotencyKey) {
       return first("SELECT * FROM billing_orders WHERE idempotency_key = ?1", idempotencyKey);
     },
@@ -172,9 +179,19 @@ function memoryAdapter(db) {
     },
     async getOrderById(orderIdValue) { return db.orders.get(orderIdValue) || null; },
     async getOrderByLogicalRequest(values) { return [...db.orders.values()].find((row) => row.user_id === values.userId && row.purpose === values.purpose && row.logical_request_fingerprint === values.logicalRequestFingerprint) || null; },
+    async getOpenInitialOrder(userId) { return [...db.orders.values()].find((row) => row.user_id === userId && row.purpose === "initial_subscription" && ["created", "pending", "unknown"].includes(row.status)) || null; },
+    async claimOrder(orderIdValue, now) {
+      const row = db.orders.get(orderIdValue);
+      if (!row || row.status !== "created") return false;
+      Object.assign(row, { status: "pending", updated_at: now });
+      return true;
+    },
     async getOrderByIdempotencyKey(idempotencyKey) { return [...db.orders.values()].find((row) => row.idempotency_key === idempotencyKey) || null; },
     async hasEvent(orderIdValue, eventType) { return db.events.some((event) => event.order_id === orderIdValue && event.event_type === eventType); },
     async insertOrder(values) {
+      if (values.purpose === "initial_subscription" && [...db.orders.values()].some((row) => row.user_id === values.userId && row.purpose === "initial_subscription" && ["created", "pending", "unknown"].includes(row.status))) {
+        throw new Error("UNIQUE constraint failed: one open initial subscription");
+      }
       if (db.orders.has(values.orderId) || [...db.orders.values()].some((row) => row.idempotency_key === values.idempotencyKey || (row.user_id === values.userId && row.purpose === values.purpose && row.logical_request_fingerprint === values.logicalRequestFingerprint))) {
         const error = new Error("UNIQUE constraint failed: billing_orders");
         error.code = "SQLITE_CONSTRAINT";
@@ -403,6 +420,12 @@ export function createBillingLedger(db) {
         }
         return existing;
       }
+      if (purpose === "initial_subscription" && await adapter.getOpenInitialOrder(normalizedUserId)) {
+        const error = new Error("확인 중인 결제가 있어 새 결제를 시작할 수 없습니다. 잠시 후 다시 확인해 주세요.");
+        error.code = "PAYMENT_RESULT_UNKNOWN";
+        error.status = 409;
+        throw error;
+      }
       const values = {
         orderId: orderId(),
         userId: normalizedUserId,
@@ -437,12 +460,24 @@ export function createBillingLedger(db) {
           }
           return retried;
         }
+        if (purpose === "initial_subscription" && await adapter.getOpenInitialOrder(normalizedUserId)) {
+          error.message = "확인 중인 결제가 있어 새 결제를 시작할 수 없습니다. 잠시 후 다시 확인해 주세요.";
+          error.code = "PAYMENT_RESULT_UNKNOWN";
+          error.status = 409;
+        }
         throw error;
       }
       return normalizeOrder(await adapter.getOrderById(values.orderId));
     },
 
     getPaymentOrder: getOrder,
+    async getOpenInitialOrder(userId) { return normalizeOrder(await adapter.getOpenInitialOrder(assertText(userId, "userId"))); },
+    async claimPaymentOrder({ orderId: orderIdValue, now = Date.now() }) {
+      const order = await getOrder(orderIdValue);
+      if (!order || !await adapter.claimOrder(order.orderId, now)) return false;
+      await adapter.insertEvent(createEventValues({ order, previousStatus: "created", newStatus: "pending", eventType: "order_pending", metadata: {}, now }));
+      return true;
+    },
     async findOrderByIdempotencyKey(key) { return normalizeOrder(await adapter.getOrderByIdempotencyKey(assertText(key, "idempotencyKey"))); },
     markOrderPending(args) { return transition({ ...args, nextStatus: "pending", eventType: "order_pending" }); },
     markOrderSucceeded(args) { return transition({ ...args, nextStatus: "succeeded", eventType: "order_succeeded" }); },
