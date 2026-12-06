@@ -218,6 +218,86 @@ test("스티커 여러 장과 사진을 움직여도 날짜별 배치가 새로�
   await expect(page.locator("#memoryNote")).toHaveValue("기존 기록");
 });
 
+test("두 손가락으로 스티커와 사진의 크기와 각도를 바로 바꾸고 저장한다", async ({ page, browserName, hasTouch }) => {
+  test.skip(browserName !== "chromium" || !hasTouch, "Chromium의 두 손가락 입력을 사용한다.");
+  await mockAccountExperience(page);
+  await page.goto("/app.html", { waitUntil: "domcontentloaded" });
+  await waitForAppReady(page);
+  await page.locator("#diaryOpenExtras").click();
+  await page.getByRole("button", { name: "기쁨", exact: true }).click();
+  await page.locator("#diaryPhotoOptions > summary").click();
+  await page.locator("#diaryPhotoInput").setInputFiles(require("node:path").join(__dirname, "../../assets/ollie-action.png"));
+  await expect(page.locator("#diaryPhotoList img")).toHaveCount(1);
+  await page.locator("#diaryCloseExtras").click();
+  const overlay = page.locator("#diaryStickerPreview");
+  const sticker = overlay.getByRole("button", { name: "기쁨 스티커" });
+  const photo = overlay.getByRole("button", { name: "1번 사진" });
+  await expect(overlay.locator("button")).toHaveCount(2);
+  const style = (piece, property) => piece.evaluate((node, name) => node.style.getPropertyValue(name), property);
+  const session = await page.context().newCDPSession(page);
+  const pinch = async (piece, { ratio, turn, cancel = false }) => {
+    await piece.evaluate((node) => node.scrollIntoView({ block: "center", behavior: "instant" }));
+    const { x, y, width, height } = await piece.boundingBox();
+    const first = { id: 1, x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
+    // 두 번째 손가락은 작은 스티커 옆의 종이에서 시작할 수 있다.
+    const distance = Math.ceil(height / 2) + 6;
+    const second = { id: 2, x: first.x, y: first.y - distance };
+    const startSize = Number.parseFloat(await style(piece, "--piece-size"));
+    const startAngle = Number.parseFloat(await style(piece, "--piece-angle"));
+    const graphicWidth = () => piece.locator("img").evaluate((img) => img.offsetWidth);
+    const initialGraphicWidth = await graphicWidth();
+    const initialZoom = await page.evaluate(() => visualViewport.scale);
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [first] });
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [first, second] });
+    const radians = turn * Math.PI / 180;
+    await session.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [first, {
+        id: 2,
+        x: Math.round(first.x + Math.sin(radians) * distance * ratio),
+        y: Math.round(first.y - Math.cos(radians) * distance * ratio),
+      }],
+    });
+    await expect.poll(async () => Math.abs(Number.parseFloat(await style(piece, "--piece-size")) - startSize * ratio)).toBeLessThan(1);
+    await expect.poll(async () => Math.abs(Number.parseFloat(await style(piece, "--piece-angle")) - startAngle - turn)).toBeLessThan(3);
+    expect(Math.sign(await graphicWidth() - initialGraphicWidth)).toBe(Math.sign(ratio - 1));
+    expect((await piece.boundingBox()).width).toBeGreaterThanOrEqual(44);
+    await session.send("Input.dispatchTouchEvent", { type: cancel ? "touchCancel" : "touchEnd", touchPoints: [] });
+    await expect(piece).not.toHaveClass(/is-dragging/);
+    expect(await page.evaluate(() => visualViewport.scale)).toBe(initialZoom);
+  };
+
+  await pinch(sticker, { ratio: 1.6, turn: -30 });
+  await pinch(photo, { ratio: 0.55, turn: 42 });
+  const stickerSize = await style(sticker, "--piece-size");
+  const stickerAngle = await style(sticker, "--piece-angle");
+  const photoSize = await style(photo, "--piece-size");
+  const photoAngle = await style(photo, "--piece-angle");
+  await pinch(sticker, { ratio: 0.8, turn: 24, cancel: true });
+  await expect(sticker).toHaveCSS("--piece-angle", stickerAngle);
+  await expect(sticker).toHaveCSS("--piece-size", stickerSize);
+  await photo.evaluate((node) => node.scrollIntoView({ block: "center", behavior: "instant" }));
+  const box = await photo.boundingBox();
+  const point = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+  const oldX = await style(photo, "--piece-x");
+  await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+  await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...point, x: point.x + 45 }] });
+  await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(photo).not.toHaveCSS("--piece-x", oldX);
+  await expect(photo).toHaveCSS("--piece-angle", photoAngle);
+  await expect(photo).toHaveCSS("--piece-size", photoSize);
+  await session.detach();
+  await expect(page.locator("#tab-memory")).toHaveAttribute("aria-selected", "true");
+  await page.locator("#memorySaveButton").click();
+  await expect(page.locator("#memorySaveHint")).toContainText("저장 완료");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await waitForAppReady(page);
+  await expect(sticker).toHaveCSS("--piece-size", stickerSize);
+  await expect(sticker).toHaveCSS("--piece-angle", stickerAngle);
+  await expect(photo).toHaveCSS("--piece-size", photoSize);
+  await expect(photo).toHaveCSS("--piece-angle", photoAngle);
+});
+
 test("기록 가져오기가 실패하면 계정과 게스트 원본을 보존하고 재시도한다", async ({ page }) => {
   const account = await mockAccountExperience(page);
   await page.goto("/app.html");

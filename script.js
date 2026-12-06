@@ -7156,6 +7156,28 @@ function paintDiaryPiece(button, piece) {
   button.style.setProperty("--piece-angle", `${piece.angle}deg`);
 }
 
+function diaryPinch(points) {
+  const [first, second] = points.values();
+  const x = second.x - first.x;
+  const y = second.y - first.y;
+  return { distance: Math.max(1, Math.hypot(x, y)), angle: Math.atan2(y, x) * 180 / Math.PI };
+}
+
+function wrapDiaryAngle(angle) {
+  return boundedDiaryNumber(((angle + 540) % 360) - 180, -180, 180);
+}
+
+function clearDiaryDrag(keep = false) {
+  const drag = diaryDrag;
+  if (!drag) return;
+  diaryDrag = null;
+  drag.button.classList.remove("is-dragging");
+  for (const id of drag.points.keys()) {
+    if (drag.button.hasPointerCapture(id)) drag.button.releasePointerCapture(id);
+  }
+  if (!keep) paintDiaryPiece(drag.button, drag.original);
+}
+
 function selectDiaryPiece(id = "") {
   selectedDiaryPiece = id;
   diaryPlacementTools.hidden = !id;
@@ -10613,7 +10635,7 @@ function renderMemoryCards({ selectedCompletion }) {
   const formMemory = draft || selectedMemory;
   const draftKey = diaryDraftKey();
   if (memoryForm.dataset.draftKey !== draftKey) {
-    diaryDrag = null;
+    clearDiaryDrag();
     selectedDiaryPiece = "";
   }
   memoryForm.dataset.draftKey = draftKey;
@@ -10868,43 +10890,79 @@ diaryStickerPreview?.addEventListener("click", (event) => {
   const button = event.target.closest("[data-diary-piece]");
   if (button) selectDiaryPiece(button.dataset.diaryPiece);
 });
-diaryStickerPreview?.addEventListener("pointerdown", (event) => {
+// iOS의 기본 화면 확대가 다이어리 위의 두 손가락 입력을 가져가지 않게 한다.
+for (const type of ["touchstart", "touchmove"]) {
+  diaryPaperSurface?.addEventListener(type, (event) => {
+    if (event.cancelable && (diaryDrag?.type === "touch" || event.target.closest("[data-diary-piece]"))) {
+      event.preventDefault();
+    }
+  }, { passive: false });
+}
+diaryPaperSurface?.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0 || memoryForm.dataset.draftKey !== diaryDraftKey()) return;
+  const point = { x: event.clientX, y: event.clientY };
+  if (diaryDrag) {
+    const drag = diaryDrag;
+    if (drag.type !== "touch" || event.pointerType !== "touch" || drag.points.size !== 1 || drag.points.has(event.pointerId)) return;
+    event.preventDefault();
+    drag.button.setPointerCapture(event.pointerId);
+    drag.points.set(event.pointerId, point);
+    drag.base = drag.next;
+    drag.pinch = diaryPinch(drag.points);
+    return;
+  }
   const button = event.target.closest("[data-diary-piece]");
-  if (!button || diaryDrag || !event.isPrimary || event.button !== 0 || memoryForm.dataset.draftKey !== diaryDraftKey()) return;
+  if (!button || !event.isPrimary) return;
   const piece = diaryPieceFor(button.dataset.diaryPiece);
   if (!piece) return;
+  if (event.pointerType === "touch") event.preventDefault();
   selectDiaryPiece(piece.id);
   diaryDrag = {
-    button, piece, key: diaryDraftKey(), pointerId: event.pointerId,
-    x: event.clientX, y: event.clientY, scroll: window.scrollY, next: piece,
+    button, original: piece, base: piece, next: piece, key: diaryDraftKey(), type: event.pointerType,
+    points: new Map([[event.pointerId, point]]), start: point, scroll: window.scrollY, pinch: null,
   };
   button.setPointerCapture(event.pointerId);
   button.classList.add("is-dragging");
 });
 diaryStickerPreview?.addEventListener("pointermove", (event) => {
   const drag = diaryDrag;
-  if (drag?.pointerId !== event.pointerId || drag.key !== diaryDraftKey()) return;
-  const width = Math.max(1, diaryPaperSurface.clientWidth - drag.button.offsetWidth);
-  const height = Math.max(1, diaryPaperSurface.clientHeight - drag.button.offsetHeight);
-  drag.next = {
-    ...drag.piece,
-    x: boundedDiaryNumber(drag.piece.x + (event.clientX - drag.x) / width * 100, 0, 100),
-    y: boundedDiaryNumber(drag.piece.y + (event.clientY - drag.y + window.scrollY - drag.scroll) / height * 100, 0, 100),
-  };
+  if (!drag?.points.has(event.pointerId) || drag.key !== diaryDraftKey()) return;
+  drag.points.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (drag.pinch) {
+    const pinch = diaryPinch(drag.points);
+    drag.next = {
+      ...drag.base,
+      size: boundedDiaryNumber(drag.base.size * pinch.distance / drag.pinch.distance, 10, 50),
+      angle: wrapDiaryAngle(drag.base.angle + pinch.angle - drag.pinch.angle),
+    };
+  } else {
+    const width = Math.max(1, diaryPaperSurface.clientWidth - drag.button.offsetWidth);
+    const height = Math.max(1, diaryPaperSurface.clientHeight - drag.button.offsetHeight);
+    drag.next = {
+      ...drag.base,
+      x: boundedDiaryNumber(drag.base.x + (event.clientX - drag.start.x) / width * 100, 0, 100),
+      y: boundedDiaryNumber(drag.base.y + (event.clientY - drag.start.y + window.scrollY - drag.scroll) / height * 100, 0, 100),
+    };
+  }
   paintDiaryPiece(drag.button, drag.next);
 });
 function endDiaryDrag(event) {
   const drag = diaryDrag;
-  if (drag?.pointerId !== event.pointerId) return;
-  diaryDrag = null;
-  drag.button.classList.remove("is-dragging");
-  if (event.type === "pointerup" && drag.key === diaryDraftKey() &&
-      (drag.next.x !== drag.piece.x || drag.next.y !== drag.piece.y)) {
-    saveDiaryPiece(drag.next);
-  } else {
-    paintDiaryPiece(drag.button, drag.piece);
-    renderDiaryLayout();
+  if (!drag?.points.has(event.pointerId)) return;
+  drag.points.delete(event.pointerId);
+  const keep = event.type === "pointerup" && drag.key === diaryDraftKey();
+  if (keep && drag.points.size) {
+    // 손가락 하나를 떼도 현재 배치에서 자연스럽게 이동을 이어간다.
+    drag.base = drag.next;
+    [drag.start] = drag.points.values();
+    drag.scroll = window.scrollY;
+    drag.pinch = null;
+    return;
   }
+  clearDiaryDrag(keep);
+  const moved = ["x", "y", "size", "angle"].some((key) => drag.next[key] !== drag.original[key]);
+  if (keep && moved) saveDiaryPiece(drag.next);
+  else renderDiaryLayout();
 }
 ["pointerup", "pointercancel", "lostpointercapture"].forEach((type) => {
   diaryStickerPreview?.addEventListener(type, endDiaryDrag);
@@ -10945,7 +11003,7 @@ diaryPlacementTools?.addEventListener("click", async (event) => {
     saveDiaryPiece({ ...piece, size });
   } else if (action === "left" || action === "right") {
     const angle = piece.angle + (action === "left" ? -15 : 15);
-    saveDiaryPiece({ ...piece, angle: ((angle + 540) % 360) - 180 });
+    saveDiaryPiece({ ...piece, angle: wrapDiaryAngle(angle) });
   }
 });
 memoryNote?.addEventListener("focus", () => selectDiaryPiece());
