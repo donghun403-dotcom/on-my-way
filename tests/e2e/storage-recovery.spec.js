@@ -65,7 +65,7 @@ test("정상 v3 상태는 첫 읽기에 원문을 유지하고 명시적 변경 
   await waitForAppReady(page);
   expect(await page.evaluate(() => localStorage.getItem("omwExecutionState"))).toBe(seeded.raw);
   await expect(page.locator("#executionChecklist .execution-check").first()).toBeChecked();
-  await expect(page.locator("#todayGoalProgress")).toContainText("1 /");
+  await expect(page.locator("#diaryTaskProgress")).toHaveJSProperty("value", 1);
 
   const firstCheckbox = page.locator("#executionChecklist .execution-check").first();
   await firstCheckbox.uncheck();

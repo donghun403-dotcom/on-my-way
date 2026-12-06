@@ -178,7 +178,7 @@ const contentTypes = {
 
 const AI_GENERATION_ROUTES = Object.freeze({
   // 계획은 유저가 수동 빌더로 직접 만든다. AI는 이미 있는 계획을 다듬고 대화하는 데만 쓴다.
-  "/api/ai/companion-chat": { action: "companion_chat", kind: "companion", maxBytes: 5_000 },
+  "/api/ai/companion-chat": { action: "companion_chat", kind: "companion", maxBytes: 16_384 },
   "/api/ai/plan-revision": { action: "revise_plan", kind: "revision", maxBytes: 20_000 },
   "/api/ai/recovery-plan": { action: "recovery_plan", kind: "revision", maxBytes: 20_000 },
   "/api/ai/reschedule-plan": { action: "reschedule_plan", kind: "revision", maxBytes: 20_000 },

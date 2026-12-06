@@ -90,7 +90,7 @@ test("320x568 수동 빌더 결과 화면이 가로로 넘치지 않는다", asy
 });
 
 for (const [width, height] of viewports) {
-  test(`${width}x${height} 기준 화면 6종`, async ({ page }, testInfo) => {
+  test(`${width}x${height} 앱 탭과 일정 추가 시트`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height });
     await prepareApp(page);
     const diagnostics = monitorPage(page);
@@ -111,13 +111,13 @@ for (const [width, height] of viewports) {
     diagnostics.mark("before-app-navigation");
     await page.goto("/app.html");
     diagnostics.mark("after-app-navigation");
-    for (const view of ["today", "plan", "mate", "memory"]) {
+    for (const view of ["memory", "plan", "mate"]) {
       await page.locator(`#tab-${view}`).click();
       await expect(page.locator(`#view-${view}`)).toBeVisible();
       await expectNoHorizontalOverflow(page);
       await capture(view);
     }
-    await page.locator("#tab-today").click();
+    await page.locator("#tab-memory").click();
     await page.locator("#addTodayScheduleButton").click();
     await expect(page.locator("#closeAddSchedule")).toBeVisible();
     await expectNoHorizontalOverflow(page);
@@ -144,7 +144,7 @@ for (const [width, height] of [[320, 568], [390, 844], [430, 932], [768, 1024], 
     await page.goto("/app.html");
     await waitForAppReady(page);
 
-    for (const viewName of ["today", "plan", "mate", "memory"]) {
+    for (const viewName of ["memory", "plan", "mate"]) {
       await page.locator(`#tab-${viewName}`).click();
       const bounds = await page.evaluate(async (name) => {
         const view = document.querySelector(`#view-${name}`);

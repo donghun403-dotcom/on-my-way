@@ -112,7 +112,9 @@ async function prepareBook(page, {
 async function openBookCard(page) {
   await page.goto("/app.html");
   await waitForAppReady(page);
-  await page.locator("#tab-memory").click();
+  await page.locator("#tab-plan").click();
+  await page.locator("#planOpenRecords").click();
+  await page.locator("#diaryBookDetails > summary").click();
   await expect(page.locator("#diaryBookCard")).toBeVisible();
 }
 
@@ -278,7 +280,9 @@ test("만료 임박 안내에서 그 달의 책 만들기로 바로 이어진다
   await expect(retention).toContainText("사라지기 전에 다이어리 북 한 권으로 간직할 수 있어요");
   // 클릭 전에는 그 달이 아니어야 클릭이 옮긴 것임을 증명한다.
   await expect(page.locator("#diaryBookMonth")).not.toHaveValue(expiringMonth);
+  await page.locator("#diaryBookDetails > summary").click();
   await retention.locator("[data-day-page-book]").click();
+  await expect(page.locator("#diaryBookCard")).toBeVisible();
   await expect(page.locator("#diaryBookMonth")).toHaveValue(expiringMonth);
 });
 

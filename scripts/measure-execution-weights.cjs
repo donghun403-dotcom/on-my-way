@@ -35,7 +35,7 @@ const TARGETS = [
   await waitForAppReady(page);
 
   const rows = new Map();
-  for (const view of ["today", "plan", "mate", "memory"]) {
+  for (const view of ["memory", "plan", "mate"]) {
     await page.locator(`#tab-${view}`).click();
     await page.locator(`#view-${view}`).waitFor({ state: "visible" });
     const found = await page.evaluate((targets) => {

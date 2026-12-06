@@ -95,21 +95,21 @@ test.beforeEach(async ({ page }, testInfo) => {
 test("모든 탭을 클릭과 키보드로 이동한다", async ({ page }) => {
   const diagnostics = monitorPage(page);
   await page.goto("/app.html");
-  const tabs = ["today", "plan", "mate", "memory"];
+  const tabs = ["memory", "plan", "mate"];
   for (const name of tabs) {
     await page.locator(`#tab-${name}`).click();
     await expect(page.locator(`#tab-${name}`)).toHaveAttribute("aria-selected", "true");
     await expect(page.locator(`#view-${name}`)).toBeVisible();
   }
 
-  await page.locator("#tab-today").click();
-  await page.locator("#tab-today").press("ArrowRight");
+  await page.locator("#tab-memory").click();
+  await page.locator("#tab-memory").press("ArrowRight");
   await expect(page.locator("#tab-plan")).toHaveAttribute("aria-selected", "true");
   await page.locator("#tab-plan").press("End");
   await expect(page.locator("#tab-mate")).toHaveAttribute("aria-selected", "true");
   await page.locator("#tab-mate").press("Home");
   await expect(page.locator("#tab-memory")).toHaveAttribute("aria-selected", "true");
-  await page.locator("#tab-today").click({ clickCount: 3 });
+  await page.locator("#tab-memory").click({ clickCount: 3 });
   await expect(page.locator("#view-today")).toBeVisible();
   diagnostics.expectClean();
 });
@@ -272,7 +272,8 @@ test("오늘·이번 주 AI 변경은 지정한 날짜에만 남고 reload 뒤�
   });
   await page.reload();
   await waitForAppReady(page);
-  await page.locator("#tab-today").click();
+  await page.locator("#tab-memory").click();
+  await page.locator("#todayTools > summary").click();
   await page.locator("#openPlanAdjustButton").click();
   await page.locator("#planAiAdjustButton").click();
   const todayAnchor = await page.evaluate(() => activePlanAdjustAnchorDay);
@@ -801,18 +802,20 @@ test("같은 목표의 새 planId는 과거 실행 상태를 재사용하지 않
   expect(result.memoryCount).toBe(result.historicalMemoryCount + 1);
 });
 
-test("다이어리 달력에서 날짜를 고르면 같은 화면에 스케줄이 열린다", async ({ page }) => {
-  await page.clock.setFixedTime(new Date("2026-07-13T03:00:00Z"));
+test("다이어리 달력에서 날짜를 고르면 같은 날짜의 일정과 글에 갈 수 있다", async ({ page }) => {
   await page.goto("/app.html");
   await waitForAppReady(page);
+  await page.locator("#diaryOpenCalendar").click();
   const day = page.locator("#scheduleCalendar .calendar-day[data-day]").first();
   const date = await day.getAttribute("data-date");
   await day.click();
   await expect(page.locator("#calendarDayDetail")).toBeVisible();
   await expect(page.locator("#calendarDayDetail")).toHaveAttribute("data-date", date);
   await expect(page.locator("#calendarDayDetailTitle")).toBeFocused();
-  await expect(page.locator("#calendarDayDetailList input").first()).toBeVisible();
+  await expect(page.locator("#calendarDayDetail input[type=checkbox]").first()).toBeVisible();
+  await page.locator("#diaryWriteSelected").click();
   await expect(page.locator("#memoryForm")).toBeVisible();
+  await expect(page.locator("#scheduleCalendar")).toBeHidden();
 });
 
 test("계획 수정은 다중 빠른 선택을 자유 입력에 안전하게 반영하고 승인 전 액션을 숨긴다", async ({ page }) => {
@@ -842,7 +845,8 @@ test("계획 조정 범위는 오늘 직접 편집과 주간 일정 목록에 �
   await page.goto("/app.html");
   await waitForAppReady(page);
 
-  await page.locator("#tab-today").click();
+  await page.locator("#tab-memory").click();
+  await page.locator("#todayTools > summary").click();
   const adjustTrigger = page.locator("#openPlanAdjustButton");
   await adjustTrigger.click();
   await expect(page.locator("[data-plan-adjust-scope='today']")).toHaveAttribute("aria-pressed", "true");

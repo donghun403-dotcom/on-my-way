@@ -65,17 +65,18 @@ const SEEDED = {
   },
 };
 
-async function openMemoryTab(page) {
+async function openPlanRecords(page) {
   await page.goto("/app.html");
   await waitForAppReady(page);
-  await page.locator("#tab-memory").click();
+  await page.locator("#tab-plan").click();
+  await page.locator("#planOpenRecords").click();
   await expect(page.locator("#dayPage")).toBeVisible();
 }
 
 test("하루 페이지가 그날의 마음·한 줄 기록·완료 통계·대화를 한 장으로 묶는다", async ({ page }) => {
   const diagnostics = monitorPage(page);
   await prepareApp(page, SEEDED);
-  await openMemoryTab(page);
+  await openPlanRecords(page);
 
   // 오늘은 아직 비어 있으므로 어제로 한 칸 넘긴다.
   await page.locator("#dayPagePrev").click();
@@ -102,13 +103,13 @@ test("하루 페이지가 그날의 마음·한 줄 기록·완료 통계·대�
 
 test("이 기록이 이 기기에만 있다는 것을 회고 뷰가 밝힌다", async ({ page }) => {
   await prepareApp(page, SEEDED);
-  await openMemoryTab(page);
+  await openPlanRecords(page);
   await expect(page.locator("#dayPage .day-page-storage-note")).toContainText("이 기기에 저장돼요");
 });
 
 test("지난 날짜를 넘겨보되 오늘 너머와 기록 이전으로는 나가지 않는다", async ({ page }) => {
   await prepareApp(page, SEEDED);
-  await openMemoryTab(page);
+  await openPlanRecords(page);
 
   // 오늘에서 시작 — 다음 날은 없다.
   await expect(page.locator("#dayPageDateRelative")).toHaveText("오늘");
@@ -130,7 +131,7 @@ test("지난 날짜를 넘겨보되 오늘 너머와 기록 이전으로는 나�
 
 test("기록이 없는 날은 비어 있음을 인정하고 가장 가까운 기록으로 데려간다", async ({ page }) => {
   await prepareApp(page, SEEDED);
-  await openMemoryTab(page);
+  await openPlanRecords(page);
 
   await page.locator("#dayPagePrev").click();
   await page.locator("#dayPagePrev").click();
@@ -147,7 +148,7 @@ test("기록이 없는 날은 비어 있음을 인정하고 가장 가까운 기
 
 test("아직 아무 기록도 없는 유저에게는 첫 페이지를 여는 길을 준다", async ({ page }) => {
   await prepareApp(page);
-  await openMemoryTab(page);
+  await openPlanRecords(page);
 
   const empty = page.locator("#dayPageBody .day-page-empty");
   await expect(empty).toHaveClass(/is-first/);
@@ -171,7 +172,7 @@ test("부분 삭제는 확인을 거쳐야 지워지고, 취소하면 그대로 
       { type: "companion_dialogue", detail: { reply: "3일 전 올리의 대답" }, dayKey: THREE_DAYS_AGO, createdAt: `${THREE_DAYS_AGO}T09:00:00.000Z` },
     ],
   });
-  await openMemoryTab(page);
+  await openPlanRecords(page);
   await page.locator("#dayPagePrev").click();
   await expect(page.locator("#dayPageDateRelative")).toHaveText("어제");
 
@@ -201,7 +202,8 @@ test("부분 삭제는 확인을 거쳐야 지워지고, 취소하면 그대로 
 
   // 새로고침해도 지워진 채로 남는다 — 화면에서만 사라지는 삭제는 삭제가 아니다.
   await page.reload();
-  await page.locator("#tab-memory").click();
+  await page.locator("#tab-plan").click();
+  await page.locator("#planOpenRecords").click();
   await page.locator("#dayPagePrev").click();
   await expect(page.locator("#dayPageBody .day-page-empty")).toBeVisible();
   const memories = (await readStored(page, "omwExecutionState")) || {};
@@ -210,7 +212,7 @@ test("부분 삭제는 확인을 거쳐야 지워지고, 취소하면 그대로 
 
 test("삭제해도 다른 날의 기록은 건드리지 않는다", async ({ page }) => {
   await prepareApp(page, SEEDED);
-  await openMemoryTab(page);
+  await openPlanRecords(page);
   await page.locator("#dayPagePrev").click();
   await page.locator("#dayPageEraseStart").click();
   await page.locator("#dayPageEraseCommit").click();
@@ -236,7 +238,7 @@ test("보관 상한에 걸릴 기록은 사라지기 전에 알린다", async ({
       },
     },
   });
-  await openMemoryTab(page);
+  await openPlanRecords(page);
 
   const retention = page.locator("#dayPageRetention");
   await expect(retention).toBeVisible();
@@ -301,7 +303,7 @@ test("대화가 오가면 오늘의 하루 페이지가 곧바로 그 대화를 
       }),
     }),
   );
-  await openMemoryTab(page);
+  await openPlanRecords(page);
   await expect(page.locator("#dayPageBody .day-page-empty")).toBeVisible();
 
   await page.locator("#dayPageBody [data-day-page-talk]").click();

@@ -150,12 +150,13 @@ test("샘플 북은 AI 없이 열리고 내 기록이 아니라는 것을 밝힌
   await expect(dialog).toBeHidden();
 });
 
-test("내 기록 보기를 누르면 잠금이 내려가고 기록 탭이 열린다", async ({ page }) => {
+test("내 기록 보기를 누르면 잠금이 내려가고 계획의 지난 기록이 열린다", async ({ page }) => {
   await prepare(page);
 
   await page.locator("#paywallBrowseRecords").click();
   await expect(page.locator("#trialPaywall")).toBeHidden();
-  await expect(page.locator("#view-memory")).toBeVisible();
+  await expect(page.locator("#tab-plan")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#recordsPanel")).toBeVisible();
   // 돌아갈 길을 잃지 않게 안내 줄이 떠 있어야 한다.
   const returnBar = page.locator("#paywallReturnBar");
   await expect(returnBar).toBeVisible();
@@ -176,11 +177,6 @@ const EXPORT_STORAGE = {
 };
 
 test("크레딧 0인 만료 계정도 .md 원본을 내보낼 수 있고 AI·서버를 부르지 않는다", async ({ page }) => {
-  const serverCalls = [];
-  page.on("request", (request) => {
-    const { pathname } = new URL(request.url());
-    if (pathname.startsWith("/api/")) serverCalls.push(pathname);
-  });
   // 잔량이 0이라는 것을 못 박는다 — 재화가 없는 계정에서 성공해야 의미가 있다.
   await prepareApp(page, EXPORT_STORAGE);
   await mockAccountExperience(page, {
@@ -195,7 +191,14 @@ test("크레딧 0인 만료 계정도 .md 원본을 내보낼 수 있고 AI·서
   });
   await page.goto("/app.html");
   await waitForAppReady(page);
-  serverCalls.length = 0;
+  // 첫 화면을 그리며 생긴 데이터까지 주기 동기화가 저장한 뒤 내보내기 요청을 측정한다.
+  await page.waitForFunction(() => !accountSyncInFlight &&
+    readAccountSyncMeta(authUiState.user.id).lastState === JSON.stringify(captureServerSyncState()));
+  const serverCalls = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith("/api/")) serverCalls.push(pathname);
+  });
 
   const download = page.waitForEvent("download");
   await page.locator("#paywallExportRecords").click();

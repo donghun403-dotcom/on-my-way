@@ -82,7 +82,8 @@ test("기록 감정과 선택 입력을 복원하고 aria-pressed를 동기화�
   const diagnostics = monitorPage(page);
   await openApp(page);
   await page.locator("#tab-memory").click();
-  await page.locator("#diaryExtras > summary").click();
+  await page.locator("#diaryOpenExtras").click();
+  await page.locator("#diaryMoodOptions > summary").click();
 
   await expect(page.locator("[data-memory-mood='proud']")).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("[data-memory-mood='calm']")).toHaveAttribute("aria-pressed", "false");
@@ -101,13 +102,13 @@ test("기록 저장은 status에 초점을 두고 대화 없는 빈 요약을 �
   const diagnostics = monitorPage(page);
   await openApp(page);
   await page.locator("#tab-memory").click();
-  await page.locator("#diaryExtras > summary").click();
-
-  await expect(page.locator("#memoryConversationSummary")).toBeHidden();
-  await page.locator("[data-memory-mood='happy']").click();
   await page.locator("#memoryNote").fill("합성 데이터로 기록한 작은 성공");
+  await page.locator("#diaryOpenExtras").click();
+  await page.locator("#diaryMoodOptions > summary").click();
+  await page.locator("[data-memory-mood='happy']").click();
   await page.locator("#memoryOptionalDetails > summary").click();
   await page.locator("#memoryNextStep").fill("내일 5분 시작하기");
+  await page.locator("#diaryCloseExtras").click();
   await page.locator("#memorySaveButton").click();
 
   await expect(page.locator("#memorySaveHint")).toContainText("저장 완료");
@@ -116,14 +117,15 @@ test("기록 저장은 status에 초점을 두고 대화 없는 빈 요약을 �
   expect(state.dailyMemories).toHaveLength(1);
   expect(state.dailyMemories[0].note).toBe("합성 데이터로 기록한 작은 성공");
   expect(state.dailyMemories[0].hasDialogue).toBe(false);
+  await page.locator("#tab-plan").click();
+  await page.locator("#planOpenRecords").click();
   await expect(page.locator("#memoryConversationSummary")).toBeHidden();
-
-  await page.locator(".memory-history-disclosure > summary").click();
+  await page.locator(".memory-history-disclosure:not(.diary-book-disclosure) > summary").click();
   await expect(page.locator("#memoryList .daily-memory-item")).toHaveCount(1);
   diagnostics.expectClean();
 });
 
-test("오늘 실제 대화 이벤트가 있을 때만 기록 아래에 요약을 연결한다", async ({ page }) => {
+test("오늘 실제 대화가 있을 때 지난 기록에 요약을 연결한다", async ({ page }) => {
   await prepareApp(page, {
     omwCompanionEvents: [{
       type: "companion_dialogue",
@@ -134,8 +136,8 @@ test("오늘 실제 대화 이벤트가 있을 때만 기록 아래에 요약을
   });
   const diagnostics = monitorPage(page);
   await openApp(page);
-  await page.locator("#tab-memory").click();
-  await page.locator("#diaryExtras > summary").click();
+  await page.locator("#tab-plan").click();
+  await page.locator("#planOpenRecords").click();
 
   await expect(page.locator("#memoryConversationSummary")).toBeVisible();
   await expect(page.locator("#memoryConversation")).toHaveText("합성 대화 요약입니다.");
@@ -171,15 +173,14 @@ test("대화 이벤트가 정리된 뒤 기록을 수정해도 기존 저장 대
   const diagnostics = monitorPage(page);
   await openApp(page);
   await page.locator("#tab-memory").click();
-  await page.locator("#diaryExtras > summary").click();
-
-  await expect(page.locator("#memoryConversationSummary")).toBeHidden();
   await page.locator("#memoryNote").fill("수정한 한 장면");
   await page.locator("#memorySaveButton").click();
 
   const state = await page.evaluate(() => getExecutionState());
   expect(state.dailyMemories[0].conversation).toBe("보존되어야 하는 기존 대화");
   expect(state.dailyMemories[0].hasDialogue).toBe(true);
+  await page.locator("#tab-plan").click();
+  await page.locator("#planOpenRecords").click();
   await expect(page.locator("#memoryConversationSummary")).toBeHidden();
   diagnostics.expectClean();
 });

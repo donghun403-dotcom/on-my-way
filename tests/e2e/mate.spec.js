@@ -47,7 +47,8 @@ test("올리 대화 실패를 안전하게 안내하고 계획을 자동 적용�
   await page.locator("#tab-mate").click();
   await expect(page.locator("#companionHome")).toBeVisible();
 
-  await page.locator("#tab-today").click();
+  await page.locator("#tab-memory").click();
+  await page.locator("#todayTools > summary").click();
   await page.locator("[data-open-companion-chat]").first().click();
   await expect(page.locator("#companionChatSheet")).toBeVisible();
   await page.locator("[data-energy='tired']").click();
@@ -133,6 +134,7 @@ test("만료 계정이 일일 한도를 모두 쓰면 입력창이 충전 안내
     });
   });
   await openMateApp(page);
+  await page.locator("#todayTools > summary").click();
   await page.locator("[data-open-companion-chat]").first().click();
 
   await expect(page.locator("#chatComposer")).toBeHidden();
@@ -160,6 +162,7 @@ test("만료 계정이 월간 크레딧을 모두 쓰면 다음 제공 시점을
     });
   });
   await openMateApp(page);
+  await page.locator("#todayTools > summary").click();
   await page.locator("[data-open-companion-chat]").first().click();
 
   await expect(page.locator("#chatComposer")).toBeHidden();
@@ -196,6 +199,7 @@ test("대화 시트는 진입점과 무관하게 같은 헤더를 쓰고 답을 
   const thinking = page.locator("#companionChatThinking");
 
   // (a) 오늘 탭의 계획 조정 진입 — 헤더는 진입점과 무관하게 고정이다.
+  await page.locator("#todayTools > summary").click();
   await page.locator("[data-open-companion-chat]").first().click();
   await expect(sheet).toBeVisible();
   await expect(page.locator("#companionChatTitle")).toHaveText("올리와 대화해요");
@@ -228,7 +232,8 @@ test("대화 시트는 진입점과 무관하게 같은 헤더를 쓰고 답을 
   // 기록 탭 진입도 같은 시트를 열고, 오늘 나눈 대화가 그대로 남아 있다.
   await page.locator("#closeCompanionChat").click();
   await expect(sheet).toBeHidden();
-  await page.locator("#tab-memory").click();
+  await page.locator("#tab-plan").click();
+  await page.locator("#planOpenRecords").click();
   await page.locator("#openCompanionChat").click();
   await expect(sheet).toBeVisible();
   await expect(page.locator("#companionChatTitle")).toHaveText("올리와 대화해요");
@@ -256,6 +261,7 @@ test("대화 기능을 처음 쓰면 별도 동의를 먼저 받는다", async (
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, reply: "호출되면 안 되는 응답" }) });
   });
   await openMateApp(page);
+  await page.locator("#todayTools > summary").click();
   await page.locator("[data-open-companion-chat]").first().click();
 
   const consent = page.locator("#chatConsent");
@@ -334,6 +340,58 @@ test("대화 로그는 90일과 500턴 상한을 넘지 않는다", async ({ pag
 
 /* 스펙 6장: 상황 요약 + 최근 6턴을 함께 보낸다. 클라이언트가 먼저 자르고 서버가
    한 번 더 자르는 이중 방어의 앞쪽을 여기서 확인한다. */
+test("다이어리 참고에 동의한 메시지만 최근 일기·할 일·대화 흐름을 보내고 끈 뒤에는 답변 속 기록도 제외한다", async ({ page }) => {
+  await prepareMate(page);
+  const requests = [];
+  await page.route("**/api/ai/companion-chat", (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true, reply: requests.length === 1 ? "민들레 이야기를 기억해요" : "답변했어요.", emotion: "평온" } });
+  });
+  await openMateApp(page);
+  await page.evaluate(() => {
+    const bundle = getPlanBundle();
+    const today = getTodayKey();
+    const yesterday = shiftDateKey(today, -1);
+    bundle.state.dailyMemories = [
+      { id: yesterday, diaryDate: yesterday, note: "민들레를 발견했다", mood: "none" },
+      { id: shiftDateKey(today, -8), note: "지난주비밀" },
+    ];
+    bundle.state.diaryTasksByDate[today] = [
+      { id: "a", text: "화분 관찰", done: true, goalIdentity: getExecutionPlanIdentity(bundle.plan) },
+      { id: "b", text: "화분 옮기기", done: false },
+    ];
+    savePlanBundleState(bundle.state);
+    writeStorageObject(CHAT_LOG_KEY, { version: 1, days: { [yesterday]: [{ role: "user", text: "내일도 산책할까?" }] } });
+  });
+  await page.locator("#todayTools > summary").click();
+  await page.locator("[data-open-companion-chat]").first().click();
+  const toggle = page.locator("#chatDiaryContext");
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  expect(requests).toHaveLength(0);
+  const send = async (message, expected) => {
+    await page.locator("#companionChatInput").fill(message);
+    await page.locator("#sendCompanionMessage").click();
+    await expect.poll(() => requests.length).toBe(expected);
+    await expect(toggle).toBeEnabled();
+  };
+  await send("어제 뭐라고 썼지?", 1);
+  expect(requests[0].context.diary.entries[0].note).toBe("민들레를 발견했다");
+  expect(requests[0].context.diary.activity[0].checked).toContain("화분 관찰");
+  expect(requests[0].context.diary.activity[0].unchecked).toContain("화분 옮기기");
+  expect(requests[0].history[0].text).toBe("내일도 산책할까?");
+  expect(JSON.stringify(requests[0])).not.toContain("지난주비밀");
+  await send("그다음에는?", 2);
+  expect(requests[1].history.at(-1).text).toBe("민들레 이야기를 기억해요");
+  await toggle.uncheck();
+  await page.locator("#closeCompanionChat").click();
+  await page.locator("[data-open-companion-chat]").first().click();
+  await expect(toggle).not.toBeChecked();
+  await send("일반 대화로 이어가기", 3);
+  expect(requests[2].context.diary).toBeUndefined();
+  expect(JSON.stringify(requests[2])).not.toMatch(/민들레|화분 관찰|내일도 산책|그다음에는/);
+});
+
 test("최근 6턴만 컨텍스트로 실려 나간다", async ({ page }) => {
   await prepareMate(page);
   const diagnostics = monitorPage(page, { allowedResponseUrls: ["/api/ai/companion-chat"] });
@@ -359,6 +417,7 @@ test("최근 6턴만 컨텍스트로 실려 나간다", async ({ page }) => {
     localStorage.setItem("omwChatLog", JSON.stringify({ version: 1, days }));
   });
 
+  await page.locator("#todayTools > summary").click();
   await page.locator("[data-open-companion-chat]").first().click();
   await page.locator("#companionChatInput").fill("그래서 오늘은 어떻게 할까");
   await page.locator("#sendCompanionMessage").click();
@@ -397,6 +456,7 @@ test("위기 신호 응답은 에너지를 쓰지 않고 다음 행동을 권하
   await openMateApp(page);
   await expect(page.locator("#ollieEnergyBalance")).toHaveText("4 / 5");
 
+  await page.locator("#todayTools > summary").click();
   await page.locator("[data-open-companion-chat]").first().click();
   await page.locator("#companionChatInput").fill("요즘 그냥 죽고 싶어");
   await page.locator("#sendCompanionMessage").click();
