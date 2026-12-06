@@ -159,18 +159,7 @@ const pricingDailyProgress = document.querySelector("#pricingDailyProgress");
 const pricingMonthlyProgress = document.querySelector("#pricingMonthlyProgress");
 const weeklyOptimizeButton = document.querySelector("#weeklyOptimizeButton");
 const executionGoal = document.querySelector("#executionGoal");
-const executionStyle = document.querySelector("#executionStyle");
-const executionPeriod = document.querySelector("#executionPeriod");
-const todayDateLabel = document.querySelector("#todayDateLabel");
-const todayGreeting = document.querySelector("#todayGreeting");
 const todayNotificationButton = document.querySelector("#todayNotificationButton");
-const todayGoalProgress = document.querySelector("#todayGoalProgress");
-const todayGoalProgressBar = document.querySelector("#todayGoalProgressBar");
-const executionDay = document.querySelector("#executionDay");
-const executionStreak = document.querySelector("#executionStreak");
-const executionProgress = document.querySelector("#executionProgress");
-const executionProgressBar = document.querySelector("#executionProgressBar");
-const executionMessage = document.querySelector("#executionMessage");
 const planStatusBadge = document.querySelector("#planStatusBadge");
 const planEditor = document.querySelector("#planEditor");
 const planPreviewList = document.querySelector("#planPreviewList");
@@ -203,13 +192,8 @@ const reviseAgainButton = document.querySelector("#reviseAgainButton");
 const keepPlanButton = document.querySelector("#keepPlanButton");
 const planEditorMessage = document.querySelector("#planEditorMessage");
 const revisionChipButtons = document.querySelectorAll("[data-revision-chip]");
-const selectedScheduleTitle = document.querySelector("#selectedScheduleTitle");
-const selectedScheduleMeta = document.querySelector("#selectedScheduleMeta");
 const executionChecklist = document.querySelector("#executionChecklist");
 const scheduleListToggle = document.querySelector("#scheduleListToggle");
-const todayEmptyState = document.querySelector("#todayEmptyState");
-const todaySummaryGoal = document.querySelector("#todaySummaryGoal");
-const todaySummaryRemaining = document.querySelector("#todaySummaryRemaining");
 const planScreenElements = document.querySelectorAll("[data-plan-screen]");
 const planOpenDetailButton = document.querySelector("#planOpenDetailButton");
 const planOpenEditorButton = document.querySelector("#planOpenEditorButton");
@@ -1580,7 +1564,7 @@ async function resumeFullPlanActivationAfterAuth() {
   if (!readManualPlanAuthIntent({ ignoreTtl: true })) return;
   if (!(savedManualPlan() || pendingManualPlanHandoff())) return;
   setTrialStartDisabled(true);
-  if (aiPreviewStatus) aiPreviewStatus.textContent = "로그인을 확인했어요. 무료 체험을 시작하고 오늘 화면으로 이동할게요.";
+  if (aiPreviewStatus) aiPreviewStatus.textContent = "로그인을 확인했어요. 무료 체험을 시작하고 다이어리를 펼칠게요.";
   showToast("로그인했어요 · 무료 체험을 시작할게요.");
   if (!(await activateManualPlan())) setTrialStartDisabled(false);
 }
@@ -2940,8 +2924,6 @@ const touchCompanionButton = document.querySelector("#touchCompanion");
 const companionActionButtons = document.querySelectorAll("[data-companion-action]");
 const focusTaskTitle = document.querySelector("#focusTaskTitle");
 const focusTaskMeta = document.querySelector("#focusTaskMeta");
-const minimumGoalText = document.querySelector("#minimumGoalText");
-const focusProgressText = document.querySelector("#focusProgressText");
 const startFocusButton = document.querySelector("#startFocusButton");
 const companionMood = document.querySelector("#companionMood");
 const companionDays = document.querySelector("#companionDays");
@@ -3609,7 +3591,7 @@ function saveManualPlan() {
   if (conversionKicker) conversionKicker.textContent = signedIn ? "바로 시작" : "카드 등록 없음";
   if (conversionCopy) {
     conversionCopy.textContent = signedIn
-      ? "오늘 화면으로 이동해 첫 할 일부터 시작해요."
+      ? "다이어리에서 오늘의 첫 할 일을 시작해요."
       : "간편 로그인하면 이 계획 그대로 무료 체험이 시작돼요.";
   }
   sendFunnelEvent("plan_complete");
@@ -7010,7 +6992,6 @@ const companionStateKey = "omwCompanionState";
 const companionEventKey = "omwCompanionEvents";
 const focusSessionKey = "omwFocusSession";
 const legacyOllieStorageKeys = [companionStateKey, companionEventKey];
-let activeFocusTaskIndex = 0;
 let calendarViewDate = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 let diarySelectedDate = "";
 const diaryDrafts = new Map();
@@ -8536,39 +8517,39 @@ function adjustFocusMinutes(delta) {
   setFocusMinutes(currentMinutes + delta);
 }
 
-function openFocusMode() {
-  const context = requireCurrentRenderedToday();
-  if (!context?.dayPlan) return;
-  const { bundle, dayPlan } = context;
-  const checked = bundle.state.checkedByDay[String(dayPlan.day)] || [];
-  const nextIndex = dayPlan.tasks.findIndex((_, index) => !checked[index]);
-  const taskIndex = nextIndex === -1 ? 0 : nextIndex;
-  const task = dayPlan.tasks[taskIndex];
-  if (!task) {
-    showToast("오늘은 계획된 휴식일이에요 · 다음 학습일에 이어가요");
-    return;
+function nextDiaryFocus(dayPlan, state, date) {
+  const checked = state.checkedByDay[String(dayPlan?.day)] || [];
+  const index = dayPlan?.tasks.findIndex((_, i) => !checked[i]) ?? -1;
+  if (index >= 0) {
+    const task = dayPlan.tasks[index];
+    const position = dayPlan.scheduleMode === "priority" ? `${index + 1}순위` : task.time || "시간 자유";
+    return { task, position, key: getTaskKey(dayPlan.day, index, task) };
   }
-  const taskKey = getTaskKey(dayPlan.day, taskIndex, task);
-  const suggestedMinutes = getSuggestedFocusMinutes(task);
+  const task = state.diaryTasksByDate[date]?.find((entry) => !entry.done);
+  return task ? { task, position: task.time || "시간 자유", key: `diary:${date}:${task.id}` } : null;
+}
 
-  activeFocusTaskIndex = taskIndex;
-  if (focusModeTitle) focusModeTitle.textContent = task?.text || "지금 시작할 일정";
-  if (focusCriteria) {
-    focusCriteria.textContent = dayPlan.scheduleMode === "priority"
-      ? `${taskIndex + 1}순위 일정 · 한 가지에만 가볍게 집중해보세요.`
-      : `${task?.time || "시간 미정"} 일정 · 시간은 언제든 조정할 수 있어요.`;
-  }
+function openFocusMode() {
+  const { date, dayPlan, bundle } = getDiaryContext();
+  if (date !== getTodayKey() || date !== calendarDayDetail.dataset.date) return;
+  if (dayPlan && !requireCurrentRenderedToday(bundle)) return;
+  const next = nextDiaryFocus(dayPlan, bundle.state, date);
+  if (!next) return;
+  const { task, position, key: taskKey } = next;
+  const suggestedMinutes = getSuggestedFocusMinutes(task);
+  focusModeTitle.textContent = task.text;
+  focusCriteria.textContent = `${position} · 한 가지에 집중해 보세요.`;
 
   try {
     const stored = safeJsonParse(localStorage.getItem(focusSessionKey), null);
-    if (stored?.taskKey === taskKey) focusSession = { ...focusSession, ...stored };
+    if (stored?.taskKey === taskKey && (!stored.scope || stored.scope === diaryScope())) focusSession = { ...focusSession, ...stored };
   } catch (error) {
     console.warn("Unable to restore focus session", error);
   }
 
-  if (focusSession.taskKey !== taskKey) {
+  if (focusSession.taskKey !== taskKey || (focusSession.date && focusSession.date !== date) || (focusSession.scope && focusSession.scope !== diaryScope())) {
     clearFocusTimerInterval();
-    focusSession = { taskKey, status: "idle", durationSeconds: suggestedMinutes * 60, remainingSeconds: suggestedMinutes * 60, endAt: null };
+    focusSession = { taskKey, scope: diaryScope(), date, status: "idle", durationSeconds: suggestedMinutes * 60, remainingSeconds: suggestedMinutes * 60, endAt: null };
     saveFocusSession();
   }
   if (focusSession.status === "running") {
@@ -8582,7 +8563,7 @@ function openFocusMode() {
   }
   renderFocusTimer();
   setSheetOpen(focusMode, focusModeOverlay, true);
-  trackCompanionEvent("focus_opened", { day: dayPlan.day, taskIndex });
+  trackCompanionEvent("focus_opened", { day: dayPlan?.day || 0, source: taskKey.startsWith("diary:") ? "diary" : "plan" });
 }
 
 function closeFocusMode() {
@@ -8700,8 +8681,38 @@ function claimDailyCompletionBonus(state, dayPlan) {
   return 8;
 }
 
+function finishFocusSession() {
+  clearFocusTimerInterval();
+  try {
+    localStorage.removeItem(focusSessionKey);
+  } catch (error) {
+    console.warn("Unable to clear focus session", error);
+  }
+  focusSession = { taskKey: "", status: "idle", durationSeconds: 15 * 60, remainingSeconds: 15 * 60, endAt: null };
+  closeFocusMode();
+}
+
 function completeFocusTask() {
-  const context = requireCurrentRenderedToday();
+  const { bundle: current, date, dayPlan: selectedPlan } = getDiaryContext();
+  if (date !== getTodayKey() || date !== calendarDayDetail.dataset.date || (focusSession.date && focusSession.date !== date) || (focusSession.scope && focusSession.scope !== diaryScope())) {
+    closeFocusMode();
+    showToast("다이어리가 바뀌었어요. 현재 날짜의 할 일을 다시 선택해 주세요.");
+    return;
+  }
+  if (focusSession.taskKey.startsWith("diary:")) {
+    const task = current.state.diaryTasksByDate[date]?.find((item) => focusSession.taskKey === `diary:${date}:${item.id}`);
+    if (task) {
+      task.done = true;
+      try { savePlanBundleState(current.state); }
+      catch (error) { showToast(error.message || "할 일을 저장하지 못했어요."); return; }
+    }
+    finishFocusSession();
+    renderExecutionPage(current);
+    showToast(task ? "다이어리의 할 일을 완료했어요." : "집중하던 할 일이 바뀌었어요.");
+    return;
+  }
+  if (!selectedPlan) { closeFocusMode(); return; }
+  const context = requireCurrentRenderedToday(current);
   if (!context?.dayPlan) return;
   const { bundle, dayPlan } = context;
   const focusDayPrefix = `${dayPlan.day}:`;
@@ -8732,14 +8743,7 @@ function completeFocusTask() {
     trackCompanionEvent("diary_created", { source: "action_completion" });
     trackCompanionEvent("ollie_growth_changed", { source: "action_completion" });
   }
-  clearFocusTimerInterval();
-  try {
-    localStorage.removeItem(focusSessionKey);
-  } catch (error) {
-    console.warn("Unable to clear focus session", error);
-  }
-  focusSession = { taskKey: "", status: "idle", durationSeconds: 15 * 60, remainingSeconds: 15 * 60, endAt: null };
-  closeFocusMode();
+  finishFocusSession();
   pulseCompanion();
   if (newlyRecorded) showOllieStarShower(dayPlan.tasks[taskIndex]?.text);
   if (newlyRecorded || completionBonus) celebrateCompletion({ dayCompleted: Boolean(completionBonus) });
@@ -8747,41 +8751,15 @@ function completeFocusTask() {
   trackCompanionEvent("focus_completed", { day: dayPlan.day, taskIndex, rewarded: Boolean(newlyRecorded || completionBonus), completionBonus });
   if (completionBonus) triggerOllieCheer("celebrate", { total: dayPlan.tasks.length });
   renderExecutionPage(bundle);
-  if (newlyRecorded) openCompletionReflection(bundle.state, dayPlan, taskIndex, startFocusButton);
+  if (newlyRecorded) openCompletionReflection(bundle.state, dayPlan, taskIndex, startFocusButton.closest("[hidden]") ? calendarDayDetailTitle : startFocusButton);
 }
 
-function renderFocusTask(dayPlan, selectedCompletion) {
-  if (!focusTaskTitle || !dayPlan) return;
-
-  if (!dayPlan.tasks.length) {
-    focusTaskTitle.textContent = "오늘은 계획된 일정이 없어요";
-    if (focusTaskMeta) focusTaskMeta.textContent = "계획 탭에서 아주 작은 한 걸음을 확인해 보세요";
-    if (minimumGoalText) minimumGoalText.textContent = "다음 한 걸음 준비";
-    if (focusProgressText) focusProgressText.textContent = "휴식일";
-    if (startFocusButton) {
-      startFocusButton.disabled = true;
-      startFocusButton.textContent = "계획 확인하기";
-    }
-    return;
-  }
-
-  const bundle = getPlanBundle();
-  const checked = bundle.state.checkedByDay[String(dayPlan.day)] || [];
-  const nextIndex = dayPlan.tasks.findIndex((_, index) => !checked[index]);
-  const taskIndex = nextIndex === -1 ? 0 : nextIndex;
-  const task = dayPlan.tasks[taskIndex];
-
-  const suggestedMinutes = getSuggestedFocusMinutes(task);
-  if (focusTaskTitle) focusTaskTitle.textContent = task?.text || "오늘 기록 돌아보기";
-  const taskPosition = dayPlan.scheduleMode === "priority" ? `${taskIndex + 1}순위` : task?.time || "시간 미정";
-  if (focusTaskMeta) focusTaskMeta.textContent = selectedCompletion.percent === 100 ? "오늘 일정을 모두 완료했어요" : `${taskPosition} · 예상 ${suggestedMinutes}분`;
-  if (minimumGoalText) minimumGoalText.textContent = selectedCompletion.percent === 100 ? "오늘 일정 모두 완료" : `최소 실행 ${suggestedMinutes}분`;
-  if (focusProgressText) focusProgressText.textContent = `${selectedCompletion.completed}/${selectedCompletion.total} 완료`;
-  if (startFocusButton) {
-    startFocusButton.disabled = false;
-    startFocusButton.dataset.taskIndex = String(taskIndex);
-    startFocusButton.textContent = selectedCompletion.percent === 100 ? "오늘 일정 다시 보기" : "지금 시작하기";
-  }
+function renderFocusTask(next) {
+  const action = document.querySelector("#diaryFocusAction");
+  action.hidden = !next;
+  if (!next) return;
+  focusTaskTitle.textContent = next.task.text;
+  focusTaskMeta.textContent = `${next.position} · 집중 ${getSuggestedFocusMinutes(next.task)}분`;
 }
 
 function getTaskPeriod(time) {
@@ -8810,9 +8788,9 @@ function renderChecklist(dayPlan, state) {
   const checked = state.checkedByDay[String(dayPlan.day)] || [];
   const firstPendingIndex = dayPlan.tasks.findIndex((_, index) => !checked[index]);
   executionChecklist.classList.toggle("is-expanded", executionChecklist.dataset.expanded === "true");
-  if (todayEmptyState) todayEmptyState.hidden = dayPlan.tasks.length !== 0;
 
   if (!dayPlan.tasks.length) {
+    if (scheduleListToggle) scheduleListToggle.hidden = true;
     const rest = document.createElement("div");
     rest.className = "plan-rest-day";
     rest.innerHTML = "<strong>오늘은 계획된 휴식일이에요</strong><span>선택한 학습 가능 요일에 맞춰 일정이 비워져 있습니다.</span>";
@@ -8975,8 +8953,10 @@ function getTodayPlanContext(bundle = getPlanBundle(), date = new Date()) {
 
 function requireCurrentRenderedToday(bundle = getPlanBundle()) {
   const context = getTodayPlanContext(bundle);
+  const date = getTodayKey();
+  if (getDiaryDate() !== date || !bundle.plan.goal || !resolvePlanDayForDate(bundle.plan, bundle.state, date, bundle.schedule.length)) return null;
   const renderedDay = Number(executionChecklist?.dataset.planDay || 0);
-  if (renderedDay && context.dayPlan && renderedDay !== context.dayPlan.day) {
+  if (calendarDayDetail?.dataset.date !== date || (renderedDay && context.dayPlan && renderedDay !== context.dayPlan.day)) {
     renderExecutionPage(bundle);
     showToast("날짜가 바뀌어 오늘 일정을 새로 불러왔어요 · 다시 눌러 주세요");
     return null;
@@ -9117,12 +9097,30 @@ function renderCalendarDayDetail(schedule, state, plan) {
   const dayPlan = day ? schedule[day - 1] : null;
   const completion = getDiaryCompletion(dayPlan, state, date);
   const checked = state.checkedByDay[String(day)] || [];
+  const isToday = date === getTodayKey();
+  const showPlanTools = Boolean(isToday && dayPlan);
+  const plannedRegion = document.querySelector("#view-today");
+  plannedRegion.hidden = !showPlanTools;
+  const focusedPlanKey = document.activeElement?.closest("#executionChecklist .task-row")?.dataset.taskKey;
+  const restorePlanCheck = focusedPlanKey && document.activeElement.matches(".execution-check");
+  if (showPlanTools) {
+    renderChecklist(dayPlan, state);
+    if (restorePlanCheck) executionChecklist.querySelector(`[data-task-key="${CSS.escape(focusedPlanKey)}"] .execution-check`)?.focus({ preventScroll: true });
+  } else {
+    executionChecklist.replaceChildren();
+    delete executionChecklist.dataset.planDay;
+  }
+  renderFocusTask(isToday ? nextDiaryFocus(dayPlan, state, date) : null);
+  const progress = document.querySelector("#diaryTaskProgress");
+  progress.hidden = !completion.total;
+  progress.max = completion.total || 1;
+  progress.value = completion.completed;
   calendarDayDetail.dataset.date = date;
-  document.querySelector("#diaryTaskDate").textContent = `${formatDayPageDate(date)} `;
+  document.querySelector("#diaryTaskDate").textContent = isToday ? "오늘 " : `${formatDayPageDate(date)} `;
   calendarDayDetailMeta.textContent = completion.total
     ? `일정 ${completion.total}개 · ${completion.completed}개 완료`
     : "";
-  document.querySelector("#diaryScheduleEmpty").hidden = completion.total > 0;
+  document.querySelector("#diaryScheduleEmpty").hidden = completion.total > 0 || showPlanTools;
   const taskForm = document.querySelector("#diaryTaskForm");
   if (taskForm.dataset.date !== date || taskForm.dataset.scope !== diaryScope()) {
     taskForm.reset();
@@ -9133,7 +9131,8 @@ function renderCalendarDayDetail(schedule, state, plan) {
   taskForm.dataset.date = date;
   taskForm.dataset.scope = diaryScope();
   calendarDayDetailList.replaceChildren();
-  dayPlan?.tasks.forEach((task, index) => {
+  const datedTasks = showPlanTools ? [] : dayPlan?.tasks || [];
+  datedTasks.forEach((task, index) => {
     const item = document.createElement("li");
     item.classList.toggle("is-complete", Boolean(checked[index]));
     const label = document.createElement("label");
@@ -11381,7 +11380,6 @@ function renderExecutionPage(bundle) {
 
   const { plan, planText, schedule, state } = bundle;
   document.body.dataset.hasPlan = String(Boolean(plan.goal));
-  const period = schedule.length;
   const { dayPlan: todayDayPlan } = getTodayPlanContext(bundle);
   if (!todayDayPlan) return;
   const todayCompletion = getDayCompletion(todayDayPlan, state.checkedByDay);
@@ -11407,36 +11405,8 @@ function renderExecutionPage(bundle) {
   if (keepPlanButton) keepPlanButton.disabled = !state.pendingPlanText;
   if (reviseAgainButton) reviseAgainButton.disabled = false;
   if (planReviewStep) planReviewStep.hidden = !state.pendingPlanText;
-  const now = new Date();
-  const hour = now.getHours();
-  if (todayGreeting) todayGreeting.textContent = "오늘";
-  if (todayDateLabel) {
-    todayDateLabel.textContent = now.toLocaleDateString("ko-KR", { month: "long", day: "numeric", weekday: "long" });
-  }
-  executionGoal.textContent = plan.goal || "오늘의 한 걸음";
+  executionGoal.textContent = plan.goal;
   const isRestDay = todayDayPlan.tasks.length === 0;
-  if (todaySummaryGoal) todaySummaryGoal.textContent = plan.goal || "오늘의 한 걸음";
-  if (todaySummaryRemaining) todaySummaryRemaining.textContent = `남은 일정 ${remainingTasks}개`;
-  if (executionStyle) {
-    const todayLabel = new Date().toLocaleDateString("ko-KR", {
-      month: "long",
-      day: "numeric",
-      weekday: "long",
-    });
-    executionStyle.textContent = isRestDay ? `${todayLabel} · 계획된 휴식일` : `${todayLabel} · ${todayCompletion.completed}/${todayCompletion.total} 완료`;
-  }
-  if (executionPeriod) executionPeriod.textContent = plan.goal || `${period}일 목표`;
-  if (executionDay) executionDay.textContent = `완료한 일정 ${todayCompletion.completed} / ${todayCompletion.total}`;
-  if (executionStreak) executionStreak.textContent = remainingTasks > 0 ? `${remainingTasks}개 남음` : "오늘 일정 완료";
-  if (executionProgress) executionProgress.textContent = `${todayCompletion.percent}%`;
-  if (executionProgressBar) {
-    executionProgressBar.style.width = `${todayCompletion.percent}%`;
-    executionProgressBar.parentElement?.style.setProperty("--journey-dot", `${todayCompletion.percent}%`);
-  }
-  if (todayGoalProgress) todayGoalProgress.textContent = `${todayCompletion.completed} / ${todayCompletion.total} 완료`;
-  if (todayGoalProgressBar) todayGoalProgressBar.style.width = `${todayCompletion.percent}%`;
-  if (selectedScheduleTitle) selectedScheduleTitle.textContent = isRestDay ? "오늘은 계획된 휴식일" : "오늘의 일정";
-  if (selectedScheduleMeta) selectedScheduleMeta.textContent = isRestDay ? "선택한 가능 요일에 맞춰 학습을 비워두었어요" : `${todayCompletion.percent}% 완료 · ${remainingTasks}개 남음`;
   scheduleModeButtons.forEach((button) => {
     const isActive = button.dataset.scheduleMode === todayDayPlan.scheduleMode;
     button.classList.toggle("active", isActive);
@@ -11454,20 +11424,9 @@ function renderExecutionPage(bundle) {
     completeTodayButton.textContent = isRestDay ? "오늘은 계획된 휴식일" : isDayComplete ? "오늘 계획 완료" : "오늘 계획 한 번에 완료";
   }
 
-  if (executionMessage) {
-    executionMessage.textContent =
-      isRestDay
-        ? "쉬는 날도 계획의 일부예요. 다음 학습일에 이어서 시작합니다."
-        : todayCompletion.percent === 100
-        ? `${todayDayPlan.day}일차 계획을 모두 완료했어요. 올리와 다음 장소에 가까워졌습니다.`
-        : `${todayDayPlan.day}일차 계획 ${remainingTasks}개가 남았어요. 체크할 때마다 완성률이 바로 반영됩니다.`;
-  }
-
-  renderChecklist(todayDayPlan, state);
   renderCalendar(schedule, state, plan);
   renderPlanOverview(plan, schedule, state);
   renderWeeklyPlan(schedule, plan, state);
-  renderFocusTask(todayDayPlan, todayCompletion);
   renderDailyCoach(state, todayCompletion, todayDayPlan);
   renderRecoveryPrompt(state, todayCompletion);
   renderCompanionExperience({ plan, selectedCompletion: todayCompletion, remainingTasks, completedDays, overallProgress });
@@ -12069,9 +12028,20 @@ scheduleCalendar?.addEventListener("click", (event) => {
   const button = event.target.closest(".calendar-day");
   if (!button?.dataset.date) return;
   selectDiaryDate(button.dataset.date);
-  calendarDayDetailTitle?.focus({ preventScroll: true });
-  calendarDayDetail?.scrollIntoView({ block: matchMedia("(max-width: 759px)").matches ? "start" : "nearest" });
+  focusDiaryTasks();
 });
+
+function focusDiaryTasks() {
+  calendarDayDetailTitle?.focus({ preventScroll: true });
+  calendarDayDetail?.scrollIntoView({ block: matchMedia("(max-width: 759px)").matches ? "start" : "nearest", behavior: "instant" });
+}
+
+function openDiaryTodayTasks() {
+  if (getDiaryDate() !== getTodayKey()) selectDiaryDate(getTodayKey());
+  showDiaryPage("day", { scroll: false });
+  focusDiaryTasks();
+}
+document.querySelector("#diaryJumpToday")?.addEventListener("click", openDiaryTodayTasks);
 
 function showDiaryPage(page, { scroll = true } = {}) {
   if (!diaryView) return;

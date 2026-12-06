@@ -84,7 +84,7 @@ for (const [width, height] of [[320, 568], [390, 844]]) {
 
     await page.goto("/app.html");
     await waitForAppReady(page);
-    for (const view of ["today", "plan", "mate", "memory"]) {
+    for (const view of ["memory", "plan", "mate"]) {
       await page.locator(`#tab-${view}`).click();
       await expect(page.locator(`#view-${view}`)).toBeVisible();
       expect(await collect(), `${width}px ${view}`).toEqual([]);

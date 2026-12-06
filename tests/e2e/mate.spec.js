@@ -47,7 +47,8 @@ test("올리 대화 실패를 안전하게 안내하고 계획을 자동 적용�
   await page.locator("#tab-mate").click();
   await expect(page.locator("#companionHome")).toBeVisible();
 
-  await page.locator("#tab-today").click();
+  await page.locator("#tab-memory").click();
+  await page.locator("#todayTools > summary").click();
   await page.locator("[data-open-companion-chat]").first().click();
   await expect(page.locator("#companionChatSheet")).toBeVisible();
   await page.locator("[data-energy='tired']").click();
@@ -133,6 +134,7 @@ test("만료 계정이 일일 한도를 모두 쓰면 입력창이 충전 안내
     });
   });
   await openMateApp(page);
+  await page.locator("#todayTools > summary").click();
   await page.locator("[data-open-companion-chat]").first().click();
 
   await expect(page.locator("#chatComposer")).toBeHidden();
@@ -160,6 +162,7 @@ test("만료 계정이 월간 크레딧을 모두 쓰면 다음 제공 시점을
     });
   });
   await openMateApp(page);
+  await page.locator("#todayTools > summary").click();
   await page.locator("[data-open-companion-chat]").first().click();
 
   await expect(page.locator("#chatComposer")).toBeHidden();
@@ -196,6 +199,7 @@ test("대화 시트는 진입점과 무관하게 같은 헤더를 쓰고 답을 
   const thinking = page.locator("#companionChatThinking");
 
   // (a) 오늘 탭의 계획 조정 진입 — 헤더는 진입점과 무관하게 고정이다.
+  await page.locator("#todayTools > summary").click();
   await page.locator("[data-open-companion-chat]").first().click();
   await expect(sheet).toBeVisible();
   await expect(page.locator("#companionChatTitle")).toHaveText("올리와 대화해요");
@@ -257,6 +261,7 @@ test("대화 기능을 처음 쓰면 별도 동의를 먼저 받는다", async (
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, reply: "호출되면 안 되는 응답" }) });
   });
   await openMateApp(page);
+  await page.locator("#todayTools > summary").click();
   await page.locator("[data-open-companion-chat]").first().click();
 
   const consent = page.locator("#chatConsent");
@@ -360,6 +365,7 @@ test("최근 6턴만 컨텍스트로 실려 나간다", async ({ page }) => {
     localStorage.setItem("omwChatLog", JSON.stringify({ version: 1, days }));
   });
 
+  await page.locator("#todayTools > summary").click();
   await page.locator("[data-open-companion-chat]").first().click();
   await page.locator("#companionChatInput").fill("그래서 오늘은 어떻게 할까");
   await page.locator("#sendCompanionMessage").click();
@@ -398,6 +404,7 @@ test("위기 신호 응답은 에너지를 쓰지 않고 다음 행동을 권하
   await openMateApp(page);
   await expect(page.locator("#ollieEnergyBalance")).toHaveText("4 / 5");
 
+  await page.locator("#todayTools > summary").click();
   await page.locator("[data-open-companion-chat]").first().click();
   await page.locator("#companionChatInput").fill("요즘 그냥 죽고 싶어");
   await page.locator("#sendCompanionMessage").click();
