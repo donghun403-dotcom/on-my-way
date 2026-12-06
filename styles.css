@@ -16060,7 +16060,7 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   color: var(--diary-cover);
   font: inherit;
   font-size: 13px;
-  font-weight: 650;
+  font-weight: var(--weight-emphasis);
   cursor: pointer;
 }
 #diaryJumpToday { margin-left: 8px; }
