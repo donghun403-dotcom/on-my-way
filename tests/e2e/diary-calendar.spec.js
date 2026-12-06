@@ -27,8 +27,20 @@ test("첫 화면은 다이어리이며 명시한 탭과 마지막 탭은 유지�
   await expect(page.locator("#recordsPanel")).toBeHidden();
   await expect(page.locator("#calendarDayDetail input[type=checkbox]").first()).toBeVisible();
   await expectNoHorizontalOverflow(page);
+  const dailyArt = page.locator("#diaryWriteCard .diary-plate");
+  await expect(dailyArt).toBeVisible();
+  await expect.poll(() => dailyArt.evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
   await page.screenshot({ path: testInfo.outputPath("diary-calendar.png"), fullPage: false });
   await page.locator("#diaryOpenCalendar").click();
+  const artPage = page.locator(".diary-month-art");
+  const monthPage = page.locator("#diaryCalendarPanel");
+  await expect(artPage.getByRole("img")).toBeVisible();
+  await expect(monthPage.getByRole("heading")).toHaveText("2026년 12월");
+  const artBox = await artPage.boundingBox();
+  const monthBox = await monthPage.boundingBox();
+  if (page.viewportSize().width >= 760) expect(artBox.x + artBox.width).toBeLessThanOrEqual(monthBox.x + 1);
+  else expect(artBox.y + artBox.height).toBeLessThanOrEqual(monthBox.y + 1);
+  await page.screenshot({ path: testInfo.outputPath("illustrated-month.png") });
   await expect(page.locator(`#scheduleCalendar [data-date='${today}']`)).toContainText("공원");
   await expect(page.locator("#memoryForm")).toBeHidden();
   await page.locator("#tab-plan").click();
@@ -171,6 +183,7 @@ test("달력은 일정 있는 날을 구분하고 선택한 날짜의 일정만 
   await expect(date("2026-12-07")).toHaveClass(/done/);
   await page.locator(".schedule-calendar-card").screenshot({ path: testInfo.outputPath("month-schedules.png") });
   await page.locator("#nextCalendarMonth").click();
+  await expect(page.locator("#calendarMonthTitle")).toHaveText("2027년 1월");
   await date("2027-01-01").click();
   await expect(page.locator("#calendarDayDetail")).toHaveAttribute("data-date", "2027-01-01");
   await expect(page.locator("#diaryScheduleEmpty")).toBeInViewport();

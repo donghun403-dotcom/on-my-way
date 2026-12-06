@@ -252,7 +252,8 @@ const saveCompletionReflectionButton = document.querySelector("#saveCompletionRe
 const skipCompletionReflectionButton = document.querySelector("#skipCompletionReflection");
 const closeCompletionReflectionButton = document.querySelector("#closeCompletionReflection");
 const scheduleCalendar = document.querySelector("#scheduleCalendar");
-const calendarMonthTitle = document.querySelector("#calendarMonthTitle");
+const diaryCalendarYear = document.querySelector("#diaryCalendarYear");
+const diaryCalendarMonth = document.querySelector("#diaryCalendarMonth");
 const calendarSummary = document.querySelector("#calendarSummary");
 const monthlyCompletion = document.querySelector("#monthlyCompletion");
 const previousCalendarMonth = document.querySelector("#previousCalendarMonth");
@@ -8981,7 +8982,8 @@ function renderCalendar(schedule, state, plan) {
   const firstDayOffset = (new Date(year, month, 1).getDay() + 6) % 7;
   const monthCompletions = [];
 
-  if (calendarMonthTitle) calendarMonthTitle.textContent = `${year}년 ${month + 1}월`;
+  diaryCalendarYear.textContent = `${year}년`;
+  diaryCalendarMonth.textContent = `${month + 1}월`;
 
   for (let index = 0; index < firstDayOffset; index += 1) {
     const empty = document.createElement("span");
