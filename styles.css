@@ -13119,8 +13119,8 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 /* Companion IA: growth lives in Ollie, reflection lives in its own Memory tab. */
 .execution-page #view-mate .view-head,
 .execution-page #view-mate .journey-map-disclosure,
-.execution-page #view-memory .memory-conversation-card,
-.execution-page #view-memory .memory-card {
+.execution-page #view-plan .memory-conversation-card,
+.execution-page #view-plan .memory-card {
   grid-column: 1 / -1;
 }
 
@@ -13319,7 +13319,7 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   cursor: pointer;
 }
 
-.execution-page #view-memory .memory-card {
+.execution-page #view-plan .memory-card {
   max-width: 860px;
   width: 100%;
   margin-inline: auto;
@@ -13400,8 +13400,8 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   .execution-page #view-mate .companion-home-card,
   .execution-page #view-mate .companion-run-card,
   .execution-page #view-mate .journey-map-disclosure,
-  .execution-page #view-memory .memory-conversation-card,
-  .execution-page #view-memory .memory-card {
+  .execution-page #view-plan .memory-conversation-card,
+  .execution-page #view-plan .memory-card {
     grid-column: 1;
     grid-row: auto;
   }
@@ -13471,7 +13471,7 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
     min-height: 50px;
   }
 
-  .execution-page #view-memory .memory-card {
+  .execution-page #view-plan .memory-card {
     padding: var(--space-4);
   }
 
@@ -14178,7 +14178,7 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   outline-offset: 3px;
 }
 
-.execution-page #view-memory .memory-conversation-summary {
+.execution-page #view-plan .memory-conversation-summary {
   grid-template-columns: 64px minmax(0, 1fr) auto;
   max-width: none;
   margin-top: 16px;
@@ -14187,20 +14187,20 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   box-shadow: none;
 }
 
-.execution-page #view-memory .memory-conversation-summary > img {
+.execution-page #view-plan .memory-conversation-summary > img {
   width: 58px;
   height: 68px;
 }
 
-.execution-page #view-memory .memory-conversation-summary h2 {
+.execution-page #view-plan .memory-conversation-summary h2 {
   font-size: 14px;
 }
 
-.execution-page #view-memory .memory-conversation-summary button {
+.execution-page #view-plan .memory-conversation-summary button {
   min-height: 44px;
 }
 
-.execution-page #view-memory .memory-history-disclosure > summary > div {
+.execution-page #view-plan .memory-history-disclosure > summary > div {
   display: grid;
   gap: 3px;
 }
@@ -14210,7 +14210,7 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 .execution-page .journey-pro-link:focus-visible,
 .execution-page .memory-mood-picker button:focus-visible,
 .execution-page .save-memory-button:focus-visible,
-.execution-page #view-memory .memory-conversation-summary button:focus-visible {
+.execution-page #view-plan .memory-conversation-summary button:focus-visible {
   outline: 3px solid rgba(83, 127, 183, 0.32);
   outline-offset: 3px;
 }
@@ -14330,7 +14330,7 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
     padding: 11px;
   }
 
-  .execution-page #view-memory .memory-card {
+  .execution-page #view-plan .memory-card {
     padding: var(--space-3);
     border-radius: var(--r-lg);
   }
@@ -14366,7 +14366,7 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   }
 
   .execution-page #view-memory .memory-optional-details > summary,
-  .execution-page #view-memory .memory-history-disclosure > summary {
+  .execution-page #view-plan .memory-history-disclosure > summary {
     min-height: 54px;
     padding: 9px 11px;
   }
@@ -14376,19 +14376,19 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
     font-size: 12px;
   }
 
-  .execution-page #view-memory .memory-conversation-summary {
+  .execution-page #view-plan .memory-conversation-summary {
     grid-template-columns: 52px minmax(0, 1fr);
     gap: 9px;
     margin-top: 12px;
     padding: 11px;
   }
 
-  .execution-page #view-memory .memory-conversation-summary > img {
+  .execution-page #view-plan .memory-conversation-summary > img {
     width: 50px;
     height: 58px;
   }
 
-  .execution-page #view-memory .memory-conversation-summary button {
+  .execution-page #view-plan .memory-conversation-summary button {
     grid-column: 1 / -1;
   }
 }
@@ -15756,11 +15756,62 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 
 .execution-page #view-memory .calendar-weekdays > span { min-height: 28px; padding: 4px; background: transparent; border: 0; }
 
-/* 빈 다이어리를 먼저 펼치고, 계획은 기록 뒤에 더한다. */
+/* 내 목표와 지난 기록은 계획을 만들기 전에도 열 수 있다. */
+.execution-page #view-plan.is-active {
+  --diary-ink: #3f443a;
+  --diary-line: #d8cebc;
+  --diary-cover: #594f3c;
+  width: min(100%, 880px);
+  margin-inline: auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+.plan-hub-header { display: grid; gap: 12px; }
+.plan-hub-header h1 { margin: 0; color: var(--diary-ink); font-size: clamp(23px, 3vw, 30px); letter-spacing: -.04em; }
+.plan-page-nav { display: flex; gap: 4px; border-bottom: 1px solid var(--diary-line); }
+.plan-page-nav button {
+  min-height: 44px;
+  padding: 8px clamp(12px, 3vw, 22px);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #5d6157;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.plan-page-nav button[aria-pressed="true"] { border-bottom-color: #7c7057; color: #463e30; font-weight: 700; }
+.plan-page-nav button:focus-visible, #view-plan .plan-section-link:focus-visible { outline: 2px solid #795f3a; outline-offset: -2px; }
+#view-plan [data-plan-panel] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
+#view-plan .plan-goal-panel .execution-card, #view-plan .diary-plan-empty {
+  padding: clamp(18px, 3vw, 28px);
+  border: 1px solid #e3dac8;
+  border-radius: 12px;
+  background: linear-gradient(#fffdf8bd, #fffdf8bd), url("assets/diary-paper-grain.webp") 0 0 / 220px 220px, #fbf5e9;
+  box-shadow: 0 4px 14px #6e59490d;
+}
+#view-plan .plan-current-goal > p { margin: 0 0 5px; color: #75674e; font-size: 13px; }
+#view-plan .plan-goal-panel h2, #view-plan .diary-plan-empty h2 { margin: 0; color: #443e33; font-size: 20px; overflow-wrap: anywhere; }
+#view-plan .plan-section-link {
+  display: inline-flex;
+  width: fit-content;
+  min-height: 44px;
+  align-items: center;
+  padding: 5px 2px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: #5c523d;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+#view-plan .plan-current-goal .plan-section-link, #diaryPlanBuildLink { margin-top: 7px; }
+#view-plan .diary-plan-link { width: min(100%, 780px); justify-self: center; }
 .diary-plan-empty { display: none; }
-.execution-page[data-has-plan="false"] #view-plan > :not(.diary-plan-empty) { display: none; }
-.execution-page[data-has-plan="false"] .diary-plan-empty { display: block; grid-column: 1 / -1; }
-.diary-plan-empty button { min-height: 44px; padding: 10px 16px; margin-top: 18px; border: 1px solid #c4d8ed; border-radius: 10px; background: #fff; color: #385a85; cursor: pointer; }
+.execution-page[data-has-plan="false"] :is(#planSchedulePanel > [data-plan-screen], .plan-needs-goal) { display: none; }
+.execution-page[data-has-plan="false"] .diary-plan-empty { display: block; }
 
 /* 다이어리의 종이 면과 책갈피 */
 .execution-page[data-active-view="memory"] {
@@ -15811,8 +15862,6 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   cursor: pointer;
 }
 .diary-page-nav button[data-diary-page="calendar"] { --tab-paper: #dce8d9; --tab-ink: #425741; --tab-angle: 1deg; }
-.diary-page-nav button[data-diary-page="records"] { --tab-paper: #e9e0eb; --tab-ink: #59495f; --tab-angle: -1deg; }
-.diary-page-nav button[data-diary-page="goal"] { --tab-paper: #f3deca; --tab-ink: #624733; --tab-angle: 1.7deg; }
 .diary-page-nav button::before {
   content: "";
   position: absolute;
@@ -15929,10 +15978,8 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 .execution-page #view-memory .calendar-day.done .diary-calendar-preview,
 .execution-page #view-memory .calendar-day.done > .diary-calendar-progress,
 .execution-page #view-memory .calendar-day.done > small { color: #2c5c53; }
-.execution-page #view-memory #recordsPanel,
-.execution-page #view-memory #diaryGoalDetails { grid-column: 1 / -1; width: 100%; max-width: none; }
-.execution-page #view-memory #recordsPanel > * { max-width: 850px; margin-inline: auto; }
-.execution-page #view-memory #recordsPanel .diary-book-card { border: 0; border-radius: 0; }
+#view-plan #recordsPanel { width: 100%; padding: 0; background: transparent; }
+#view-plan #recordsPanel .diary-book-card { border: 0; border-radius: 0; }
 .diary-date-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px 8px; }
 .diary-date-head h2 { margin: 3px 0 0; font-size: clamp(23px, 3.1vw, 38px); line-height: 1.15; letter-spacing: -.055em; }
 #diaryComposeYear { display: block; color: var(--diary-muted); font-size: 13px; font-weight: 600; }
@@ -16057,10 +16104,9 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 .diary-quick-task input[type="time"] { font-size: 14px; }
 #diaryTaskStatus, #diaryGoalStatus { font-size: 12px; margin-top: 8px; color: var(--diary-cover); }
 #diaryTaskStatus:empty, #diaryGoalStatus:empty { display: none; }
-#diaryGoalForm { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-#diaryGoalInput { flex: 1 1 190px; }
-.diary-goal-links { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; font-size: 13px; }
-.diary-goal-links a { display: flex; align-items: center; min-height: 44px; color: var(--diary-cover); }
+#diaryGoalForm { display: grid; gap: 12px; }
+.goal-input-row { display: flex; flex-wrap: wrap; gap: 8px; }
+#diaryGoalInput { flex: 1 1 200px; }
 
 .diary-extras {
   width: min(580px, calc(100% - 24px));

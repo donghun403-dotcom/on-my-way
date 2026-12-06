@@ -486,8 +486,8 @@ async function captureShots() {
 
     // ⑥ 기록 — 어제의 하루 페이지(다이어리 + 대화)
     await page.locator("#closeCompanionChat").click();
-    await page.locator("#tab-memory").click();
-    await page.locator("#diaryOpenRecords").click();
+    await page.locator("#tab-plan").click();
+    await page.locator("#planOpenRecords").click();
     await page.locator("#dayPage").waitFor();
     await page.locator("#dayPagePrev").click();
     await framed("screenshot-6-day-page.png");

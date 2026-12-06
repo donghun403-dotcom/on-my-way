@@ -112,8 +112,8 @@ async function prepareBook(page, {
 async function openBookCard(page) {
   await page.goto("/app.html");
   await waitForAppReady(page);
-  await page.locator("#tab-memory").click();
-  await page.locator("#diaryOpenRecords").click();
+  await page.locator("#tab-plan").click();
+  await page.locator("#planOpenRecords").click();
   await page.locator("#diaryBookDetails > summary").click();
   await expect(page.locator("#diaryBookCard")).toBeVisible();
 }

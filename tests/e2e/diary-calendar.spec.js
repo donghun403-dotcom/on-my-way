@@ -54,6 +54,10 @@ test("첫 화면은 다이어리이며 명시한 탭과 마지막 탭은 유지�
   await expect(page.locator("#tab-memory")).toHaveAttribute("aria-selected", "true");
   await page.locator("#tab-memory").press("ArrowRight");
   await expect(page.locator("#tab-plan")).toHaveAttribute("aria-selected", "true");
+  await page.goto("/app.html?tab=memory#recordsPanel");
+  await waitForAppReady(page);
+  await expect(page.locator("#tab-plan")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#recordsPanel")).toBeVisible();
   diagnostics.expectClean();
 });
 
@@ -343,7 +347,8 @@ test("계획 없이 기록하고 사진 저장 실패를 복구한 뒤 하루의
   await page.evaluate(() => { IDBObjectStore.prototype.put = window.savedPhotoPut; });
   expect(await page.evaluate(async () => (await DiaryPhotos.read(diaryScope(), getTodayKey())).length)).toBe(1);
   await page.locator("#diaryCloseExtras").click();
-  await page.locator("#diaryOpenRecords").click();
+  await page.locator("#tab-plan").click();
+  await page.locator("#planOpenRecords").click();
   await page.locator("#dayPageEraseStart").click();
   await expect(page.locator("#dayPageEraseDetail")).toContainText("사진");
   await page.locator("#dayPageEraseCommit").click();

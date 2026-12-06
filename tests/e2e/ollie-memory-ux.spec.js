@@ -117,7 +117,8 @@ test("기록 저장은 status에 초점을 두고 대화 없는 빈 요약을 �
   expect(state.dailyMemories).toHaveLength(1);
   expect(state.dailyMemories[0].note).toBe("합성 데이터로 기록한 작은 성공");
   expect(state.dailyMemories[0].hasDialogue).toBe(false);
-  await page.locator("#diaryOpenRecords").click();
+  await page.locator("#tab-plan").click();
+  await page.locator("#planOpenRecords").click();
   await expect(page.locator("#memoryConversationSummary")).toBeHidden();
   await page.locator(".memory-history-disclosure:not(.diary-book-disclosure) > summary").click();
   await expect(page.locator("#memoryList .daily-memory-item")).toHaveCount(1);
@@ -135,8 +136,8 @@ test("오늘 실제 대화가 있을 때 지난 기록에 요약을 연결한다
   });
   const diagnostics = monitorPage(page);
   await openApp(page);
-  await page.locator("#tab-memory").click();
-  await page.locator("#diaryOpenRecords").click();
+  await page.locator("#tab-plan").click();
+  await page.locator("#planOpenRecords").click();
 
   await expect(page.locator("#memoryConversationSummary")).toBeVisible();
   await expect(page.locator("#memoryConversation")).toHaveText("합성 대화 요약입니다.");
@@ -178,7 +179,8 @@ test("대화 이벤트가 정리된 뒤 기록을 수정해도 기존 저장 대
   const state = await page.evaluate(() => getExecutionState());
   expect(state.dailyMemories[0].conversation).toBe("보존되어야 하는 기존 대화");
   expect(state.dailyMemories[0].hasDialogue).toBe(true);
-  await page.locator("#diaryOpenRecords").click();
+  await page.locator("#tab-plan").click();
+  await page.locator("#planOpenRecords").click();
   await expect(page.locator("#memoryConversationSummary")).toBeHidden();
   diagnostics.expectClean();
 });

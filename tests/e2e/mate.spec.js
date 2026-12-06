@@ -232,8 +232,8 @@ test("대화 시트는 진입점과 무관하게 같은 헤더를 쓰고 답을 
   // 기록 탭 진입도 같은 시트를 열고, 오늘 나눈 대화가 그대로 남아 있다.
   await page.locator("#closeCompanionChat").click();
   await expect(sheet).toBeHidden();
-  await page.locator("#tab-memory").click();
-  await page.locator("#diaryOpenRecords").click();
+  await page.locator("#tab-plan").click();
+  await page.locator("#planOpenRecords").click();
   await page.locator("#openCompanionChat").click();
   await expect(sheet).toBeVisible();
   await expect(page.locator("#companionChatTitle")).toHaveText("올리와 대화해요");

@@ -234,17 +234,48 @@
     <main class="execution-app" id="top">
       <!-- ============ 계획 (Plan) ============ -->
       <div class="app-view" id="view-plan" data-view="plan" role="tabpanel" aria-labelledby="tab-plan" hidden>
-        <section class="execution-card diary-plan-empty"><h1>목표는 천천히 더해요</h1><p>다이어리를 쓰다가 이루고 싶은 일이 떠오르면 적어두세요.</p><button type="button" data-goto-view="memory" data-open-diary-goal>목표 한 줄 적기</button></section>
-        <div class="view-head plan-view-head" data-plan-screen="home">
-          <div><span>MY PLAN</span><h1>내 계획</h1><p id="planHeadGoal">진행 중인 계획을 한눈에 봐요.</p></div>
-          <img src="assets/ollie-thinking.png" alt="계획을 함께 고민하는 올리" />
-        </div>
+        <header class="plan-hub-header">
+          <h1 id="planHubTitle">내 계획</h1>
+          <nav class="plan-page-nav" aria-label="계획 메뉴">
+            <button type="button" id="planOpenGoal" data-plan-page="goal" aria-controls="diaryGoalDetails" aria-pressed="true">내 목표</button>
+            <button type="button" id="planOpenSchedule" data-plan-page="schedule" aria-controls="planSchedulePanel" aria-pressed="false">실천 계획</button>
+            <button type="button" id="planOpenRecords" data-plan-page="records" aria-controls="recordsPanel" aria-pressed="false">지난 기록</button>
+          </nav>
+        </header>
 
-        <section class="execution-card diary-plan-link" data-plan-screen="home">
-          <div><h2>내 일정은 다이어리에서</h2><p>달력에서 날짜를 고르고, 실천을 체크하고, 하루를 기록해요.</p></div>
-          <button type="button" data-goto-view="memory" data-open-diary-calendar>다이어리 달력 열기</button>
+        <section class="plan-goal-panel" id="diaryGoalDetails" aria-label="내 목표" data-plan-panel="goal">
+          <section class="execution-card plan-current-goal plan-needs-goal" aria-labelledby="planHeadGoal">
+            <p>진행 중인 목표</p>
+            <h2 id="planHeadGoal">나의 목표</h2>
+            <details class="plan-detail-disclosure">
+              <summary><span><strong>목표까지 가는 마일스톤</strong><small>큰 길과 지금 위치</small></span><b aria-hidden="true">＋</b></summary>
+              <section class="plan-roadmap-summary" aria-label="목표까지 가는 마일스톤">
+                <ol id="planRoadmapList">
+                  <li><b>지금 여기</b><strong>첫 실행 리듬 만들기</strong><small>현재 계획을 불러오는 중이에요.</small></li>
+                </ol>
+              </section>
+            </details>
+            <button type="button" class="plan-section-link" data-plan-page-link="schedule">실천 계획 보기</button>
+          </section>
+          <section class="execution-card diary-goal-card" aria-labelledby="diaryGoalTitle">
+            <form id="diaryGoalForm">
+              <h2 id="diaryGoalTitle"><label for="diaryGoalInput"><span class="plan-needs-goal">다음에 </span>이루고 싶은 일</label></h2>
+              <div class="goal-input-row">
+                <input id="diaryGoalInput" maxlength="200" placeholder="예: 매일 10분씩 책 읽기" />
+                <button type="submit">목표 저장</button>
+              </div>
+            </form>
+            <p id="diaryGoalStatus" role="status"></p>
+            <a class="plan-section-link" id="diaryPlanBuildLink" href="index.html?from=diary#designFlow">이 목표로 계획 만들기</a>
+          </section>
         </section>
 
+        <section id="planSchedulePanel" aria-label="실천 계획" data-plan-panel="schedule" hidden>
+          <section class="execution-card diary-plan-empty">
+            <h2>아직 실천 계획이 없어요</h2>
+            <p>목표를 정하면 기간과 시간을 골라 일정을 만들 수 있어요.</p>
+            <button type="button" class="plan-section-link" data-plan-page-link="goal">내 목표로 가기</button>
+          </section>
         <section class="execution-card plan-upcoming-card" data-plan-screen="home" aria-label="다가오는 일정">
           <div class="plan-week-preview-head">
             <strong>다가오는 일정</strong>
@@ -279,15 +310,6 @@
           </div>
 
           <details class="plan-detail-disclosure">
-            <summary><span><strong>목표까지 가는 마일스톤</strong><small>큰 길과 지금 위치</small></span><b aria-hidden="true">＋</b></summary>
-            <section class="plan-roadmap-summary" aria-label="목표까지 가는 마일스톤">
-              <ol id="planRoadmapList">
-                <li><b>지금 여기</b><strong>첫 실행 리듬 만들기</strong><small>현재 계획을 불러오는 중이에요.</small></li>
-              </ol>
-            </section>
-          </details>
-
-          <details class="plan-detail-disclosure">
             <summary><span><strong>계획 생성 기준</strong><small>자료 · 가능 시간 · 진행 방식</small></span><b aria-hidden="true">＋</b></summary>
             <dl class="plan-criteria-card" id="planCriteriaCard" aria-label="계획 생성 기준">
               <div><dt>사용 자료</dt><dd id="planCriteriaMaterial">정해진 자료 없음</dd></div>
@@ -297,8 +319,12 @@
           </details>
         </section>
 
+        <div class="diary-plan-link" data-plan-screen="home">
+          <button type="button" class="plan-section-link" data-goto-view="memory" data-open-diary-calendar>다이어리 달력 열기</button>
+        </div>
+
         <header class="plan-subview-header" data-plan-screen="detail" tabindex="-1" hidden>
-          <button type="button" data-plan-back aria-label="다이어리로 돌아가기">‹ <span>내 계획</span></button>
+          <button type="button" data-plan-back aria-label="실천 계획으로 돌아가기">‹ <span>실천 계획</span></button>
           <div><span>ALL SCHEDULE</span><h1>전체 일정</h1><p>일정을 누르면 바로 수정할 수 있어요.</p></div>
         </header>
 
@@ -311,7 +337,7 @@
         </section>
 
         <header class="plan-subview-header" data-plan-screen="editor" tabindex="-1" hidden>
-          <button type="button" data-plan-back aria-label="다이어리로 돌아가기">‹ <span>내 계획</span></button>
+          <button type="button" data-plan-back aria-label="실천 계획으로 돌아가기">‹ <span>실천 계획</span></button>
           <div><span>계획 조정</span><h1>계획 수정</h1><p>바꾸고 싶은 부분만 선택해서 알려주세요.</p></div>
         </header>
 
@@ -453,6 +479,133 @@
           <textarea id="planEditor" class="plan-editor" rows="7" hidden></textarea>
           <p id="planEditorMessage">완료한 일정은 그대로 두고, 남은 계획만 바꾸는 흐름으로 보여줍니다.</p>
         </section>
+        </section>
+
+        <section class="memory-card" id="recordsPanel" aria-label="지난 기록" data-plan-panel="records" hidden>
+          <section class="memory-conversation-card memory-conversation-summary" id="memoryConversationSummary" aria-labelledby="memoryConversationTitle" hidden>
+            <img src="assets/ollie-comfort.png" alt="오늘 대화를 기억하는 올리" loading="lazy" />
+            <div>
+              <span>오늘 올리와 나눈 대화</span>
+              <h2 id="memoryConversationTitle">대화에서 남은 한마디</h2>
+              <p id="memoryConversation"></p>
+            </div>
+            <button id="openCompanionChat" data-chat-entry="talk" type="button">올리와 이야기하기</button>
+          </section>
+
+          <!-- 하루 페이지 · 회고 뷰 (스펙 2장 다이어리 통합 · 7장 4항 부분 삭제) -->
+          <section class="day-page" id="dayPage" aria-labelledby="dayPageTitle">
+            <header class="day-page-head">
+              <div class="day-page-heading">
+                <h2 id="dayPageTitle">하루 돌아보기</h2>
+                <span>그날의 실천과 마음, 올리와 나눈 이야기</span>
+              </div>
+              <div class="day-page-nav">
+                <button class="day-page-step" id="dayPagePrev" type="button" aria-label="이전 날 보기"><span aria-hidden="true">‹</span></button>
+                <p class="day-page-date" aria-live="polite">
+                  <strong id="dayPageDateLabel">오늘</strong>
+                  <small id="dayPageDateRelative"></small>
+                </p>
+                <button class="day-page-step" id="dayPageNext" type="button" aria-label="다음 날 보기"><span aria-hidden="true">›</span></button>
+              </div>
+            </header>
+
+            <p class="day-page-retention" id="dayPageRetention" role="status" hidden></p>
+
+            <div class="day-page-body" id="dayPageBody" tabindex="-1"></div>
+
+            <footer class="day-page-foot">
+              <p class="day-page-storage-note">이 기록은 이 기기에 저장돼요. 기기를 바꾸거나 브라우저 저장소를 비우면 지난 대화는 함께 옮겨지지 않아요.</p>
+              <div class="day-page-erase" id="dayPageErase" hidden>
+                <button class="day-page-erase-start" id="dayPageEraseStart" type="button">이 날 기록 지우기</button>
+                <div class="day-page-erase-confirm" id="dayPageEraseConfirm" role="group" aria-labelledby="dayPageEraseQuestion" hidden>
+                  <p id="dayPageEraseQuestion"><strong>정말 지울까요?</strong><span id="dayPageEraseDetail"></span></p>
+                  <div class="day-page-erase-buttons">
+                    <button id="dayPageEraseCancel" type="button">아니요, 둘게요</button>
+                    <button class="is-destructive" id="dayPageEraseCommit" type="button">네, 지울게요</button>
+                  </div>
+                </div>
+              </div>
+            </footer>
+          </section>
+
+          <!-- 다이어리 북 (스펙 4장) — 한 달치 기록을 한 권으로 -->
+          <details class="memory-history-disclosure diary-book-disclosure" id="diaryBookDetails">
+            <summary><strong>다이어리 북</strong></summary>
+          <section class="diary-book-card" id="diaryBookCard" aria-labelledby="diaryBookTitle">
+            <header class="diary-book-head">
+              <img src="assets/ollie-celebrate.png" alt="" loading="lazy" />
+              <div>
+                <small>올리 다이어리 북</small>
+                <h2 id="diaryBookTitle">한 달을 한 권으로</h2>
+                <p>그 달의 마음과 올리와 나눈 이야기를 표지가 있는 한 권으로 묶어 간직해요.</p>
+              </div>
+            </header>
+
+            <div class="diary-book-form" id="diaryBookForm">
+              <label class="diary-book-month" for="diaryBookMonth">
+                <span>어느 달을 만들까요?</span>
+                <select id="diaryBookMonth"></select>
+              </label>
+              <p class="diary-book-contents" id="diaryBookContents" aria-live="polite"></p>
+              <p class="diary-book-notice">이 책에는 그 달의 감정 기록과 올리와 나눈 대화가 그대로 담겨요. 만든 파일은 이 기기에 저장되고 서버에는 올라가지 않아요.</p>
+              <button class="diary-book-create" id="diaryBookCreate" type="button">
+                <span>이 달을 한 권으로 만들기</span>
+                <b id="diaryBookCost"></b>
+              </button>
+              <p class="diary-book-status" id="diaryBookStatus" role="status" aria-live="polite"></p>
+            </div>
+
+            <!-- PRO가 아닌 계정이 보는 자리. 실제 생성을 시도하지 않고 샘플만 연다 —
+                 하루~이틀 기록으로 만든 한 권은 품질이 안 나와서 차별점이어야 할 북의
+                 인상을 미리 깎는다. 판정은 서버(usage.diaryBook.allowed)가 한다. -->
+            <div class="diary-book-locked" id="diaryBookLocked" hidden>
+              <p id="diaryBookLockedReason">PRO로 전환하면 내 기록으로 만들 수 있어요.</p>
+              <div class="diary-book-locked-actions">
+                <button class="is-quiet" id="diaryBookSampleOpen" type="button">샘플 북 미리보기</button>
+                <a data-pro-purchase href="index.html#pricing" id="diaryBookLockedCta">Pro 시작하기</a>
+              </div>
+            </div>
+
+            <div class="diary-book-empty" id="diaryBookEmpty" hidden>
+              <p>아직 책으로 묶을 기록이 없어요. 하루의 마음 한 줄이 쌓이면 첫 권을 만들 수 있어요.</p>
+            </div>
+
+            <div class="diary-book-done" id="diaryBookDone" hidden>
+              <p id="diaryBookDoneText"></p>
+              <div class="diary-book-done-actions">
+                <button id="diaryBookOpenAgain" type="button">책 다시 보기</button>
+                <button class="is-quiet" id="diaryBookTidyStart" type="button">원본 기록 정리하기</button>
+              </div>
+              <div class="diary-book-tidy" id="diaryBookTidy" role="group" aria-labelledby="diaryBookTidyQuestion" hidden>
+                <p id="diaryBookTidyQuestion"><strong>이 달의 원본을 정리할까요?</strong><span id="diaryBookTidyDetail"></span></p>
+                <div class="diary-book-tidy-buttons">
+                  <button id="diaryBookTidyCancel" type="button">아니요, 그대로 둘게요</button>
+                  <button class="is-destructive" id="diaryBookTidyCommit" type="button">네, 정리할게요</button>
+                </div>
+              </div>
+            </div>
+          </section>
+          </details>
+
+          <details class="memory-history-disclosure">
+            <summary>
+              <div>
+                <strong>차곡차곡 쌓인 기록</strong>
+                <small>지난 마음과 올리의 성공 단서를 다시 봐요</small>
+              </div>
+              <b id="memoryCount">0장</b>
+            </summary>
+            <div class="memory-history-content">
+              <div class="memory-list" id="memoryList"></div>
+              <div class="memory-pattern-panel" id="memoryPatternPanel" data-plan-feature="detailedInsights">
+                <div class="memory-pattern-head"><span>올리의 발견</span><h3>올리가 발견한 성공 단서</h3><p>기록이 쌓일수록 계획을 더 정확하게 조정할 수 있어요.</p></div>
+                <p class="plan-feature-lock" id="memoryPatternLock" role="status" hidden>상세 기록·통계는 Pro 또는 무료 체험 중에 확인할 수 있어요. 기본 기록은 계속 저장됩니다.</p>
+                <div class="pattern-list" id="patternList" aria-label="올리가 발견한 패턴"></div>
+                <button type="button" class="plan-section-link plan-needs-goal" data-plan-page-link="schedule">실천 계획 다시 보기</button>
+              </div>
+            </div>
+          </details>
+        </section>
       </div>
 
       <!-- ============ 올리 (Mate) ============ -->
@@ -563,8 +716,6 @@
           <nav class="diary-page-nav" aria-label="다이어리 책갈피">
             <button type="button" id="diaryOpenWriting" data-diary-page="day" aria-controls="diaryWriteCard" aria-pressed="true">하루</button>
             <button type="button" id="diaryOpenCalendar" data-diary-page="calendar" aria-controls="diaryCalendarPanel" aria-pressed="false">달력</button>
-            <button type="button" id="diaryOpenRecords" data-diary-page="records" aria-controls="recordsPanel" aria-pressed="false">지난 기록</button>
-            <button type="button" id="diaryOpenGoal" data-diary-page="goal" aria-controls="diaryGoalDetails" aria-pressed="false">목표</button>
           </nav>
         </header>
 
@@ -722,7 +873,7 @@
               </div>
               <p class="today-order-hint" id="todayOrderHint">시간을 눌러 오늘 일정에 맞게 조정할 수 있어요.</p>
               <div class="diary-plan-links">
-                <button class="view-jump-link" data-goto-view="plan" type="button">이번 주 계획 보기</button>
+                <button class="view-jump-link" data-goto-view="plan" data-plan-page-link="schedule" type="button">이번 주 계획 보기</button>
                 <button class="view-jump-link" id="openPlanAdjustButton" type="button">전체 계획 조정</button>
                 <button class="focus-adjust-link" data-open-companion-chat data-chat-entry="adjust" type="button">올리와 일정 조정하기</button>
                 <button class="view-jump-link" id="todayNotificationButton" type="button">오늘의 알림</button>
@@ -758,138 +909,6 @@
           <p id="diaryScheduleEmpty" hidden>이날 적어둔 할 일이 없어요.</p>
         </section>
 
-        <section class="diary-leaf diary-goal-card" id="diaryGoalDetails" aria-labelledby="diaryGoalTitle" data-diary-panel="goal" hidden>
-          <h2 id="diaryGoalTitle">이루고 싶은 일</h2>
-          <form id="diaryGoalForm"><label class="sr-only" for="diaryGoalInput">나의 목표</label><input id="diaryGoalInput" maxlength="200" placeholder="예: 올해는 나를 위한 시간을 조금 더 갖기" /><button type="submit">목표 저장</button></form>
-          <p id="diaryGoalStatus" role="status"></p>
-          <div class="diary-goal-links"><a id="diaryPlanBuildLink" href="index.html?from=diary#designFlow">이 목표의 자세한 일정 만들기</a><button type="button" data-goto-view="plan">기존 계획 조정</button></div>
-        </section>
-
-        <section class="diary-leaf memory-card" id="recordsPanel" aria-label="지난 기록" data-diary-panel="records" hidden>
-          <section class="memory-conversation-card memory-conversation-summary" id="memoryConversationSummary" aria-labelledby="memoryConversationTitle" hidden>
-            <img src="assets/ollie-comfort.png" alt="오늘 대화를 기억하는 올리" loading="lazy" />
-            <div>
-              <span>오늘 올리와 나눈 대화</span>
-              <h2 id="memoryConversationTitle">대화에서 남은 한마디</h2>
-              <p id="memoryConversation"></p>
-            </div>
-            <button id="openCompanionChat" data-chat-entry="talk" type="button">올리와 이야기하기</button>
-          </section>
-
-          <!-- 하루 페이지 · 회고 뷰 (스펙 2장 다이어리 통합 · 7장 4항 부분 삭제) -->
-          <section class="day-page" id="dayPage" aria-labelledby="dayPageTitle">
-            <header class="day-page-head">
-              <div class="day-page-heading">
-                <small>돌아보기</small>
-                <h2 id="dayPageTitle">하루 페이지</h2>
-                <span>그날의 마음과 올리와 나눈 이야기를 한 장으로 봐요</span>
-              </div>
-              <div class="day-page-nav">
-                <button class="day-page-step" id="dayPagePrev" type="button" aria-label="이전 날 보기"><span aria-hidden="true">‹</span></button>
-                <p class="day-page-date" aria-live="polite">
-                  <strong id="dayPageDateLabel">오늘</strong>
-                  <small id="dayPageDateRelative"></small>
-                </p>
-                <button class="day-page-step" id="dayPageNext" type="button" aria-label="다음 날 보기"><span aria-hidden="true">›</span></button>
-              </div>
-            </header>
-
-            <p class="day-page-retention" id="dayPageRetention" role="status" hidden></p>
-
-            <div class="day-page-body" id="dayPageBody" tabindex="-1"></div>
-
-            <footer class="day-page-foot">
-              <p class="day-page-storage-note">이 기록은 이 기기에 저장돼요. 기기를 바꾸거나 브라우저 저장소를 비우면 지난 대화는 함께 옮겨지지 않아요.</p>
-              <div class="day-page-erase" id="dayPageErase" hidden>
-                <button class="day-page-erase-start" id="dayPageEraseStart" type="button">이 날 기록 지우기</button>
-                <div class="day-page-erase-confirm" id="dayPageEraseConfirm" role="group" aria-labelledby="dayPageEraseQuestion" hidden>
-                  <p id="dayPageEraseQuestion"><strong>정말 지울까요?</strong><span id="dayPageEraseDetail"></span></p>
-                  <div class="day-page-erase-buttons">
-                    <button id="dayPageEraseCancel" type="button">아니요, 둘게요</button>
-                    <button class="is-destructive" id="dayPageEraseCommit" type="button">네, 지울게요</button>
-                  </div>
-                </div>
-              </div>
-            </footer>
-          </section>
-
-          <!-- 다이어리 북 (스펙 4장) — 한 달치 기록을 한 권으로 -->
-          <details class="memory-history-disclosure diary-book-disclosure" id="diaryBookDetails">
-            <summary><strong>다이어리 북</strong></summary>
-          <section class="diary-book-card" id="diaryBookCard" aria-labelledby="diaryBookTitle">
-            <header class="diary-book-head">
-              <img src="assets/ollie-celebrate.png" alt="" loading="lazy" />
-              <div>
-                <small>올리 다이어리 북</small>
-                <h2 id="diaryBookTitle">한 달을 한 권으로</h2>
-                <p>그 달의 마음과 올리와 나눈 이야기를 표지가 있는 한 권으로 묶어 간직해요.</p>
-              </div>
-            </header>
-
-            <div class="diary-book-form" id="diaryBookForm">
-              <label class="diary-book-month" for="diaryBookMonth">
-                <span>어느 달을 만들까요?</span>
-                <select id="diaryBookMonth"></select>
-              </label>
-              <p class="diary-book-contents" id="diaryBookContents" aria-live="polite"></p>
-              <p class="diary-book-notice">이 책에는 그 달의 감정 기록과 올리와 나눈 대화가 그대로 담겨요. 만든 파일은 이 기기에 저장되고 서버에는 올라가지 않아요.</p>
-              <button class="diary-book-create" id="diaryBookCreate" type="button">
-                <span>이 달을 한 권으로 만들기</span>
-                <b id="diaryBookCost"></b>
-              </button>
-              <p class="diary-book-status" id="diaryBookStatus" role="status" aria-live="polite"></p>
-            </div>
-
-            <!-- PRO가 아닌 계정이 보는 자리. 실제 생성을 시도하지 않고 샘플만 연다 —
-                 하루~이틀 기록으로 만든 한 권은 품질이 안 나와서 차별점이어야 할 북의
-                 인상을 미리 깎는다. 판정은 서버(usage.diaryBook.allowed)가 한다. -->
-            <div class="diary-book-locked" id="diaryBookLocked" hidden>
-              <p id="diaryBookLockedReason">PRO로 전환하면 내 기록으로 만들 수 있어요.</p>
-              <div class="diary-book-locked-actions">
-                <button class="is-quiet" id="diaryBookSampleOpen" type="button">샘플 북 미리보기</button>
-                <a data-pro-purchase href="index.html#pricing" id="diaryBookLockedCta">Pro 시작하기</a>
-              </div>
-            </div>
-
-            <div class="diary-book-empty" id="diaryBookEmpty" hidden>
-              <p>아직 책으로 묶을 기록이 없어요. 하루의 마음 한 줄이 쌓이면 첫 권을 만들 수 있어요.</p>
-            </div>
-
-            <div class="diary-book-done" id="diaryBookDone" hidden>
-              <p id="diaryBookDoneText"></p>
-              <div class="diary-book-done-actions">
-                <button id="diaryBookOpenAgain" type="button">책 다시 보기</button>
-                <button class="is-quiet" id="diaryBookTidyStart" type="button">원본 기록 정리하기</button>
-              </div>
-              <div class="diary-book-tidy" id="diaryBookTidy" role="group" aria-labelledby="diaryBookTidyQuestion" hidden>
-                <p id="diaryBookTidyQuestion"><strong>이 달의 원본을 정리할까요?</strong><span id="diaryBookTidyDetail"></span></p>
-                <div class="diary-book-tidy-buttons">
-                  <button id="diaryBookTidyCancel" type="button">아니요, 그대로 둘게요</button>
-                  <button class="is-destructive" id="diaryBookTidyCommit" type="button">네, 정리할게요</button>
-                </div>
-              </div>
-            </div>
-          </section>
-          </details>
-
-          <details class="memory-history-disclosure">
-            <summary>
-              <div>
-                <strong>차곡차곡 쌓인 기록</strong>
-                <small>지난 마음과 올리의 성공 단서를 다시 봐요</small>
-              </div>
-              <b id="memoryCount">0장</b>
-            </summary>
-            <div class="memory-history-content">
-              <div class="memory-list" id="memoryList"></div>
-              <div class="memory-pattern-panel" id="memoryPatternPanel" data-plan-feature="detailedInsights">
-                <div class="memory-pattern-head"><span>올리의 발견</span><h3>올리가 발견한 성공 단서</h3><p>기록이 쌓일수록 계획을 더 정확하게 조정할 수 있어요.</p></div>
-                <p class="plan-feature-lock" id="memoryPatternLock" role="status" hidden>상세 기록·통계는 Pro 또는 무료 체험 중에 확인할 수 있어요. 기본 기록은 계속 저장됩니다.</p>
-                <div class="pattern-list" id="patternList" aria-label="올리가 발견한 패턴"></div>
-              </div>
-            </div>
-          </details>
-        </section>
         </div>
       </div>
     </main>
@@ -947,7 +966,7 @@
       <section class="chat-consent" id="chatConsent" aria-labelledby="chatConsentTitle" hidden>
         <h3 id="chatConsentTitle">대화를 시작하기 전에</h3>
         <ul>
-          <li>올리와 나눈 <strong>대화 내용과 그날의 감정 기록</strong>을 <strong>이 기기에</strong> 저장해요. 다이어리의 ‘지난 기록’에서 <strong>최근 90일</strong>의 이야기를 다시 볼 수 있어요.</li>
+          <li>올리와 나눈 <strong>대화 내용과 그날의 감정 기록</strong>을 <strong>이 기기에</strong> 저장해요. 계획 탭의 ‘지난 기록’에서 <strong>최근 90일</strong>의 이야기를 다시 볼 수 있어요.</li>
           <li>답을 만들기 위해 대화가 <strong>외부 AI 처리자(OpenAI)</strong>에 전송돼요. 그쪽에는 저장하지 않는 설정을 씁니다.</li>
           <li>지금은 <strong>서버에 대화 원문을 따로 저장하지 않아요.</strong> 서버 보관을 시작하게 되면 미리 알리고 다시 여쭤볼게요.</li>
           <li>운영자는 대화 원문을 열람하지 않아요. 로그아웃하거나 탈퇴하면 이 기기의 대화 기록도 함께 지웁니다.</li>
@@ -998,7 +1017,7 @@
       </div>
 
       <!-- ⑥ 다이어리 안내 -->
-      <p class="chat-diary-note">오늘 나눈 이야기는 <strong>다이어리의 지난 기록</strong>에서 다시 볼 수 있어요.</p>
+      <p class="chat-diary-note">오늘 나눈 이야기는 <strong>계획 탭의 지난 기록</strong>에서 다시 볼 수 있어요.</p>
     </aside>
 
     <div class="sheet-overlay" id="energyChargeOverlay" hidden></div>

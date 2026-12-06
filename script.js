@@ -452,6 +452,7 @@ function loadPricingPolicy() {
   return pricingPolicyPromise;
 }
 let activePlanScreen = "home";
+let selectedPlanPage = "";
 let activePlanRange = "week";
 let accountSyncTimer = null;
 let accountSyncInFlight = false;
@@ -939,9 +940,32 @@ async function applyPlanChoice(choice) {
   if (failureMessage && planChoiceMessage) planChoiceMessage.textContent = failureMessage;
 }
 
+function renderPlanPage(page) {
+  const view = document.querySelector("#view-plan");
+  if (!view || view.dataset.planPage === page) return;
+  view.dataset.planPage = page;
+  view.querySelectorAll("[data-plan-panel]").forEach((panel) => {
+    panel.hidden = panel.dataset.planPanel !== page;
+  });
+  view.querySelectorAll("button[data-plan-page]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.planPage === page));
+  });
+}
+
+function selectPlanPage(page) {
+  selectedPlanPage = page;
+  renderPlanPage(page);
+}
+
+function openPlanHomePage(page) {
+  if (document.querySelector("#view-plan")?.hidden) document.querySelector("#tab-plan")?.click();
+  selectPlanPage(page);
+  if (page === "schedule" && activePlanScreen !== "home") setPlanScreen("home", { scroll: false });
+}
+
 function setPlanScreen(screen, { scroll = true, focus = true } = {}) {
   const nextScreen = ["home", "detail", "editor"].includes(screen) ? screen : "home";
-  // 달력이 홈 화면에 있으므로, 홈을 벗어날 때 날짜 상세 시트를 닫는다.
+  selectPlanPage("schedule");
   activePlanScreen = nextScreen;
   planScreenElements.forEach((element) => {
     const isVisible = element.dataset.planScreen === nextScreen;
@@ -1199,9 +1223,7 @@ function openPaywallLock() {
 function browseRecordsUnderPaywall() {
   paywallBrowsingRecords = true;
   renderPaywallLock();
-  // 탭 전환은 app.html의 셸이 갖고 있다. 같은 동작을 두 곳에 두지 않으려고 탭을 그대로 누른다.
-  document.querySelector("#tab-memory")?.click();
-  showDiaryPage("records");
+  openPlanHomePage("records");
 }
 
 function updateTrialStatus(expiresAt) {
@@ -9226,6 +9248,13 @@ function renderCalendarDayDetail(schedule, state, plan) {
 }
 
 function renderPlanOverview(plan, schedule, state) {
+  const goalInput = document.querySelector("#diaryGoalInput");
+  const scope = diaryScope();
+  if (goalInput.dataset.scope !== scope || goalInput.value === goalInput.defaultValue) {
+    goalInput.value = goalInput.defaultValue = state.diaryGoal || "";
+    if (goalInput.dataset.scope !== scope) document.querySelector("#diaryGoalStatus").textContent = "";
+    goalInput.dataset.scope = scope;
+  }
   const weekStart = Math.max(0, Number(state.selectedDay || 1) - 1);
   const week = schedule.slice(weekStart, weekStart + 7);
   const activeDays = week.filter((dayPlan) => dayPlan.tasks.length > 0).length;
@@ -9780,6 +9809,7 @@ function createDayPageEntry({ dateKey, memory, turns, todayKey }) {
     photos.className = "day-page-photo-link";
     photos.textContent = "이날의 사진 보기";
     photos.addEventListener("click", () => {
+      document.querySelector("#tab-memory")?.click();
       selectDiaryDate(dateKey);
       showDiaryPage("day");
       openDiaryExtras();
@@ -10648,8 +10678,6 @@ function renderMemoryCards({ selectedCompletion }) {
   document.querySelector("#diaryComposeYear").textContent = `${date.slice(0, 4)}년`;
   document.querySelector("#diaryComposeDate").textContent = formatDayPageDate(date);
   setDiaryIllustration(document.getElementById("diaryDayArt"), date);
-  const goalInput = document.querySelector("#diaryGoalInput");
-  if (document.activeElement !== goalInput) goalInput.value = state.diaryGoal || "";
   const storageNote = document.querySelector("#diaryStorageNote");
   storageNote.replaceChildren(document.createTextNode(authUiState.user ? "글과 할 일은 내 계정에 저장돼요. 사진은 이 브라우저에 보관돼요." : "지금 쓴 기록은 이 브라우저에 저장돼요. "));
   if (!authUiState.user) {
@@ -11093,7 +11121,8 @@ memoryList?.addEventListener("click", (event) => {
     const state = getExecutionState();
     const memory = (state.dailyMemories || []).find((item) => item.id === editButton.dataset.memoryEdit);
     if (!memory) return;
-    diaryDrafts.set(diaryDraftKey(memoryDateKey(memory)), { ...memory });
+    const key = diaryDraftKey(memoryDateKey(memory));
+    if (!diaryDrafts.has(key)) diaryDrafts.set(key, { ...memory });
     selectDiaryDate(memoryDateKey(memory));
     if (memoryOptionalDetails) memoryOptionalDetails.open = true;
     focusDiaryWriting();
@@ -11410,6 +11439,7 @@ function renderExecutionPage(bundle) {
 
   const { plan, planText, schedule, state } = bundle;
   document.body.dataset.hasPlan = String(Boolean(plan.goal));
+  renderPlanPage(selectedPlanPage || (plan.goal ? "schedule" : "goal"));
   const { dayPlan: todayDayPlan } = getTodayPlanContext(bundle);
   if (!todayDayPlan) return;
   const todayCompletion = getDayCompletion(todayDayPlan, state.checkedByDay);
@@ -11757,7 +11787,7 @@ planBackButtons.forEach((button) => {
 });
 
 document.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || activePlanScreen === "home" || document.querySelector("#view-plan")?.hidden) return;
+  if (event.key !== "Escape" || activePlanScreen === "home" || document.querySelector("#planSchedulePanel")?.hidden || document.querySelector("#view-plan")?.hidden) return;
   setPlanScreen("home");
 });
 
@@ -12085,6 +12115,7 @@ function showDiaryPage(page, { scroll = true } = {}) {
   if (scroll) window.scrollTo({ top: 0, behavior: "instant" });
 }
 function focusDiaryWriting() {
+  if (diaryView?.hidden) document.querySelector("#tab-memory")?.click();
   showDiaryPage("day");
   memoryNote?.focus({ preventScroll: true });
 }
@@ -12105,18 +12136,45 @@ document.querySelector("[data-open-diary-calendar]")?.addEventListener("click", 
     document.querySelector("#diaryOpenCalendar").focus({ preventScroll: true });
   });
 });
-document.querySelectorAll("[data-open-diary-goal]").forEach((button) => button.addEventListener("click", () => {
-  window.requestAnimationFrame(() => {
-    showDiaryPage("goal");
-    document.querySelector("#diaryGoalInput").focus({ preventScroll: true });
+document.querySelectorAll("button[data-plan-page], [data-plan-page-link]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const page = button.dataset.planPage || button.dataset.planPageLink;
+    openPlanHomePage(page);
+    if (button.dataset.planPageLink) {
+      document.querySelector(`button[data-plan-page="${page}"]`)?.focus();
+    }
   });
-}));
+});
+
+function openLinkedPlanPage() {
+  if (!diaryView) return;
+  const page = { "#diaryGoalDetails": "goal", "#recordsPanel": "records" }[location.hash];
+  if (page) openPlanHomePage(page);
+}
+window.addEventListener("DOMContentLoaded", openLinkedPlanPage);
+window.addEventListener("hashchange", openLinkedPlanPage);
+
+function saveGoalDraft() {
+  const state = getExecutionState();
+  const input = document.querySelector("#diaryGoalInput");
+  state.diaryGoal = input.value.trim();
+  try {
+    savePlanBundleState(state);
+    input.value = input.defaultValue = state.diaryGoal;
+    document.querySelector("#diaryGoalStatus").textContent = state.diaryGoal ? "목표를 저장했어요." : "적어 둔 목표를 비웠어요.";
+    return true;
+  } catch (error) {
+    document.querySelector("#diaryGoalStatus").textContent = error.message || "목표를 저장하지 못했어요.";
+    return false;
+  }
+}
 document.querySelector("#diaryGoalForm")?.addEventListener("submit", (event) => {
   event.preventDefault();
-  const state = getExecutionState();
-  state.diaryGoal = document.querySelector("#diaryGoalInput").value.trim();
-  try { savePlanBundleState(state); document.querySelector("#diaryGoalStatus").textContent = "목표를 적어두었어요. 언제든 바꿔도 괜찮아요."; }
-  catch (error) { document.querySelector("#diaryGoalStatus").textContent = error.message || "목표를 저장하지 못했어요."; }
+  saveGoalDraft();
+});
+document.querySelector("#diaryPlanBuildLink")?.addEventListener("click", (event) => {
+  const input = document.querySelector("#diaryGoalInput");
+  if (input.value !== input.defaultValue && !saveGoalDraft()) event.preventDefault();
 });
 document.querySelector("#diaryTaskForm")?.addEventListener("submit", (event) => {
   event.preventDefault();

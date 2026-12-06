@@ -150,12 +150,12 @@ test("샘플 북은 AI 없이 열리고 내 기록이 아니라는 것을 밝힌
   await expect(dialog).toBeHidden();
 });
 
-test("내 기록 보기를 누르면 잠금이 내려가고 기록 탭이 열린다", async ({ page }) => {
+test("내 기록 보기를 누르면 잠금이 내려가고 계획의 지난 기록이 열린다", async ({ page }) => {
   await prepare(page);
 
   await page.locator("#paywallBrowseRecords").click();
   await expect(page.locator("#trialPaywall")).toBeHidden();
-  await expect(page.locator("#view-memory")).toBeVisible();
+  await expect(page.locator("#tab-plan")).toHaveAttribute("aria-selected", "true");
   await expect(page.locator("#recordsPanel")).toBeVisible();
   // 돌아갈 길을 잃지 않게 안내 줄이 떠 있어야 한다.
   const returnBar = page.locator("#paywallReturnBar");
