@@ -47,13 +47,13 @@ test("비로그인 가격표는 확정 정책과 체험 조건을 표시하고 �
   await expect(page.locator("#pricingFreePrice")).toHaveText("₩0");
   await expect(page.locator("#pricingProPrice")).toHaveText(formatPriceSymbol(proPrice));
   // 체험 카드는 종료 시점과 체험 크레딧을 말한다. 폐지된 Free의 월 한도는 더 이상 없다.
-  await expect(freeCard.locator('[data-policy-field="trial-duration"]').first()).toHaveText("가입 다음 날 밤 11시 59분까지");
+  await expect(freeCard.locator('[data-policy-field="trial-duration"]').first()).toHaveText("가입 7일 뒤 밤 11시 59분까지");
   await expect(freeCard.locator('[data-policy-field="trial-credits"]')).toHaveText("15개");
   await expect(freeCard).toContainText("결제 수단을 받지 않으니");
   await expect(freeCard).toContainText("Pro를 결제해야 AI 기능을 이어서 쓸 수 있어요");
   await expect(proCard.locator('[data-policy-field="monthly-credits"]')).toHaveText("250개");
   await expect(proCard.locator('[data-policy-field="daily-limit"]')).toHaveText("30크레딧");
-  await expect(proCard.locator('[data-policy-field="trial-duration"]')).toHaveText("가입 다음 날 밤 11시 59분까지");
+  await expect(proCard.locator('[data-policy-field="trial-duration"]')).toHaveText("가입 7일 뒤 밤 11시 59분까지");
   await expect(proCard.locator('[data-policy-field="trial-credits"]')).toHaveText("15개");
 
   /* 가격표가 광고하는 행동만 값을 싣는다. 값 목록을 통째로 비교하지 않고 화면이 고른 행동의
