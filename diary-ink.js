@@ -1,0 +1,285 @@
+/* Ink coordinates use a fixed paper aspect ratio so changing orientation never distorts a stroke. */
+(() => {
+  "use strict";
+  const canvas = document.getElementById("diaryInkCanvas");
+  if (!canvas) return;
+  const svgNS = "http://www.w3.org/2000/svg";
+  const viewBox = "0 0 1000 750";
+  const maxPoints = 24000;
+  const maxStrokes = 1500;
+  const paper = document.getElementById("diaryPaperSurface");
+  const form = document.getElementById("memoryForm");
+  const note = document.getElementById("memoryNote");
+  const pen = document.getElementById("diaryPenMode");
+  const tools = document.getElementById("diaryInkTools");
+  const keyboard = document.getElementById("diaryTypeMode");
+  const eraser = document.getElementById("diaryInkEraser");
+  const undo = document.getElementById("diaryInkUndo");
+  const status = document.getElementById("diaryInkStatus");
+  let strokes = [];
+  let history = [];
+  let pageKey;
+  let writing = false;
+  let erasing = false;
+  let gesture = null;
+  let usedPoints = 0;
+
+  function normalize(value) {
+    if (!Array.isArray(value)) return [];
+    const result = [];
+    let count = 0;
+    for (const stroke of value) {
+      if (!Array.isArray(stroke) || stroke.length < 2 || stroke.length % 2) continue;
+      if (result.length >= maxStrokes || count + stroke.length / 2 > maxPoints) break;
+      if (!stroke.every((n, i) => Number.isInteger(n) && n >= 0 && n <= (i % 2 ? 750 : 1000))) continue;
+      result.push(stroke);
+      count += stroke.length / 2;
+    }
+    return result;
+  }
+
+  function pathData(points) {
+    let d = "M" + points[0] + " " + points[1];
+    if (points.length === 2) return d + "l0.01 0";
+    for (let i = 2; i < points.length - 2; i += 2) {
+      // Do not round off a long straight pen movement, such as a corner in 한글.
+      if (Math.hypot(points[i + 2] - points[i], points[i + 3] - points[i + 1]) > 10 ||
+          Math.hypot(points[i - 2] - points[i], points[i - 1] - points[i + 1]) > 10) {
+        d += "L" + points[i] + " " + points[i + 1];
+        continue;
+      }
+      d += "Q" + points[i] + " " + points[i + 1] + " " +
+        (points[i] + points[i + 2]) / 2 + " " + (points[i + 1] + points[i + 3]) / 2;
+    }
+    return d + "L" + points.at(-2) + " " + points.at(-1);
+  }
+
+  function makePath(stroke) {
+    const path = document.createElementNS(svgNS, "path");
+    path.setAttribute("d", pathData(stroke));
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "#36413b");
+    path.setAttribute("stroke-width", "3.2");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    return path;
+  }
+
+  function preview(value) {
+    const lines = normalize(value);
+    if (!lines.length) return null;
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("viewBox", viewBox);
+    svg.setAttribute("width", "1000");
+    svg.setAttribute("height", "750");
+    svg.setAttribute("class", "diary-ink-preview");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "이날의 손글씨");
+    svg.replaceChildren(...lines.map(makePath));
+    return svg;
+  }
+
+  function refresh() {
+    canvas.toggleAttribute("hidden", !writing && !strokes.length);
+    paper.classList.toggle("has-ink", Boolean(strokes.length));
+    undo.disabled = !history.length;
+    eraser.setAttribute("aria-pressed", String(erasing));
+  }
+
+  function redraw() {
+    canvas.replaceChildren(...strokes.map(makePath));
+    usedPoints = strokes.reduce((total, line) => total + line.length / 2, 0);
+    refresh();
+  }
+
+  function changed() {
+    form.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function remember(previous) {
+    history.push(previous);
+    if (history.length > 24) history.shift();
+  }
+
+  function setWriting(next) {
+    finish();
+    writing = next;
+    erasing = false;
+    note.readOnly = next;
+    paper.classList.toggle("is-inking", next);
+    pen.setAttribute("aria-pressed", String(next));
+    tools.hidden = !next;
+    status.textContent = next ? "펜으로 쓰고 ‘기록 저장’을 눌러주세요." : "";
+    refresh();
+  }
+
+  function point(event) {
+    const bounds = canvas.getBoundingClientRect();
+    return [
+      Math.round(Math.max(0, Math.min(1000, (event.clientX - bounds.left) * 1000 / bounds.width))),
+      Math.round(Math.max(0, Math.min(750, (event.clientY - bounds.top) * 750 / bounds.height))),
+    ];
+  }
+
+  function distanceToSegment(x, y, ax, ay, bx, by) {
+    const dx = bx - ax, dy = by - ay;
+    const scale = dx * dx + dy * dy;
+    const t = scale ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / scale)) : 0;
+    return Math.hypot(x - ax - t * dx, y - ay - t * dy);
+  }
+
+  function eraseAt([x, y]) {
+    // A six-pixel contact radius stays usable at both tablet and phone widths.
+    const tolerance = 6 * 1000 / canvas.getBoundingClientRect().width;
+    for (let i = strokes.length - 1; i >= 0; i--) {
+      const line = strokes[i];
+      for (let j = 0; j < line.length; j += 2) {
+        const k = Math.max(0, j - 2);
+        if (distanceToSegment(x, y, line[k], line[k + 1], line[j], line[j + 1]) <= tolerance) {
+          strokes = strokes.filter((_, index) => index !== i);
+          usedPoints -= line.length / 2;
+          canvas.children[i].remove();
+          break;
+        }
+      }
+    }
+  }
+
+  function addPoint(line, [x, y]) {
+    const end = line.length;
+    if (end && Math.hypot(x - line[end - 2], y - line[end - 1]) < 1.5) return;
+    // Coalesced pencil samples on a straight segment need only the two end points.
+    if (end >= 4) {
+      const ax = line[end - 4], ay = line[end - 3];
+      const deviation = distanceToSegment(line[end - 2], line[end - 1], ax, ay, x, y);
+      // Cap approximate merges at a short distance to retain gently curving letters.
+      if (deviation < .001 || (deviation < .55 && Math.hypot(x - ax, y - ay) < 9)) {
+        line[end - 2] = x;
+        line[end - 1] = y;
+        return;
+      }
+    }
+    if (usedPoints + end / 2 >= maxPoints) {
+      status.textContent = "이 페이지의 손글씨가 가득 찼어요. 기록을 저장하거나 획을 지워주세요.";
+      return;
+    }
+    line.push(x, y);
+  }
+
+  function sample(event) {
+    const coalesced = event.getCoalescedEvents?.() || [];
+    for (const e of [...coalesced, event]) {
+      if (gesture.line) addPoint(gesture.line, point(e));
+      else eraseAt(point(e));
+    }
+    if (gesture.line) gesture.path.setAttribute("d", pathData(gesture.line));
+  }
+
+  function release(id) {
+    if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+  }
+
+  function finish(discard = false) {
+    if (!gesture) return;
+    const action = gesture;
+    gesture = null;
+    release(action.id);
+    if (discard) {
+      strokes = action.previous;
+      redraw();
+      return;
+    }
+    if (action.line) {
+      usedPoints += action.line.length / 2;
+      strokes = [...strokes, action.line];
+    }
+    if (strokes !== action.previous) {
+      remember(action.previous);
+      refresh();
+      changed();
+    }
+  }
+
+  canvas.addEventListener("pointerdown", (event) => {
+    if (!writing || gesture || !["pen", "mouse"].includes(event.pointerType) || event.button !== 0) return;
+    event.preventDefault();
+    if (!erasing && (strokes.length >= maxStrokes || usedPoints >= maxPoints)) {
+      status.textContent = "이 페이지의 손글씨가 가득 찼어요. 기록을 저장하거나 획을 지워주세요.";
+      return;
+    }
+    try { canvas.setPointerCapture(event.pointerId); }
+    catch (error) { if (error.name !== "NotFoundError") throw error; }
+    gesture = { id: event.pointerId, previous: strokes };
+    if (erasing) {
+      eraseAt(point(event));
+    } else {
+      gesture.line = point(event);
+      gesture.path = makePath(gesture.line);
+      canvas.append(gesture.path);
+    }
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    if (!gesture || gesture.id !== event.pointerId) return;
+    sample(event);
+  });
+  canvas.addEventListener("pointerup", (event) => {
+    if (!gesture || gesture.id !== event.pointerId) return;
+    sample(event);
+    finish();
+  });
+  for (const type of ["pointercancel", "lostpointercapture"]) {
+    canvas.addEventListener(type, (event) => {
+      if (gesture?.id === event.pointerId) finish(true);
+    });
+  }
+
+  pen.addEventListener("click", () => {
+    setWriting(!writing);
+    if (writing) {
+      keyboard.focus({ preventScroll: true });
+      const bounds = canvas.getBoundingClientRect();
+      if (tools.getBoundingClientRect().top < 0 || bounds.top + Math.min(bounds.height, innerHeight / 3) > innerHeight) {
+        tools.scrollIntoView({ block: "start" });
+      }
+    } else {
+      note.focus();
+    }
+  });
+  keyboard.addEventListener("click", () => {
+    setWriting(false);
+    note.focus();
+  });
+  eraser.addEventListener("click", () => {
+    finish();
+    erasing = !erasing;
+    refresh();
+    status.textContent = erasing ? "지울 획을 펜으로 문지르세요. 지우개를 다시 누르면 쓸 수 있어요." : "펜으로 쓰고 ‘기록 저장’을 눌러주세요.";
+  });
+  undo.addEventListener("click", () => {
+    finish();
+    if (!history.length) return;
+    strokes = history.pop();
+    redraw();
+    changed();
+    status.textContent = "마지막 손글씨 변경을 되돌렸어요.";
+  });
+  document.getElementById("diaryOpenExtras").addEventListener("click", () => setWriting(false));
+
+  window.DiaryInk = {
+    normalize, preview,
+    get() { return gesture?.line ? [...strokes, [...gesture.line]] : strokes; },
+    set(value, key) {
+      if (key === pageKey && (value === strokes || JSON.stringify(value || []) === JSON.stringify(strokes))) return;
+      const lines = normalize(value);
+      if (key !== pageKey) {
+        // The caller has already captured the previous date's draft.
+        finish(true);
+        setWriting(false);
+        pageKey = key;
+      } else if (gesture) return;
+      history = [];
+      strokes = lines;
+      redraw();
+    },
+  };
+})();

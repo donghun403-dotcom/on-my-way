@@ -214,6 +214,7 @@ const BUNDLE_ENTRIES = [
   "support.html",
   "delete-account.html",
   "script.js",
+  "diary-ink.js",
   "styles.css",
   "legal.css",
   "sample-diary-book.js",

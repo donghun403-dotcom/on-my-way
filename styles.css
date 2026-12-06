@@ -16081,6 +16081,44 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   cursor: pointer;
 }
 .diary-writing-actions { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.diary-writing-actions #diaryOpenExtras { margin-inline-end: auto; }
+.diary-ink-tools { display: flex; flex-wrap: wrap; gap: 5px; margin-block: 0 6px; scroll-margin-block-start: 72px; }
+.diary-ink-tools button {
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--diary-line);
+  border-radius: 7px;
+  background: #fffdf7;
+  color: var(--diary-ink);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.diary-ink-tools button:disabled { opacity: .5; cursor: default; }
+.diary-ink-tools button[aria-pressed="true"], #diaryPenMode[aria-pressed="true"] { background: #e3ecdc; border-color: #748669; }
+.diary-ink-tools button:focus-visible, #diaryPenMode:focus-visible { outline: 2px solid var(--diary-cover); outline-offset: 2px; }
+#diaryInkCanvas, .diary-ink-preview { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; }
+#diaryInkCanvas { position: relative; pointer-events: none; }
+.diary-lined-paper.is-inking #diaryInkCanvas {
+  z-index: 3;
+  pointer-events: auto;
+  touch-action: none;
+  overscroll-behavior: contain;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: crosshair;
+}
+.diary-lined-paper.is-inking .diary-placement { pointer-events: none; }
+.execution-page #view-memory .diary-lined-paper.is-inking #memoryNote:placeholder-shown { display: none; }
+.execution-page #view-memory .diary-lined-paper.has-ink #memoryNote:placeholder-shown:not(:focus) { height: var(--rule-height); min-height: var(--rule-height); }
+.execution-page #view-memory .diary-lined-paper.is-inking #memoryNote[readonly] {
+  height: calc(2 * var(--rule-height));
+  min-height: 0;
+  resize: none;
+}
+.diary-ink-status { margin: 6px 0 0; color: var(--diary-muted); font-size: 13px; }
+.diary-ink-status:empty { display: none; }
 .execution-page #view-memory #memorySaveButton {
   display: inline-flex;
   width: auto;

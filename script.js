@@ -1311,7 +1311,9 @@ function collectExportDays() {
   const memoriesByDate = new Map();
   for (const memory of Array.isArray(state.dailyMemories) ? state.dailyMemories : []) {
     const key = memoryDateKey(memory);
-    if (/^\d{4}-\d{2}-\d{2}$/.test(key)) memoriesByDate.set(key, memory);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(key) && (!memory.autoCreated || !memoriesByDate.has(key))) {
+      memoriesByDate.set(key, memory);
+    }
   }
   const chatDays = readChatLog().days || {};
   const keys = new Set([...memoriesByDate.keys()]);
@@ -1348,6 +1350,13 @@ function buildRecordsMarkdown(days = collectExportDays()) {
 
     const note = String(day.memory?.note || "").trim();
     if (note) lines.push("### 일기", "", note, "");
+    if (day.memory?.ink?.length) {
+      const drawing = window.DiaryInk?.preview(day.memory.ink);
+      if (drawing) {
+        const svg = new XMLSerializer().serializeToString(drawing);
+        lines.push("### 손글씨", "", `![손글씨](<data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}>)`, "");
+      }
+    }
     if (day.tasks?.length) {
       lines.push("### 할 일", "", ...day.tasks.map((task) => `- [${task.done ? "x" : " "}] ${task.time ? `${task.time} ` : ""}${task.text}`), "");
     }
@@ -5655,6 +5664,56 @@ function decodeCompletionTimestamp(token, strings) {
   throw new Error("Invalid completion timestamp");
 }
 
+// 각 획은 Google encoded polyline 방식(5비트 단위 좌표 차분)으로 저장한다. !는 인코딩 범위 밖의 획 구분자다.
+function packDiaryInk(memory) {
+  const strokes = memory?.ink;
+  if (!Array.isArray(strokes) || !strokes.length) return memory;
+  if (!strokes.every((stroke) => Array.isArray(stroke) && stroke.length >= 2 && stroke.length % 2 === 0
+    && stroke.every((value, i) => Number.isInteger(value) && value >= 0 && value <= (i % 2 ? 750 : 1000)))) return memory;
+  const encoded = strokes.map((stroke) => {
+    let result = "";
+    for (let i = 0; i < stroke.length; i++) {
+      const delta = stroke[i] - (stroke[i - 2] || 0);
+      let value = delta < 0 ? -2 * delta - 1 : 2 * delta;
+      while (value >= 32) {
+        result += String.fromCharCode(95 + (value & 31));
+        value >>>= 5;
+      }
+      result += String.fromCharCode(63 + value);
+    }
+    return result;
+  });
+  return { ...memory, ink: `v1:${encoded.join("!")}` };
+}
+
+function unpackDiaryInk(memory) {
+  if (typeof memory?.ink !== "string" || !memory.ink.startsWith("v1:")) return memory;
+  const strokes = [];
+  for (const segment of memory.ink.slice(3).split("!")) {
+    const stroke = [];
+    let value = 0;
+    let shift = 0;
+    for (const character of segment) {
+      const digit = character.charCodeAt(0) - 63;
+      if (digit < 0 || digit > 63 || shift > 10) return memory;
+      value |= (digit & 31) << shift;
+      if (digit >= 32) {
+        shift += 5;
+        continue;
+      }
+      const delta = (value & 1) ? -1 - (value >>> 1) : (value >>> 1);
+      const coord = (stroke[stroke.length - 2] || 0) + delta;
+      if (coord < 0 || coord > (stroke.length % 2 ? 750 : 1000)) return memory;
+      stroke.push(coord);
+      value = 0;
+      shift = 0;
+    }
+    if (shift || !stroke.length || stroke.length % 2) return memory;
+    strokes.push(stroke);
+  }
+  return { ...memory, ink: strokes };
+}
+
 function encodeExecutionCompletionLedger(state, plan) {
   const strings = createStringTable();
   const planEntries = executionPlanActionOccurrences(plan);
@@ -5851,7 +5910,7 @@ function encodeExecutionCompletionLedger(state, plan) {
     s: strings.values,
     d: definitions,
     r: encodedRows,
-    m: manualMemories,
+    m: manualMemories.map(packDiaryInk),
     p: currentPlanIdentity,
   };
 }
@@ -5868,7 +5927,7 @@ function decodeExecutionCompletionLedger(state, plan, { dropUnresolvedPlanRows =
   const planEntries = executionPlanActionOccurrences(plan);
   const completedLog = [];
   const completedOccurrences = [];
-  const dailyMemories = Array.isArray(codec.m) ? [...codec.m] : [];
+  const dailyMemories = Array.isArray(codec.m) ? codec.m.map(unpackDiaryInk) : [];
   const checkedTaskKeysByDay = {};
   const currentPlanIdentity = String(codec.p || state.planIdentity || "");
   const readString = (index) => Number.isInteger(index) && index >= 0 && index < codec.s.length ? codec.s[index] : "";
@@ -7307,7 +7366,7 @@ function captureDiaryDraft() {
     mood: memoryCustomMood?.value.trim() ? "custom" : document.querySelector("[data-memory-mood].selected")?.dataset.memoryMood || "none",
     customMood: memoryCustomMood?.value || "", title: memoryTitle?.value || "",
     note: memoryNote?.value || "", obstacle: memoryObstacle?.value || "none", nextStep: memoryNextStep?.value || "",
-    paper: memoryPaper.value, decorations: diaryLayout,
+    paper: memoryPaper.value, decorations: diaryLayout, ink: window.DiaryInk?.get(),
   });
   decorateDiary(document.querySelector("#diaryWriteCard"), { paper: memoryPaper.value });
   renderDiaryLayout();
@@ -9135,9 +9194,10 @@ function renderCalendar(schedule, state, plan) {
     );
     if (memory || diaryPhotoDates.has(date)) {
       const record = memory ? ", 기록 있음" : "";
+      const handwriting = memory?.ink?.length ? ", 손글씨 있음" : "";
       const decoration = sticker ? `, ${diaryStickerLabel(coverSticker)} 스티커` : "";
       const photo = diaryPhotoDates.has(date) ? ", 사진 있음" : "";
-      button.setAttribute("aria-label", `${button.getAttribute("aria-label")}${record}${decoration}${photo}`);
+      button.setAttribute("aria-label", `${button.getAttribute("aria-label")}${record}${handwriting}${decoration}${photo}`);
     }
     button.append(day);
     if (planLabel.textContent) button.append(planLabel);
@@ -9866,18 +9926,22 @@ function createDayPageEntry({ dateKey, memory, turns, todayKey }) {
   }
 
   const note = String(memory?.note || "").trim();
+  const ink = window.DiaryInk?.preview(memory?.ink);
   const noteBlock = document.createElement("div");
-  noteBlock.className = note ? "day-page-note" : "day-page-note is-empty";
+  noteBlock.className = note || ink ? "day-page-note" : "day-page-note is-empty";
   // 다이어리를 아예 쓰지 않은 날에는 "한 줄 기록" 딱지를 붙이지 않는다 — 없는 것에 이름표를 달면 빈 칸처럼 읽힌다.
   if (memory) {
     const noteLabel = document.createElement("small");
-    noteLabel.textContent = "한 줄 기록";
+    noteLabel.textContent = ink ? (note ? "글과 손글씨" : "손글씨") : "한 줄 기록";
     noteBlock.append(noteLabel);
   }
-  const noteText = document.createElement("p");
-  noteText.textContent = note
-    || (memory ? "이 날은 마음만 남겼어요." : "이 날은 다이어리를 쓰지 않았어요. 올리와 나눈 이야기만 남아 있어요.");
-  noteBlock.append(noteText);
+  if (note || !ink) {
+    const noteText = document.createElement("p");
+    noteText.textContent = note
+      || (memory ? "이 날은 마음만 남겼어요." : "이 날은 다이어리를 쓰지 않았어요. 올리와 나눈 이야기만 남아 있어요.");
+    noteBlock.append(noteText);
+  }
+  if (ink) noteBlock.append(ink);
   const stickers = normalizeDiaryLayout(memory).filter((piece) => piece.sticker);
   if (stickers.length) {
     const strip = document.createElement("div");
@@ -10240,7 +10304,9 @@ function collectDiaryBookData(monthKey) {
   const memoriesByDate = new Map();
   for (const memory of getExecutionState().dailyMemories || []) {
     const key = memoryDateKey(memory);
-    if (diaryBookMonthOf(key) === monthKey) memoriesByDate.set(key, memory);
+    if (diaryBookMonthOf(key) === monthKey && (!memory.autoCreated || !memoriesByDate.has(key))) {
+      memoriesByDate.set(key, memory);
+    }
   }
   const chatByDate = new Map();
   for (const [dateKey, turns] of Object.entries(readChatLog().days)) {
@@ -10501,6 +10567,8 @@ function buildDiaryBookPages(book) {
     if (day.memory?.title && day.memory.title !== "오늘의 한 장") appendBookLine(entry, "h3", "", day.memory.title);
     const note = String(day.memory?.note || "").trim();
     if (note) appendBookLine(entry, "p", "book-day-note", note);
+    const ink = window.DiaryInk?.preview(day.memory?.ink);
+    if (ink) entry.append(ink);
     if (day.turns.length) {
       const talk = document.createElement("div");
       talk.className = "book-day-talk";
@@ -10761,7 +10829,7 @@ function renderMemoryCards({ selectedCompletion }) {
   document.querySelector("#diaryComposeDate").textContent = formatDayPageDate(date);
   setDiaryIllustration(document.getElementById("diaryDayArt"), date);
   const storageNote = document.querySelector("#diaryStorageNote");
-  storageNote.replaceChildren(document.createTextNode(authUiState.user ? "글과 할 일은 내 계정에 저장돼요. 사진은 이 브라우저에 보관돼요." : "지금 쓴 기록은 이 브라우저에 저장돼요. "));
+  storageNote.replaceChildren(document.createTextNode(authUiState.user ? "글과 손글씨, 할 일은 내 계정에 저장돼요. 사진은 이 브라우저에 보관돼요." : "지금 쓴 기록은 이 브라우저에 저장돼요. "));
   if (!authUiState.user) {
     const login = document.createElement("button");
     login.type = "button";
@@ -10783,6 +10851,7 @@ function renderMemoryCards({ selectedCompletion }) {
   applyMoodSelectionToForm(formMemory);
   if (memoryTitle) memoryTitle.value = formMemory?.title || "";
   if (memoryNote) memoryNote.value = formMemory?.note || "";
+  window.DiaryInk?.set(formMemory?.ink, draftKey);
   if (memoryObstacle) memoryObstacle.value = formMemory?.obstacle || "none";
   if (memoryNextStep) memoryNextStep.value = formMemory?.nextStep || "";
   memoryPaper.value = diaryPapers.includes(formMemory?.paper) ? formMemory.paper : "cream";
@@ -10854,7 +10923,7 @@ function renderMemoryCards({ selectedCompletion }) {
 
       const note = document.createElement("p");
       note.className = "memory-note";
-      note.textContent = memory.note || memory.autoSummary || "글로 남기지는 않았지만, 오늘의 감정과 실행을 한 장의 기억으로 저장했어요.";
+      note.textContent = memory.note || (memory.ink?.length ? "손글씨 기록" : memory.autoSummary || "글로 남기지는 않았지만, 오늘의 감정과 실행을 한 장의 기억으로 저장했어요.");
 
       const nextStep = document.createElement("div");
       nextStep.className = "diary-next-step";
@@ -11179,6 +11248,11 @@ memoryForm?.addEventListener("submit", (event) => {
     createdAt: existing?.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString(),
   };
   delete memory.sticker;
+  if (window.DiaryInk) {
+    const ink = window.DiaryInk.get();
+    if (ink.length) memory.ink = ink;
+    else delete memory.ink;
+  }
   bundle.state.dailyMemories = [...bundle.state.dailyMemories.filter((item) => item.id !== memory.id), memory];
   try { savePlanBundleState(bundle.state); }
   catch (error) {
@@ -11214,7 +11288,7 @@ memoryList?.addEventListener("click", (event) => {
   if (deleteButton) {
     const state = getExecutionState();
     const memory = (state.dailyMemories || []).find((item) => item.id === deleteButton.dataset.memoryDelete);
-    if (!memory || !window.confirm(`“${memory.title || formatMemoryDate(memory.createdAt)}” 글·감정 기록을 지울까요? 사진은 사진 영역에서 별도로 지울 수 있어요.`)) return;
+    if (!memory || !window.confirm(`“${memory.title || formatMemoryDate(memory.createdAt)}”${memory.ink?.length ? " 글·손글씨·감정 기록" : " 글·감정 기록"}을 지울까요? 사진은 사진 영역에서 별도로 지울 수 있어요.`)) return;
     state.dailyMemories = (state.dailyMemories || []).filter((item) => item.id !== memory.id);
     try { savePlanBundleState(state); }
     catch (error) { showToast(error.message || "기록을 지우지 못했어요."); return; }

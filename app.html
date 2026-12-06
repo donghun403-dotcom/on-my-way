@@ -748,11 +748,18 @@
             <img id="diaryDayArt" class="diary-plate" width="1080" height="608" alt="" decoding="async" />
           </header>
           <form class="memory-compose-card" id="memoryForm">
+            <div class="diary-ink-tools" id="diaryInkTools" role="group" aria-label="손글씨 도구" hidden>
+              <button type="button" id="diaryTypeMode">키보드로 쓰기</button>
+              <button type="button" id="diaryInkEraser" aria-pressed="false">지우개</button>
+              <button type="button" id="diaryInkUndo" disabled>되돌리기</button>
+            </div>
             <div class="diary-lined-paper" id="diaryPaperSurface">
               <label class="sr-only" for="memoryNote">이날의 기록</label>
               <textarea id="memoryNote" rows="5" maxlength="500" placeholder="오늘을 한 줄로 남겨보세요."></textarea>
+              <svg id="diaryInkCanvas" viewBox="0 0 1000 750" role="img" aria-label="다이어리 손글씨" hidden></svg>
               <div id="diaryStickerPreview" class="diary-placements" role="group" aria-label="종이에 붙인 스티커와 사진" hidden></div>
             </div>
+            <p id="diaryInkStatus" class="diary-ink-status" role="status"></p>
             <p class="diary-placement-hint" id="diaryPlacementHint" hidden>끌어서 옮기고 두 손가락으로 크기와 각도를 조절해요. 배치한 뒤 기록을 저장하세요.</p>
             <div class="diary-placement-tools" id="diaryPlacementTools" role="group" aria-label="선택한 꾸미기 조정" hidden>
               <button type="button" data-placement-action="smaller" aria-label="크기 줄이기">−</button>
@@ -762,6 +769,7 @@
               <button type="button" data-placement-action="remove" aria-label="선택한 꾸미기 제거">제거</button>
             </div>
             <div class="diary-writing-actions">
+              <button id="diaryPenMode" type="button" aria-pressed="false" aria-controls="diaryInkCanvas diaryInkTools">손글씨</button>
               <button id="diaryOpenExtras" type="button" aria-haspopup="dialog" aria-controls="diaryExtras">꾸미기 · 사진</button>
               <button class="save-memory-button" id="memorySaveButton" type="submit"><span>기록 저장</span></button>
             </div>
@@ -1268,6 +1276,7 @@
          못 읽어도 앱은 돌아간다 — script.js가 없으면 샘플 진입점을 감춘다. -->
     <script src="sample-diary-book.js"></script>
     <script src="diary-photos.js"></script>
+    <script src="diary-ink.js"></script>
     <script src="script.js"></script>
     <script>
       // View switching for the tabbed app shell.
@@ -1359,7 +1368,7 @@
           if (document.body.classList.contains("sheet-open")) return true;
           if (document.querySelector("dialog[open], .is-reordering")) return true;
           if (!(target instanceof Element)) return false;
-          if (target.closest("input[type='range'], [data-mode='priority'] .task-row, .diary-placement")) return true;
+          if (target.closest("input[type='range'], [data-mode='priority'] .task-row, .diary-placement, #diaryInkCanvas")) return true;
           return scrollsHorizontally(target);
         }
 

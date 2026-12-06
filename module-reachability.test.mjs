@@ -19,6 +19,7 @@ const ENTRIES = [
   "sample-diary-book.js",
   "account-delete.js",
   "diary-photos.js",   // app.html / delete-account.html의 사진 저장소
+  "diary-ink.js",      // app.html의 손글씨 편집기
   "scripts/deploy-production.cjs",
 ];
 

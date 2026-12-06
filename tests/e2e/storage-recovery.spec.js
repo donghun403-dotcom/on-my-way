@@ -89,6 +89,40 @@ test("정상 v3 상태는 첫 읽기에 원문을 유지하고 명시적 변경 
   expect((await page.evaluate(() => getExecutionState())).dailyMemories).toHaveLength(1);
 });
 
+test("손글씨 압축은 점과 좌표 경계, 기존 글과 같은 날의 자동 기록을 보존한다", async ({ page }) => {
+  await prepareApp(page);
+  await page.goto("/app.html?tab=memory");
+  await waitForAppReady(page);
+  const strokes = [[0, 0], [1000, 750, 0, 0, 1000, 750], [15, 16, 47, 48, 559, 560, 47, 48]];
+  const result = await page.evaluate((ink) => {
+    const state = getExecutionState();
+    const date = getTodayKey();
+    state.dailyMemories = [
+      { id: "manual-ink", diaryDate: date, ink, note: "함께 쓴 글" },
+      { id: "auto", diaryDate: date, autoCreated: true, note: "완료 기록" },
+      { id: "legacy", diaryDate: shiftDateKey(date, -1), note: "이전 글" },
+    ];
+    saveExecutionState(state);
+    const raw = JSON.parse(localStorage.getItem("omwExecutionState")).completionLedger.m;
+    const imported = diaryFromSnapshot(captureServerSyncState()).dailyMemories;
+    return {
+      stored: raw.find((entry) => entry.id === "manual-ink").ink,
+      decoded: getExecutionState().dailyMemories,
+      importedInk: imported.find((entry) => entry.id === "manual-ink").ink,
+      bookInk: collectDiaryBookData(date.slice(0, 7)).days.find((day) => day.dateKey === date).memory.ink,
+    };
+  }, strokes);
+  expect(typeof result.stored).toBe("string");
+  expect(result.decoded).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: "manual-ink", ink: strokes, note: "함께 쓴 글" }),
+    expect.objectContaining({ id: "auto", autoCreated: true }),
+    expect.objectContaining({ id: "legacy", note: "이전 글" }),
+  ]));
+  expect(result.decoded.find((entry) => entry.id === "legacy")).not.toHaveProperty("ink");
+  expect(result.importedInk).toEqual(strokes);
+  expect(result.bookInk).toEqual(strokes);
+});
+
 test("account changes isolate local plans and restore only the matching account", async ({ page }) => {
   await mockExternalAssets(page);
   await page.goto("/app.html?tab=today");
