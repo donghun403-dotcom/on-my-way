@@ -143,6 +143,17 @@
 - 배포된 웹에서 Google OAuth 계정 선택까지 정상 이동했다. 현재 브라우저의 Google 계정이 로그아웃되어 실제 로그인·Toss 카드 등록·승인·해지 검증은 사용자 로그인 후 계속한다. 운영 활성화는 신규 계약/기존 계약 확인 및 운영 심사 완료 이후 진행한다.
 - 로그는 `.codex-artifacts/web-primary/`에 저장하고 배포 에셋에서 제외했다. 소스는 `codex/web-primary` 브랜치에 보관한다. PR·운영 배포·실결제는 미수행이며, 다음 재개 지점은 테스트 웹 Google 로그인과 운영 상점 신청 정보 확인이다.
 
+## Play 구독을 Pro 권한·크레딧에 연결 (2026-11-23)
+
+- 발견: `/api/billing/google/verify`는 `entitlements` 행만 쓰고 회원 레코드를 건드리지 않아, Play에서 결제해도 `resolveEffectivePlan`이 계속 `expired`로 판정했다(초안 §6 미연결). 실결제 0건이라 피해 사례는 없다. 원장도 달력 월 1회만 지급해서, 달 중간 구독자는 다음 달 1일까지 Pro 크레딧을 받지 못했다(관리자 무상 Pro도 같았다).
+- 플랜: `applyStoreEntitlement`(`auth-service.mjs`)가 verify와 RTDN 때 권한을 회원 레코드에 비춘다 — `plan: "pro"`, `billingStore: "google"`, `subscriptionStatus`=스토어 상태, `currentPeriodEnd`=구글 만료 시각. RTDN은 subscriptionsv2를 다시 조회해 새 만료 시각을 받고, 조회가 실패하면 통보 상태로 반영한다. 권한이 없으면(on_hold·paused·expired·revoked) 지금 Pro를 준 바로 그 구독(`billingEntitlementId`)일 때만 `expired`로 내린다 — 늦게 온 지난 구매의 통보나 관리자 무상 Pro는 내리지 않는다. `resolveEffectivePlan`은 바꾸지 않았다.
+- 크레딧(사용자 결정: 월 1회 Pro 보충): `energy-ledger.mjs`의 `applyLazyGrant`가, 그 달 지급이 Pro가 아니었으면 plan `pro`를 처음 보는 접근에 정기 잔량을 Pro 250으로 바꿔 채운다. 새 필드 `lastGrantPlan`(RESET_DISPOSITION `rebuilt`)으로 계정당 달력 월 1회만 채운다 — 같은 달 환불 → 재구매나 결제 복구로는 다시 채워지지 않는다. 이 필드가 없던 기존 레코드는 그 달 지급 거래의 플랜을 읽어 채우므로, 이미 Pro인 계정은 배포만으로 다시 채워지지 않는다(main #114가 먼저 반영한 보완).
+- `/api/billing/cancel`은 Play 구독자에게 409와 Google Play 해지 안내를 돌려주고 상태를 바꾸지 않는다. 그대로 두면 우리 기록만 '해지'로 바뀌고 구글 청구는 계속됐을 것이다. 앱은 서버 메시지를 토스트로 보여 주므로 새 빌드 없이 적용된다.
+- 검증: 재현 테스트(verify 성공 후 `/api/auth/me`가 `expired`)가 실패 → 통과. 갱신 통보 재조회, 만료 통보 하향, 다른 구독 통보 무시, 해지 409, 원장 보충 3건을 추가했다. `node --test *.test.mjs` 515개 통과. E2E와 실결제(라이선스 테스터)는 실행하지 않았다.
+- [확인 필요] grace 중 구글이 `expiryTime`을 유예 종료까지 늘려 주는지 라이선스 테스터 결제로 확인해야 한다. 늘려 주지 않으면 유예 중에 Pro가 먼저 끝난다. 운영에 `GOOGLE_RTDN_PUSH_TOKEN`과 Pub/Sub 푸시가 연결됐는지도 확인해야 한다 — 없으면 갱신은 앱 실행 시 구매 복원(verify)으로만 반영된다.
+- 남은 것: 앱 마이페이지 '구독 해지' 버튼을 Play 구독 관리 링크로 바꾸기(새 빌드 필요), Play 구독자의 계정 탈퇴 시 구글 구독 해지 안내. 커밋·배포는 하지 않았다.
+- 2026-12-05 main(#114, 웹 중심 전환·웹 토스 결제 재개)과 병합: 원장 변경은 main에 이미 같은 내용과 기존 Pro 보호가 들어가 있어 main 쪽을 그대로 썼다. 해지 라우트는 Play 안내와 main의 결제 확인 중 409를 둘 다 둔다. 토스 결제가 성공하면 `billingStore`·`billingEntitlementId`를 비운다 — Play 구독을 끝내고 웹에서 다시 결제한 회원이 해지를 Play로 안내받거나(토스 청구는 계속) 지난 Play 구독의 늦은 만료 통보로 내려가지 않게 한다. 남은 경계: 토스 Pro 회원이 앱에서 Play로도 구매하면 두 곳이 모두 청구할 수 있다(어느 쪽을 우선할지 제품 결정 필요).
+
 ## Google Play 등록정보 개선 실행 (2026-09-24)
 
 - 사용자 전권 위임에 따라 공개 개인정보 처리방침의 결제 처리 안내를 Google Play 구매 검증 흐름으로 정정하고, 동기화 기기 식별값과 AI 응답 저장/외부 보존의 차이를 명시했다. 실제 수집·보존 동작이나 가격·체험 정책을 변경한 것은 아니다.
