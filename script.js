@@ -10890,6 +10890,14 @@ diaryStickerPreview?.addEventListener("click", (event) => {
   const button = event.target.closest("[data-diary-piece]");
   if (button) selectDiaryPiece(button.dataset.diaryPiece);
 });
+// iOS의 기본 화면 확대가 다이어리 위의 두 손가락 입력을 가져가지 않게 한다.
+for (const type of ["touchstart", "touchmove"]) {
+  diaryPaperSurface?.addEventListener(type, (event) => {
+    if (event.cancelable && (diaryDrag?.type === "touch" || event.target.closest("[data-diary-piece]"))) {
+      event.preventDefault();
+    }
+  }, { passive: false });
+}
 diaryPaperSurface?.addEventListener("pointerdown", (event) => {
   if (event.button !== 0 || memoryForm.dataset.draftKey !== diaryDraftKey()) return;
   const point = { x: event.clientX, y: event.clientY };

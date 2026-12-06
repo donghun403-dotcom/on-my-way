@@ -244,6 +244,8 @@ test("두 손가락으로 스티커와 사진의 크기와 각도를 바로 바�
     const second = { id: 2, x: first.x, y: first.y - distance };
     const startSize = Number.parseFloat(await style(piece, "--piece-size"));
     const startAngle = Number.parseFloat(await style(piece, "--piece-angle"));
+    const graphicWidth = () => piece.locator("img").evaluate((img) => img.offsetWidth);
+    const initialGraphicWidth = await graphicWidth();
     const initialZoom = await page.evaluate(() => visualViewport.scale);
     await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [first] });
     await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [first, second] });
@@ -258,15 +260,15 @@ test("두 손가락으로 스티커와 사진의 크기와 각도를 바로 바�
     });
     await expect.poll(async () => Math.abs(Number.parseFloat(await style(piece, "--piece-size")) - startSize * ratio)).toBeLessThan(1);
     await expect.poll(async () => Math.abs(Number.parseFloat(await style(piece, "--piece-angle")) - startAngle - turn)).toBeLessThan(3);
-    const resized = await piece.boundingBox();
-    expect(Math.sign(resized.width - width)).toBe(Math.sign(ratio - 1));
+    expect(Math.sign(await graphicWidth() - initialGraphicWidth)).toBe(Math.sign(ratio - 1));
+    expect((await piece.boundingBox()).width).toBeGreaterThanOrEqual(44);
     await session.send("Input.dispatchTouchEvent", { type: cancel ? "touchCancel" : "touchEnd", touchPoints: [] });
     await expect(piece).not.toHaveClass(/is-dragging/);
     expect(await page.evaluate(() => visualViewport.scale)).toBe(initialZoom);
   };
 
   await pinch(sticker, { ratio: 1.6, turn: -30 });
-  await pinch(photo, { ratio: 0.75, turn: 42 });
+  await pinch(photo, { ratio: 0.55, turn: 42 });
   const stickerSize = await style(sticker, "--piece-size");
   const stickerAngle = await style(sticker, "--piece-angle");
   const photoSize = await style(photo, "--piece-size");
