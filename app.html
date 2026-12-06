@@ -557,7 +557,6 @@
       <div class="app-view is-active" id="view-memory" data-view="memory" data-diary-page="day" role="tabpanel" aria-labelledby="tab-memory">
         <header class="diary-header">
           <div class="diary-brand">
-            <img src="assets/diary-stickers/glad.webp" alt="" width="48" height="48" />
             <h1>나의 다이어리</h1>
             <button type="button" id="diaryJumpToday" aria-controls="calendarDayDetail">오늘 할 일</button>
           </div>
@@ -581,6 +580,7 @@
               <button type="button" id="diaryOpenToday">오늘</button>
               <button type="button" data-diary-day-step="1" aria-label="다음 날짜">›</button>
             </div>
+            <img class="diary-plate" src="assets/diary-ollie-rich.webp" width="1080" height="608" alt="풀밭에서 일기를 쓰는 올리와 그 곁의 리치" decoding="async" />
           </header>
           <form class="memory-compose-card" id="memoryForm">
             <div class="diary-lined-paper" id="diaryPaperSurface">
@@ -657,10 +657,13 @@
           <p class="diary-storage-note" id="diaryStorageNote"></p>
         </section>
 
+        <div class="diary-leaf diary-month-art" data-diary-panel="calendar" hidden>
+          <img class="diary-plate" src="assets/diary-ollie-rich.webp" width="1080" height="608" alt="함께 일기를 쓰는 올리와 리치의 수채화" decoding="async" />
+        </div>
         <section class="diary-leaf schedule-calendar-card" id="diaryCalendarPanel" aria-labelledby="calendarMonthTitle" data-diary-panel="calendar" hidden>
           <div class="card-title compact">
             <div>
-              <h2 id="calendarMonthTitle">이번 달</h2>
+              <h2 id="calendarMonthTitle"><span id="diaryCalendarYear"></span> <span id="diaryCalendarMonth">이번 달</span></h2>
               <span id="calendarSummary">날짜를 누르면 그날 일정이 열려요</span>
             </div>
             <div class="calendar-head-actions">
