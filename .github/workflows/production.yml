@@ -15,7 +15,7 @@ permissions:
 jobs:
   validate-and-deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 50
     environment: production
     env:
       PRODUCTION_ORIGIN: https://onmyway.olivenrich.com
