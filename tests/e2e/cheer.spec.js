@@ -10,6 +10,7 @@ const {
 
 /* 오늘 계획을 한 번에 완료해 축하 치어링을 발화시킨다. */
 async function completeToday(page) {
+  await page.locator("#todayTools > summary").click();
   await page.locator("#completeTodayButton").click();
 }
 

@@ -97,7 +97,8 @@ test("날짜가 바뀌면 Today는 실제 계획 일차로 이동하고 Plan의 
   // 달력은 실제 오늘을 선택하고 계획 관리의 선택일은 바꾸지 않는다.
   await expect(page.locator(".calendar-day.selected")).toHaveAttribute("data-day", String(fixture.expectedTodayDay));
   expect(await page.evaluate(() => getExecutionState().selectedDay)).toBe(fixture.selectedDay);
-  await page.locator("#tab-today").click();
+  await page.locator("#tab-memory").click();
+  await page.locator("#todayTools > summary").click();
   await page.locator("#openPlanAdjustButton").click();
   expect(await page.evaluate(() => activePlanAdjustAnchorDay)).toBe(fixture.expectedTodayDay);
   diagnostics.expectClean();
@@ -142,6 +143,7 @@ test("완료, 해제, 재완료에도 XP와 완료 기록이 중복되지 않는
   const diagnostics = monitorPage(page);
   await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
+  await page.locator("#todayTools > summary").click();
   await page.locator("#completeTodayButton").click();
   const rewarded = await readStored(page, "omwCompanionState");
   const firstState = await page.evaluate(() => getExecutionState());
@@ -396,7 +398,7 @@ test("모바일 첫 화면은 오늘의 한 걸음과 CTA를 우선하고 가로
     await expect(page.locator("#startFocusButton")).toBeVisible();
     const cta = await page.locator("#startFocusButton").boundingBox();
     expect(cta.y + cta.height).toBeLessThanOrEqual(viewport.height);
-    await expect(page.locator(".execution-tabbar .tab")).toHaveCount(4);
+    await expect(page.locator(".execution-tabbar .tab")).toHaveCount(3);
   }
 });
 
@@ -428,8 +430,6 @@ test("앱은 다이어리에서 열리고 좌우 스와이프와 마지막 탭�
   await swipeView(page, "right");
   await expect(page.locator("#tab-memory")).toHaveAttribute("aria-selected", "true");
   await swipeView(page, "left");
-  await expect(page.locator("#tab-today")).toHaveAttribute("aria-selected", "true");
-  await swipeView(page, "left");
   await expect(page.locator("#tab-plan")).toHaveAttribute("aria-selected", "true");
   await swipeView(page, "left");
   await expect(page.locator("#tab-mate")).toHaveAttribute("aria-selected", "true");
@@ -451,7 +451,7 @@ test("시트가 열려 있으면 스와이프로 탭이 바뀌지 않는다", as
   await page.locator("#addTodayScheduleButton").click();
   await expect(page.locator("#addScheduleSheet")).toBeVisible();
   await swipeView(page, "left");
-  await expect(page.locator("#tab-today")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#tab-memory")).toHaveAttribute("aria-selected", "true");
   await expect(page.locator("#addScheduleSheet")).toBeVisible();
 });
 
@@ -594,7 +594,7 @@ test("반복 일정 범위 편집은 변경 개수를 미리 보여준 뒤에만
 
 /* 예전에는 완료 순간에 별빛만 쏟아지고, 올리의 축하는 올리 탭까지 가야 보였다.
    이제는 완료한 그 자리에서 올리가 잠깐 나타나 도장을 찍는다. */
-test("일정을 완료하면 오늘 탭에서 올리가 직접 축하하고 잠시 뒤 사라진다", async ({ page }) => {
+test("다이어리에서 오늘 일정을 완료하면 올리가 직접 축하하고 잠시 뒤 사라진다", async ({ page }) => {
   const diagnostics = monitorPage(page);
   await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
@@ -627,6 +627,7 @@ test("하루를 모두 완료하면 완주 도장으로 축하한다", async ({ 
   await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
 
+  await page.locator("#todayTools > summary").click();
   await page.locator("#completeTodayButton").click();
   await expect(page.locator("#ollieCelebration")).toBeVisible();
   await expect(page.locator("#ollieCelebrationStamp")).toHaveText("오늘 완주");

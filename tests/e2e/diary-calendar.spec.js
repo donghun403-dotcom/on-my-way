@@ -25,7 +25,7 @@ test("첫 화면은 다이어리이며 명시한 탭과 마지막 탭은 유지�
   await expect(page.locator(".execution-tabbar .tab").first()).toHaveAttribute("id", "tab-memory");
   await expect(page.locator("#diaryCalendarPanel")).toBeHidden();
   await expect(page.locator("#recordsPanel")).toBeHidden();
-  await expect(page.locator("#calendarDayDetailList input").first()).toBeVisible();
+  await expect(page.locator("#calendarDayDetail input[type=checkbox]").first()).toBeVisible();
   await expectNoHorizontalOverflow(page);
   await page.screenshot({ path: testInfo.outputPath("diary-calendar.png"), fullPage: false });
   await page.locator("#diaryOpenCalendar").click();
@@ -41,7 +41,7 @@ test("첫 화면은 다이어리이며 명시한 탭과 마지막 탭은 유지�
   await waitForAppReady(page);
   await expect(page.locator("#tab-memory")).toHaveAttribute("aria-selected", "true");
   await page.locator("#tab-memory").press("ArrowRight");
-  await expect(page.locator("#tab-today")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#tab-plan")).toHaveAttribute("aria-selected", "true");
   diagnostics.expectClean();
 });
 
@@ -57,7 +57,7 @@ test("일정 체크는 기존 완료 이력과 연결되고 글·감정·꾸미�
   await page.locator("#diaryMoreStickers > summary").click();
   await page.locator("[data-diary-sticker='🌱']").click();
   await page.locator("#diaryCloseExtras").click();
-  const check = page.locator("[data-diary-task]").first();
+  const check = page.locator("#executionChecklist .execution-check").first();
   await check.check();
   const count = await page.evaluate(() => getExecutionState().completedLog.length);
   expect(count).toBe(1);
@@ -73,9 +73,9 @@ test("일정 체크는 기존 완료 이력과 연결되고 글·감정·꾸미�
   await expect(page.locator("#memoryNote")).toHaveValue("산책을 마치니 기분이 가벼워졌다.");
   await expect(page.locator("#memoryPaper")).toHaveValue("mint");
   await expect(page.locator("#diaryStickerPreview").getByRole("img", { name: "작은 시작 스티커" })).toBeVisible();
-  await expect(page.locator("#diaryWriteCard")).toHaveCSS("background-color", "rgb(237, 245, 236)");
+  await expect(page.locator("#diaryWriteCard")).toHaveCSS("background-color", "rgb(239, 250, 245)");
   await page.locator("#diaryWriteCard").screenshot({ path: testInfo.outputPath("diary-entry.png") });
-  await page.locator("#tab-today").click();
+  await page.locator("#tab-memory").click();
   await expect(page.locator(".execution-check").first()).toBeChecked();
   diagnostics.expectClean();
 });
@@ -87,6 +87,8 @@ test("날짜별 글·초안과 계획 일정의 체크 상태를 따로 유지�
   await page.locator("#diaryOpenCalendar").click();
   await page.locator("[data-date='2026-12-04']").click();
   await expect(page.locator("#diaryScheduleEmpty")).toBeVisible();
+  await expect(page.locator("#view-today")).toBeHidden();
+  await expect(page.locator("#diaryFocusAction")).toBeHidden();
   await page.locator("#diaryWriteSelected").click();
   await expect(page.locator("#memoryNote")).toHaveValue("");
   await page.locator("#memoryNote").fill("일정이 없던 어제의 기록");
@@ -103,7 +105,7 @@ test("날짜별 글·초안과 계획 일정의 체크 상태를 따로 유지�
   await expect(task).toBeChecked();
   await expect(page.locator("#calendarDayDetailMeta")).toContainText("1개 완료");
   await page.locator("#currentCalendarMonth").click();
-  await expect(page.locator("[data-diary-task]").first()).not.toBeChecked();
+  await expect(page.locator("#executionChecklist .execution-check").first()).not.toBeChecked();
   await page.reload({ waitUntil: "domcontentloaded" });
   await waitForAppReady(page);
   await page.getByRole("button", { name: "다음 날짜", exact: true }).click();
@@ -151,10 +153,13 @@ test("달력은 일정 있는 날을 구분하고 선택한 날짜의 일정만 
   await expect(date("2026-12-04")).toHaveClass(/done/);
   await expect(date("2026-12-04").locator(".diary-calendar-count")).toHaveText("일정 1");
   await date(today).click();
-  await expect(list.locator("li")).toHaveCount(2);
-  await expect(list).toContainText("09:00오늘 독서");
-  await expect(list).toContainText("18:30오늘 운동");
-  await expect(list.locator("input:checked")).toHaveCount(0);
+  const planned = page.locator("#calendarDayDetail #executionChecklist");
+  await expect(list.locator("li")).toHaveCount(0);
+  await expect(planned.getByRole("checkbox")).toHaveCount(2);
+  await expect(planned.getByRole("checkbox", { name: "오늘 독서" })).not.toBeChecked();
+  await expect(planned.getByRole("checkbox", { name: "오늘 운동" })).not.toBeChecked();
+  await expect(planned.locator("[data-task-time]").first()).toHaveValue("09:00");
+  await expect(planned.locator("[data-task-time]").last()).toHaveValue("18:30");
   await page.locator("#calendarDayDetail").screenshot({ path: testInfo.outputPath("selected-date.png") });
   await date("2026-12-06").click();
   await expect(list.locator("li")).toHaveCount(0);
@@ -172,6 +177,34 @@ test("달력은 일정 있는 날을 구분하고 선택한 날짜의 일정만 
   await expect(list.locator("li")).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
   diagnostics.expectClean();
+});
+
+test("오늘의 계획과 직접 쓴 할 일을 한 번씩 세고 집중 완료를 같은 날짜에 저장한다", async ({ page }) => {
+  await page.goto("/app.html?tab=today");
+  await waitForAppReady(page);
+  const planned = page.locator("#executionChecklist .execution-check");
+  const count = await planned.count();
+  expect(count).toBeGreaterThan(0);
+  await page.locator("#diaryTaskText").fill("동네 책방 들르기");
+  await page.locator("#diaryTaskForm button").click();
+  await expect(page.locator("#diaryTaskProgress")).toHaveJSProperty("max", count + 1);
+  await expect(page.locator("#calendarDayDetail input[type=checkbox]")).toHaveCount(count + 1);
+  await page.locator("#todayTools > summary").click();
+  await page.locator("#completeTodayButton").click();
+  await expect(page.locator("#diaryTaskProgress")).toHaveJSProperty("value", count);
+  await expect(page.locator("#focusTaskTitle")).toHaveText("동네 책방 들르기");
+  await page.locator("#startFocusButton").click();
+  await page.locator("#finishFocusButton").click();
+  await page.reload();
+  await waitForAppReady(page);
+  await expect(page.locator("#diaryTaskProgress")).toHaveJSProperty("value", count + 1);
+  await expect(page.locator("#diaryFocusAction")).toBeHidden();
+  await page.clock.setFixedTime(new Date("2026-12-20T03:00:00Z"));
+  await page.reload();
+  await waitForAppReady(page);
+  await expect(page.locator("#diaryScheduleEmpty")).toBeVisible();
+  await expect(planned).toHaveCount(0);
+  await expect(page.locator("#view-today")).toBeHidden();
 });
 
 test("사진을 새로고침 후 복원하고 날짜·계정별 분리 및 삭제를 보장한다", async ({ page }) => {

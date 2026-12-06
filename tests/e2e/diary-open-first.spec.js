@@ -393,3 +393,33 @@ test("사진만 남겨도 로그인 때 가져오기를 제안하고 사진 한�
   await waitForNewAppReady(page, token);
   expect(await page.evaluate(async () => (await DiaryPhotos.read(diaryScope(), "2026-12-05")).length)).toBe(1);
 });
+
+test("목표가 없어도 오늘 할 일에서 집중하고 기존 오늘 바로가기로 돌아올 수 있다", async ({ page }) => {
+  await page.goto("/app.html?tab=today");
+  await waitForAppReady(page);
+  await expect(page.getByRole("tab", { selected: true })).toHaveAttribute("id", "tab-memory");
+  await expect(page.locator("#calendarDayDetailTitle")).toBeInViewport();
+  await expect(page.locator("#diaryFocusAction")).toBeHidden();
+  await page.locator("#diaryTaskText").fill("책 5분 읽기");
+  await page.locator("#diaryTaskForm button").click();
+  await expect(page.locator("#focusTaskTitle")).toHaveText("책 5분 읽기");
+  await page.locator("#startFocusButton").click();
+  await expect(page.locator("#focusModeTitle")).toHaveText("책 5분 읽기");
+  await page.locator("#finishFocusButton").click();
+  await expect(page.locator("[data-diary-quick-task]")).toBeChecked();
+  await expect(page.locator("#diaryTaskProgress")).toHaveJSProperty("value", 1);
+  await expect(page.locator("#diaryFocusAction")).toBeHidden();
+  await page.getByRole("button", { name: "다음 날짜", exact: true }).click();
+  await expect(page.locator("#calendarDayDetail")).toHaveAttribute("data-date", "2026-12-06");
+  await expect(page.locator("#diaryTaskProgress")).toBeHidden();
+  await page.locator("#diaryJumpToday").click();
+  await expect(page.locator("#calendarDayDetailTitle")).toBeFocused();
+  await expect(page.locator("[data-diary-quick-task]")).toBeChecked();
+  await page.evaluate(() => sessionStorage.setItem("onmyway.activeView", "today"));
+  await page.reload();
+  await waitForAppReady(page);
+  await expect(page.locator("#tab-memory")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#calendarDayDetailTitle")).toBeInViewport();
+  expect(await page.evaluate(() => sessionStorage.getItem("onmyway.activeView"))).toBe("memory");
+  await expect(page.locator("[data-diary-quick-task]")).toBeChecked();
+});

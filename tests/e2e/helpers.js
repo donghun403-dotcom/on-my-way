@@ -189,7 +189,7 @@ async function prepareApp(page, storage = {}) {
     ({ plan, overrides }) => {
       if (sessionStorage.getItem("__omw_e2e_seeded") === "true") return;
       localStorage.clear();
-      localStorage.setItem("omwExecutionPlan", JSON.stringify(plan));
+      localStorage.setItem("omwExecutionPlan", JSON.stringify({ ...plan, createdAt: new Date().toISOString() }));
       for (const [key, value] of Object.entries(overrides)) {
         if (value === undefined) continue;
         localStorage.setItem(key, typeof value === "string" ? value : JSON.stringify(value));
