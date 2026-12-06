@@ -7023,6 +7023,32 @@ const diarySymbolStickers = {
 };
 
 function getDiaryDate() { return diarySelectedDate || getTodayKey(); }
+
+// 2027년 5월과 월별 삽화가 없는 기간에는 기존 봄 소풍 삽화를 사용한다.
+const diaryMonthScenes = {
+  "2026-12": "목도리를 두르고 첫눈을 맞는 올리와 리치",
+  "2027-01": "새해 해돋이를 바라보는 올리와 리치",
+  "2027-02": "겨울 하늘에 연을 날리는 올리와 리치",
+  "2027-03": "봄 모종을 심는 올리와 리치",
+  "2027-04": "벚꽃 아래에서 봄을 즐기는 올리와 리치",
+  "2027-06": "비 오는 날 수국 곁에 선 올리와 리치",
+  "2027-07": "바닷가에서 조개껍데기를 모으는 올리와 리치",
+  "2027-08": "여름밤 별똥별을 바라보는 올리와 리치",
+  "2027-09": "가을 보름달을 바라보는 올리와 리치",
+  "2027-10": "물든 단풍을 즐기는 올리와 리치",
+  "2027-11": "따끈한 군고구마를 나누는 올리와 리치",
+  "2027-12": "연말 트리를 꾸미는 올리와 리치",
+};
+
+function setDiaryIllustration(image, date) {
+  const month = date.slice(0, 7);
+  const scene = diaryMonthScenes[month];
+  const src = scene ? `assets/diary-months/${month}.webp` : "assets/diary-ollie-rich.webp";
+  if (image.getAttribute("src") === src) return;
+  image.alt = scene || "풀밭에서 일기를 쓰는 올리와 그 곁의 리치";
+  image.src = src;
+}
+
 function normalizeDiaryTasks(value) {
   if (!isPlainObject(value)) return {};
   return Object.fromEntries(Object.entries(value)
@@ -8984,6 +9010,7 @@ function renderCalendar(schedule, state, plan) {
 
   diaryCalendarYear.textContent = `${year}년`;
   diaryCalendarMonth.textContent = `${month + 1}월`;
+  setDiaryIllustration(document.getElementById("diaryMonthArt"), getLocalDateKey(calendarViewDate));
 
   for (let index = 0; index < firstDayOffset; index += 1) {
     const empty = document.createElement("span");
@@ -10620,6 +10647,7 @@ function renderMemoryCards({ selectedCompletion }) {
   if (memoryCount) memoryCount.textContent = `${memories.length}장`;
   document.querySelector("#diaryComposeYear").textContent = `${date.slice(0, 4)}년`;
   document.querySelector("#diaryComposeDate").textContent = formatDayPageDate(date);
+  setDiaryIllustration(document.getElementById("diaryDayArt"), date);
   const goalInput = document.querySelector("#diaryGoalInput");
   if (document.activeElement !== goalInput) goalInput.value = state.diaryGoal || "";
   const storageNote = document.querySelector("#diaryStorageNote");

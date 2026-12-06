@@ -57,6 +57,35 @@ test("첫 화면은 다이어리이며 명시한 탭과 마지막 탭은 유지�
   diagnostics.expectClean();
 });
 
+test("달마다 다른 삽화를 펼치고 하루 페이지에는 선택한 날짜의 그림을 표시한다", async ({ page }) => {
+  await page.goto("/app.html?tab=memory");
+  await waitForAppReady(page);
+  const daily = page.locator("#diaryDayArt");
+  const monthly = page.locator("#diaryMonthArt");
+  const firstWinter = "assets/diary-months/2026-12.webp";
+  const picnic = "assets/diary-ollie-rich.webp";
+  await expect(daily).toHaveAttribute("src", firstWinter);
+  await page.locator("#diaryOpenCalendar").click();
+  await expect(monthly).toHaveAttribute("src", firstWinter);
+  await page.locator("#previousCalendarMonth").click();
+  await expect(monthly).toHaveAttribute("src", picnic);
+  await page.locator("#currentCalendarMonth").click();
+  for (let month = 1; month <= 12; month++) {
+    await page.locator("#nextCalendarMonth").click();
+    const key = `2027-${String(month).padStart(2, "0")}`;
+    const src = month === 5 ? picnic : `assets/diary-months/${key}.webp`;
+    await expect(monthly).toHaveAttribute("src", src);
+    await monthly.evaluate((image) => image.decode());
+    await expect(monthly).toHaveAttribute("alt", /올리.*리치/);
+    await expect(daily).toHaveAttribute("src", firstWinter);
+  }
+  await page.locator("#scheduleCalendar [data-date='2027-12-01']").click();
+  await page.locator("#diaryWriteSelected").click();
+  await expect(daily).toHaveAttribute("src", "assets/diary-months/2027-12.webp");
+  await page.getByRole("button", { name: "이전 날짜", exact: true }).click();
+  await expect(daily).toHaveAttribute("src", "assets/diary-months/2027-11.webp");
+});
+
 test("일정 체크는 기존 완료 이력과 연결되고 글·감정·꾸미기 초안을 보존한다", async ({ page }, testInfo) => {
   const diagnostics = monitorPage(page);
   await page.goto("/app.html", { waitUntil: "domcontentloaded" });

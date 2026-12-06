@@ -580,7 +580,7 @@
               <button type="button" id="diaryOpenToday">오늘</button>
               <button type="button" data-diary-day-step="1" aria-label="다음 날짜">›</button>
             </div>
-            <img class="diary-plate" src="assets/diary-ollie-rich.webp" width="1080" height="608" alt="풀밭에서 일기를 쓰는 올리와 그 곁의 리치" decoding="async" />
+            <img id="diaryDayArt" class="diary-plate" width="1080" height="608" alt="" decoding="async" />
           </header>
           <form class="memory-compose-card" id="memoryForm">
             <div class="diary-lined-paper" id="diaryPaperSurface">
@@ -658,7 +658,7 @@
         </section>
 
         <div class="diary-leaf diary-month-art" data-diary-panel="calendar" hidden>
-          <img class="diary-plate" src="assets/diary-ollie-rich.webp" width="1080" height="608" alt="함께 일기를 쓰는 올리와 리치의 수채화" decoding="async" />
+          <img id="diaryMonthArt" class="diary-plate" width="1080" height="608" alt="" loading="lazy" decoding="async" />
         </div>
         <section class="diary-leaf schedule-calendar-card" id="diaryCalendarPanel" aria-labelledby="calendarMonthTitle" data-diary-panel="calendar" hidden>
           <div class="card-title compact">
