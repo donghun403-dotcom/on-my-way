@@ -247,6 +247,10 @@
           <section class="execution-card plan-current-goal plan-needs-goal" aria-labelledby="planHeadGoal">
             <p>진행 중인 목표</p>
             <h2 id="planHeadGoal">나의 목표</h2>
+            <div id="goalActions" class="goal-actions">
+              <button type="button" id="editActiveGoalButton" aria-controls="diaryGoalForm">목표 수정</button>
+              <button type="button" id="startNewGoalButton" aria-controls="diaryGoalForm">새 목표 시작</button>
+            </div>
             <details class="plan-detail-disclosure">
               <summary><span><strong>목표까지 가는 마일스톤</strong><small>큰 길과 지금 위치</small></span><b aria-hidden="true">＋</b></summary>
               <section class="plan-roadmap-summary" aria-label="목표까지 가는 마일스톤">
@@ -257,17 +261,30 @@
             </details>
             <button type="button" class="plan-section-link" data-plan-page-link="schedule">실천 계획 보기</button>
           </section>
-          <section class="execution-card diary-goal-card" aria-labelledby="diaryGoalTitle">
+          <section class="execution-card diary-goal-card" id="goalEditorCard" aria-labelledby="diaryGoalTitle">
             <form id="diaryGoalForm">
-              <h2 id="diaryGoalTitle"><label for="diaryGoalInput"><span class="plan-needs-goal">다음에 </span>이루고 싶은 일</label></h2>
+              <h2 id="diaryGoalTitle"><label for="diaryGoalInput">목표 설정</label></h2>
+              <p id="goalReplaceNote" hidden>새 목표를 시작하면 이전 계획의 반복 일정은 끝나요. 지난 실천 기록과 직접 추가한 할 일은 다이어리에 남아요.</p>
               <div class="goal-input-row">
-                <input id="diaryGoalInput" maxlength="200" placeholder="예: 매일 10분씩 책 읽기" />
-                <button type="submit">목표 저장</button>
+                <input id="diaryGoalInput" maxlength="200" required placeholder="예: 매일 10분씩 책 읽기" />
+                <button type="submit" id="goalSaveButton">목표 시작</button>
               </div>
             </form>
-            <p id="diaryGoalStatus" role="status"></p>
-            <a class="plan-section-link" id="diaryPlanBuildLink" href="index.html?from=diary#designFlow">이 목표로 계획 만들기</a>
+            <button type="button" id="goalCancelButton" class="plan-section-link" hidden>취소</button>
           </section>
+          <p id="diaryGoalStatus" role="status"></p>
+          <section id="goalTaskCard" class="execution-card plan-needs-goal" aria-labelledby="goalTaskTitle">
+            <h2 id="goalTaskTitle">목표를 위한 할 일</h2>
+            <form id="goalTaskForm" class="goal-task-form">
+              <label for="goalTaskText">할 일<input id="goalTaskText" maxlength="160" required placeholder="예: 책 10쪽 읽기" /></label>
+              <label for="goalTaskDate">날짜<input id="goalTaskDate" type="date" required /></label>
+              <label for="goalTaskTime">시간 (선택)<input id="goalTaskTime" type="time" /></label>
+              <button type="submit">할 일 추가</button>
+            </form>
+            <p id="goalTaskStatus" role="status"></p>
+            <ul id="goalTaskList" class="goal-task-list" aria-label="이 목표에 추가한 할 일"></ul>
+          </section>
+          <a class="plan-section-link" id="diaryPlanBuildLink" href="index.html?from=diary#designFlow">올리와 자세한 계획 만들기</a>
         </section>
 
         <section id="planSchedulePanel" aria-label="실천 계획" data-plan-panel="schedule" hidden>
@@ -286,6 +303,11 @@
             <li><span>화</span><strong>다음 핵심 일정</strong><p>18:00 · 예상 20분</p></li>
             <li><span>수</span><strong>주간 점검</strong><p>완료한 계획을 가볍게 확인</p></li>
           </ol>
+        </section>
+        <section id="plannedGoalTaskCard" class="execution-card" data-plan-screen="home" aria-labelledby="plannedGoalTaskTitle">
+          <h2 id="plannedGoalTaskTitle">목표에 추가한 할 일</h2>
+          <ul id="plannedGoalTaskList" class="goal-task-list" aria-labelledby="plannedGoalTaskTitle"></ul>
+          <button type="button" class="plan-section-link" data-plan-page-link="goal">내 목표에서 할 일 추가</button>
         </section>
 
         <section class="execution-card weekly-plan-card plan-overview-card" data-plan-screen="home">
@@ -610,22 +632,15 @@
 
       <!-- ============ 올리 (Mate) ============ -->
       <div class="app-view" id="view-mate" data-view="mate" role="tabpanel" aria-labelledby="tab-mate" hidden>
-        <div class="view-head">
-          <div><span>함께 성장하기</span><h1>함께 자라는 올리</h1><p>오늘의 실행이 올리의 표정과 세상을 조금씩 바꿔요.</p></div>
-          <img src="assets/ollie-celebrate.png" alt="함께 성장해서 기뻐하는 올리" />
-        </div>
+        <header class="ollie-page-head"><h1>함께 자라는 올리</h1></header>
 
         <section class="companion-home-card" id="companionHome">
           <div class="companion-world">
-            <div class="world-sky" aria-hidden="true">
-              <span></span>
-              <span></span>
-              <span></span>
-            </div>
-            <img class="mascot-art" id="companionHomeImage" src="assets/ollie-thinking.png" alt="함께 계획을 고민하는 올리" />
+            <img class="ollie-diary-print" src="assets/diary-ollie-rich.webp" width="1080" height="608" loading="lazy" decoding="async" alt="풀밭에서 함께 일기를 쓰는 올리와 리치" />
             <div class="companion-speech">
-              <strong id="companionMoodLine">오늘 첫 걸음을 기다리고 있어요.</strong>
-              <p id="companionMessage">5분만 시작해도 우리 여정은 계속돼요.</p>
+              <img class="mascot-art" id="companionHomeImage" src="assets/ollie-thinking.png" alt="" />
+              <div><strong id="companionMoodLine">오늘 첫 걸음을 기다리고 있어요.</strong>
+                <p id="companionMessage">5분만 시작해도 우리 여정은 계속돼요.</p></div>
             </div>
           </div>
           <div class="companion-action-stack">
@@ -634,7 +649,6 @@
           </div>
           <section class="companion-relationship-summary" aria-labelledby="companionRelationshipTitle">
             <div class="companion-relationship-heading">
-              <span>오늘의 관계</span>
               <strong id="companionRelationshipTitle"><span id="companionName">올리</span>와 이어온 시간</strong>
             </div>
             <dl>
@@ -644,12 +658,6 @@
             </dl>
             <div class="bond-xp-track" aria-label="다음 관계 단계 진행률"><span id="bondXpBar" style="width: 0%"></span></div>
           </section>
-          <ol class="ollie-growth-milestones" id="ollieGrowthMilestones" aria-label="올리 성장 단계">
-            <li data-growth-count="1"><span aria-hidden="true">🍃</span><strong>첫 잎</strong><small>첫 행동 완료</small></li>
-            <li data-growth-count="3"><span aria-hidden="true">🌱</span><strong>새순</strong><small>행동 3회</small></li>
-            <li data-growth-milestone><span aria-hidden="true">🫒</span><strong>첫 열매</strong><small>첫 마일스톤 완료</small></li>
-            <li data-growth-recovery><span aria-hidden="true">🌈</span><strong>다시 걷기</strong><small>놓친 뒤 다시 시작</small></li>
-          </ol>
           <div class="companion-xp companion-compatibility-meter" aria-hidden="true" hidden>
             <span id="companionXpBar" style="width: 0%"></span>
           </div>
@@ -662,6 +670,12 @@
             <b aria-hidden="true">보기</b>
           </summary>
           <div class="growth-detail-content">
+            <ol class="ollie-growth-milestones" id="ollieGrowthMilestones" aria-label="올리 성장 단계">
+              <li data-growth-count="1"><span aria-hidden="true">🍃</span><strong>첫 잎</strong><small>첫 행동 완료</small></li>
+              <li data-growth-count="3"><span aria-hidden="true">🌱</span><strong>새순</strong><small>행동 3회</small></li>
+              <li data-growth-milestone><span aria-hidden="true">🫒</span><strong>첫 열매</strong><small>첫 마일스톤 완료</small></li>
+              <li data-growth-recovery><span aria-hidden="true">🌈</span><strong>다시 걷기</strong><small>놓친 뒤 다시 시작</small></li>
+            </ol>
             <div class="companion-run-body">
               <div class="companion-run-visual">
                 <img class="mascot-art" id="executionCompanion" src="assets/ollie-comfort.png" alt="다정하게 응원하는 올리" />
@@ -979,6 +993,10 @@
       </section>
 
       <div class="chat-body" id="chatBody">
+        <label class="chat-diary-context">
+          <input id="chatDiaryContext" type="checkbox" />
+          <span><strong>올리가 다이어리를 참고하도록 동의</strong><small>메시지를 보낼 때 최근 7일의 일기 일부, 할 일과 체크 상태, 최근 대화 일부를 답변 생성용으로 OpenAI에 보냅니다. 언제든 끌 수 있어요.</small></span>
+        </label>
         <!-- ② 기분 칩 — AI 호출 없음(에너지 0). 기존 에너지 체크인이 이 자리로 옮겨왔다 -->
         <div class="chat-mood" role="group" aria-label="오늘 기분">
           <span class="chat-mood-label">오늘 기분</span>
@@ -1007,7 +1025,7 @@
       <div class="chat-composer" id="chatComposer">
         <label class="chat-input-label" for="companionChatInput">
           <span class="chat-input-cost">메시지 1개 = 에너지 <b data-ai-credit-cost="companion_chat">—</b></span>
-          <textarea id="companionChatInput" rows="2" placeholder="예: 오늘은 피곤했지만 첫 일정은 끝냈어."></textarea>
+          <textarea id="companionChatInput" rows="2" aria-label="올리에게 보낼 메시지" placeholder="올리에게 하고 싶은 이야기"></textarea>
         </label>
         <button class="chat-send-button" id="sendCompanionMessage" type="button">보내기</button>
       </div>

@@ -94,7 +94,85 @@ test("목표 없이 날짜에 할 일을 적고 수정·체크하며 나중에 �
   await page.locator("#tab-plan").click();
   await page.locator("#planOpenGoal").click();
   await page.locator("#diaryPlanBuildLink").click();
-  await expect(page.locator("#designGoal")).toHaveValue("나를 위한 시간을 갖기");
+  await expect(page.locator("#designGoal")).toHaveValue("매일 걷기");
+});
+
+test("내 목표를 직접 시작하고 날짜별 할 일 체크를 계획과 다이어리에서 공유한다", async ({ page }) => {
+  await mockAccountExperience(page);
+  await page.goto("/app.html?tab=plan");
+  await waitForAppReady(page);
+  await page.locator("#diaryGoalInput").fill("독서 습관 만들기");
+  await page.locator("#goalSaveButton").click();
+  await expect(page.locator("#planHeadGoal")).toHaveText("독서 습관 만들기");
+  expect(await page.evaluate(() => getPlanBundle().schedule.flatMap((day) => day.tasks))).toHaveLength(0);
+  await page.locator("#goalTaskText").fill("좋아하는 책 10쪽 읽기");
+  await page.locator("#goalTaskDate").fill("2026-12-06");
+  await page.locator("#goalTaskTime").fill("19:30");
+  await page.locator("#goalTaskForm button").click();
+  await expect(page.locator("#goalTaskList li")).toHaveCount(1);
+  await page.locator("#tab-memory").click();
+  await page.locator("#diaryOpenCalendar").click();
+  const date = page.locator("#scheduleCalendar [data-date='2026-12-06']");
+  await expect(date).toContainText("일정 1");
+  await date.click();
+  const row = page.locator("#calendarDayDetailList li").filter({ hasText: "좋아하는 책 10쪽 읽기" });
+  await expect(row).toContainText("19:30");
+  await row.getByRole("checkbox").check();
+  await page.locator("#tab-plan").click();
+  await page.locator("#planOpenGoal").click();
+  await expect(page.locator("#goalTaskList input")).toBeChecked();
+  await page.locator("#goalTaskList input").uncheck();
+  await page.locator("#planOpenSchedule").click();
+  await expect(page.locator("#plannedGoalTaskList input")).not.toBeChecked();
+  await page.reload();
+  await waitForAppReady(page);
+  await page.locator("#planOpenGoal").click();
+  await expect(page.locator("#goalTaskList input")).not.toBeChecked();
+  await page.locator("#startNewGoalButton").click();
+  await page.locator("#diaryGoalInput").fill("산책 습관 만들기");
+  await page.locator("#goalSaveButton").click();
+  await expect(page.locator("#goalTaskList li")).toHaveCount(0);
+  await page.locator("#tab-memory").click();
+  await page.locator("#diaryOpenCalendar").click();
+  await date.click();
+  await expect(row).toBeVisible();
+  await expect(row.getByRole("checkbox")).not.toBeChecked();
+});
+
+test("기존 목표 이름을 바꿔도 과거 실천과 일정의 식별자는 유지된다", async ({ page }) => {
+  await mockAccountExperience(page);
+  await page.goto("/app.html");
+  await waitForAppReady(page);
+  await page.evaluate(() => {
+    const legacy = { goal: "매일 영어 단어 외우기", period: 7, firstAction: "단어 열 개 복습", createdAt: "2026-12-05T03:00:00Z" };
+    writeExecutionPlan(legacy);
+    resetExecutionStateForActivatedPlan(legacy);
+    renderExecutionPage(getPlanBundle());
+  });
+  await page.locator("#executionChecklist").getByRole("checkbox").first().check();
+  const snapshot = () => page.evaluate(() => {
+    const { schedule, state } = getPlanBundle();
+    return { schedule, identity: state.planIdentity, key: state.scheduleKey, checks: state.checkedByDay, log: state.completedLog };
+  });
+  const before = await snapshot();
+  await page.locator("#tab-plan").click();
+  await page.locator("#planOpenGoal").click();
+  await page.locator("#editActiveGoalButton").click();
+  await page.locator("#diaryGoalInput").fill("자주 쓰는 영어 익히기");
+  await page.locator("#goalSaveButton").click();
+  await expect(page.locator("#planHeadGoal")).toHaveText("자주 쓰는 영어 익히기");
+  await page.reload();
+  await waitForAppReady(page);
+  expect(await snapshot()).toEqual(before);
+  await page.locator("#tab-plan").click();
+  await page.locator("#planOpenGoal").click();
+  await page.locator("#startNewGoalButton").click();
+  await page.locator("#diaryGoalInput").fill("다른 목표");
+  await page.locator("#goalSaveButton").click();
+  await page.locator("#tab-memory").click();
+  const completed = page.locator("#calendarDayDetailList").getByRole("checkbox", { name: /단어 열 개 복습/ });
+  await expect(completed).toBeChecked();
+  expect(await page.evaluate(() => getExecutionState().completedLog)).toEqual(before.log);
 });
 
 test("기분 스티커는 날짜별 초안과 저장 기록에 남고 달력과 지난 기록에서도 보인다", async ({ page }, testInfo) => {

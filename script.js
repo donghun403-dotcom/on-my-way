@@ -1328,7 +1328,7 @@ function collectExportDays() {
 }
 
 function buildRecordsMarkdown(days = collectExportDays()) {
-  const goal = getExecutionState().diaryGoal || getPlanBundle().plan?.goal || "";
+  const goal = readExecutionPlan().goal || getExecutionState().diaryGoal || "";
   const lines = ["# 내 기록 원본", ""];
   lines.push(`내보낸 날: ${new Date().toISOString().slice(0, 10)}`);
   if (goal) lines.push(`목표: ${goal}`);
@@ -4017,26 +4017,6 @@ function countCompletedStreakDays(bundle) {
   return streak;
 }
 
-/* 올리가 축하·위로의 어조를 정하는 데 쓰는 실행 컨텍스트. 놓친 일정은 rolloverNotice가
-   가리키는 지난 실행일에서 체크되지 않은 것만 골라 최대 3개까지 보낸다. */
-function collectCompanionContext(bundle) {
-  const { dayPlan } = getTodayPlanContext(bundle);
-  const notice = bundle.state.rolloverNotice;
-  const missedDayPlan = notice ? bundle.schedule[Number(notice.day) - 1] : null;
-  const missedChecked = missedDayPlan ? bundle.state.checkedByDay[String(missedDayPlan.day)] || [] : [];
-  const memories = Array.isArray(bundle.state.dailyMemories) ? bundle.state.dailyMemories : [];
-  return {
-    todayCompletion: dayPlan ? getDayCompletion(dayPlan, bundle.state.checkedByDay).percent : 0,
-    missedTasks: (missedDayPlan?.tasks || [])
-      .filter((_, index) => !missedChecked[index])
-      .map((task) => String(task.text || "").trim())
-      .filter(Boolean)
-      .slice(0, 3),
-    streakDays: countCompletedStreakDays(bundle),
-    mood: String(memories[memories.length - 1]?.mood || "").trim(),
-  };
-}
-
 // ===== 올리와 나눈 대화 로그 (omwChatLog · 날짜별 턴 배열) =====
 
 /* 보관 상한. 스펙 4장의 "무료 90일" 정책을 클라이언트에서도 그대로 지킨다. 턴 상한은
@@ -4121,19 +4101,48 @@ function appendChatTurn(turn) {
   if (turn.headline) stored.headline = String(turn.headline).slice(0, 60);
   if (turn.role === "ollie") stored.emotion = normalizeChatEmotion(turn.emotion);
   if (turn.safety) stored.safety = String(turn.safety).slice(0, 20);
+  if (turn.usedDiary) stored.usedDiary = true;
   log.days[todayKey] = [...turns, stored];
   writeStorageObject(CHAT_LOG_KEY, pruneChatLog(log));
   return stored;
 }
 
-/* 서버로 함께 보낼 최근 턴. 오늘 나눈 대화만 싣는다 — 시트에 보이는 것과 컨텍스트가
-   같아야 올리가 "기억하는 범위"를 유저가 예측할 수 있다. 글자 수도 여기서 자르고,
-   서버가 같은 상한으로 한 번 더 자른다(이중 방어). */
-function collectChatHistory() {
-  return readChatTurns()
+/* 기본 대화는 오늘의 일반 대화만 이어 간다. 다이어리 참고를 끈 뒤에는 지난 답에
+   인용된 일기가 대화 이력을 통해 다시 전송되지 않도록 해당 턴을 제외한다. */
+function collectChatHistory(useDiary = false) {
+  const today = getTodayKey();
+  const since = shiftDateKey(today, -6);
+  const turns = useDiary ? Object.entries(readChatLog().days)
+    .filter(([date, messages]) => date >= since && date <= today && Array.isArray(messages))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .flatMap(([date, messages]) => messages.map((turn) => ({ ...turn, date }))) : readChatTurns().filter((turn) => !turn.usedDiary);
+  return turns
     .slice(-CHAT_CONTEXT_TURNS)
-    .map((turn) => ({ role: turn.role === "ollie" ? "ollie" : "user", text: String(turn.text || "").slice(0, CHAT_CONTEXT_TURN_CHARS) }))
+    .map((turn) => ({ role: turn.role === "ollie" ? "ollie" : "user", text: String(turn.text || "").slice(0, CHAT_CONTEXT_TURN_CHARS), ...(useDiary && { date: turn.date }) }))
     .filter((turn) => turn.text.trim());
+}
+
+function collectChatDiary(bundle, today) {
+  const { plan, schedule, state } = bundle;
+  const entries = [];
+  const activity = [];
+  for (let offset = 0; offset < 7; offset++) {
+    const date = shiftDateKey(today, -offset);
+    const memory = state.dailyMemories.find((item) => !item.autoCreated && memoryDateKey(item) === date && item.note?.trim());
+    if (memory && entries.length < 3) entries.push({ date, note: memory.note.trim().slice(0, 160) });
+    const day = plan.goal ? resolvePlanDayForDate(plan, state, date, schedule.length) : 0;
+    const dayPlan = day ? schedule[day - 1] : null;
+    const checks = state.checkedByDay[String(day)] || [];
+    const personal = state.diaryTasksByDate[date] || [];
+    const scheduled = (dayPlan?.tasks || []).map((task, index) => ({ text: task.text, done: Boolean(checks[index]) }));
+    if (activity.length < 3 && (offset === 0 || personal.length || scheduled.length)) {
+      const tasks = [...personal, ...scheduled];
+      const summary = getDiaryCompletion(dayPlan, state, date);
+      const names = (done) => tasks.filter((task) => task.done === done).slice(0, 4).map((task) => String(task.text).slice(0, 40));
+      activity.push({ date, total: summary.total, completed: summary.completed, checked: names(true), unchecked: names(false) });
+    }
+  }
+  return { today, entries, activity };
 }
 
 function chatDateFromKey(key) {
@@ -4177,7 +4186,7 @@ function readChatRetentionStatus(log = readChatLog(), todayKey = getTodayKey()) 
 
 /* 자동 치어링(축하·위로)은 유료 재화를 쓰지 않으므로 크레딧 게이트를 지나지 않는다.
    대신 서버가 하루 각 1회로 상한을 걸고, 초과분은 CHEER_LIMIT_REACHED로 돌려준다. */
-async function requestCompanionReply(message, { eventType = "chat", history = null } = {}) {
+async function requestCompanionReply(message, { eventType = "chat", history = null, useDiary = false, scope = diaryScope() } = {}) {
   const isCheer = eventType !== "chat";
   if (!isCheer && !(await ensureAiActionAvailable("companion_chat"))) {
     const error = new Error("올리와 대화할 수 있는 AI 크레딧을 확인해 주세요.");
@@ -4191,30 +4200,41 @@ async function requestCompanionReply(message, { eventType = "chat", history = nu
   try {
     const bundle = getPlanBundle();
     const companionState = getCompanionState();
+    if (scope !== diaryScope()) throw new Error("대화 중인 계정이 바뀌었어요.");
+    const withDiary = !isCheer && useDiary && hasChatDiaryConsent();
+    if (useDiary && !withDiary) throw new Error("다이어리 참고 설정이 바뀌었어요. 다시 보내주세요.");
+    const diary = withDiary ? collectChatDiary(bundle, getTodayKey()) : null;
+    const today = getTodayKey();
+    const day = bundle.plan.goal ? resolvePlanDayForDate(bundle.plan, bundle.state, today, bundle.schedule.length) : 0;
+    const dayPlan = day ? bundle.schedule[day - 1] : null;
+    const completion = withDiary ? getDiaryCompletion(dayPlan, bundle.state, today)
+      : dayPlan ? getDayCompletion(dayPlan, bundle.state.checkedByDay) : { percent: 0 };
     const response = await fetch(apiUrl("/api/ai/companion-chat"), {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json", "X-Request-ID": requestId },
       credentials: "include",
       body: JSON.stringify({
-        message,
+        message: String(message).slice(0, 500),
         eventType,
+        ...(withDiary && { includeDiary: true }),
         /* 치어링은 유저가 말을 건 대화가 아니라 자동 반응이라 지난 턴을 싣지 않는다.
            호출부가 history를 넘기는 이유는 이번 말이 이미 로그에 쌓인 뒤라서다 —
            그대로 모으면 방금 한 말이 "이전 대화"에 한 번 더 들어간다. */
-        history: isCheer ? [] : (history || collectChatHistory()),
+        history: isCheer ? [] : (history || collectChatHistory(withDiary)),
         context: {
-          goal: bundle.plan?.goal || "",
-          energy: companionState.energy || "",
-          todayFocus: bundle.plan?.firstAction || "",
-          ...collectCompanionContext(bundle),
+          ...(!isCheer && { goal: String(bundle.plan?.goal || (withDiary && bundle.state.diaryGoal) || "").slice(0, 200), energy: companionState.energy || "" }),
+          todayCompletion: completion.percent,
+          streakDays: countCompletedStreakDays(bundle),
+          ...(diary && { diary }),
           /* 성향 프로필(생년월일·MBTI)이 사라져 개인화에 남는 것은 계획 스타일뿐이다.
              그 값은 수동 온보딩의 준비도 답에서 나온다(getManualPlanStyle). */
-          personalization: { planningStyle: bundle.plan?.style || "" },
+          ...(!isCheer && { personalization: { planningStyle: String(bundle.plan?.style || "").slice(0, 80) } }),
         },
       }),
       signal: controller.signal,
     });
     const result = await response.json().catch(() => ({}));
+    if (scope !== diaryScope()) throw new Error("대화 중인 계정이 바뀌었어요.");
     applyUsageFromApiResult(result);
 
     if (!response.ok) {
@@ -6194,7 +6214,7 @@ function getExecutionPlanIdentity(plan = {}) {
   ].map((value) => String(value || "").trim()).find(Boolean);
   if (explicitId) return `id:${explicitId}`;
   return `legacy:${hashText([
-    plan.goal,
+    plan.scheduleGoal || plan.goal,
     plan.period,
     plan.firstAction,
     plan.planSource,
@@ -6202,8 +6222,7 @@ function getExecutionPlanIdentity(plan = {}) {
   ].map((value) => String(value || "")).join("|"))}`;
 }
 
-function resetExecutionStateForActivatedPlan(plan) {
-  const previous = getExecutionState();
+function resetExecutionStateForActivatedPlan(plan, previous = getExecutionState()) {
   saveExecutionState({
     planIdentity: getExecutionPlanIdentity(plan),
     completedLog: previous.completedLog,
@@ -6228,8 +6247,9 @@ function classifyPlanItem(value) {
 }
 
 function getDefaultPlanText(plan) {
+  if (plan.planSource === "diary-manual") return "";
   const preview = plan.aiPreview || {};
-  const goalTemplate = getGoalPlanTemplates(plan.goal || "");
+  const goalTemplate = getGoalPlanTemplates(plan.scheduleGoal || plan.goal || "");
   const generatedActions = (preview.firstWeekSchedule || [])
     .flatMap((day) => Array.isArray(day?.items) ? day.items : [])
     .filter((item) => classifyPlanItem(item) === "ACTION")
@@ -6436,7 +6456,7 @@ function buildConstraintSafeChangedSchedule(plan, generatedSchedule, period, pla
 
 function buildSchedule(plan, planText, revisionRequest = "", weeklySchedule = []) {
   const period = Math.max(7, Math.min(Number(plan.period) || 30, 365));
-  const baseTasks = parsePlanText(planText, plan.firstAction, plan.goal);
+  const baseTasks = parsePlanText(planText, plan.firstAction, plan.scheduleGoal || plan.goal);
   const times = getRoutineTimes(plan, revisionRequest);
   const hints = getScheduleHints(revisionRequest);
   const weeklyFocus = ["루틴 고정", "기초 반복", "중간 점검", "약점 보완", "실전 적용", "가벼운 복습", "주간 리포트"];
@@ -6506,6 +6526,9 @@ function buildSchedule(plan, planText, revisionRequest = "", weeklySchedule = []
         tips: typedItems.filter((item) => item.type === "TIP"),
         systemRules: typedItems.filter((item) => item.type === "SYSTEM_RULE"),
       };
+    }
+    if (plan.planSource === "diary-manual" && !planText.trim()) {
+      return { day, title: `Day ${day}`, isRestDay: true, tasks: [] };
     }
     const focus = weeklyFocus[index % weeklyFocus.length];
     const isWeekend = day % 7 === 6 || day % 7 === 0;
@@ -6827,15 +6850,17 @@ function getPlanBundle({
   const previous = getExecutionState();
   const planIdentity = getExecutionPlanIdentity(plan);
   const previousPlanText = String(previous.planText || "").trim();
+  // A title edit must not regenerate the original schedule or invalidate its completion ledger.
+  const scheduleGoal = plan.scheduleGoal || plan.goal || "";
   const previousScopedIdentity = scopedRevisionIdentity(
     previous.scopedRevisionSchedules || {},
     previous.scopedRevisionIdByDay || {},
   );
   const previousLegacyPlanKey = previous.scheduleKey
-    ? hashText(`${plan.goal || ""}|${plan.period || ""}|${previousPlanText}|${previous.revisionRequest || ""}|${JSON.stringify(previous.revisionDetails || {})}|${JSON.stringify(previous.weeklySchedule || [])}${previousScopedIdentity ? `|${previousScopedIdentity}` : ""}`)
+    ? hashText(`${scheduleGoal}|${plan.period || ""}|${previousPlanText}|${previous.revisionRequest || ""}|${JSON.stringify(previous.revisionDetails || {})}|${JSON.stringify(previous.weeklySchedule || [])}${previousScopedIdentity ? `|${previousScopedIdentity}` : ""}`)
     : "";
   const previousIdentityPlanKey = previous.scheduleKey
-    ? hashText(`${planIdentity}|${plan.goal || ""}|${plan.period || ""}|${previousPlanText}|${previous.revisionRequest || ""}|${JSON.stringify(previous.revisionDetails || {})}|${JSON.stringify(previous.weeklySchedule || [])}${previousScopedIdentity ? `|${previousScopedIdentity}` : ""}`)
+    ? hashText(`${planIdentity}|${scheduleGoal}|${plan.period || ""}|${previousPlanText}|${previous.revisionRequest || ""}|${JSON.stringify(previous.revisionDetails || {})}|${JSON.stringify(previous.weeklySchedule || [])}${previousScopedIdentity ? `|${previousScopedIdentity}` : ""}`)
     : "";
   const previousMatchesCurrentGoal = Boolean(previous.scheduleKey) && (
     previous.planIdentity
@@ -6921,7 +6946,7 @@ function getPlanBundle({
     scopedConfig.scopedRevisionSchedules,
     scopedConfig.scopedRevisionIdByDay,
   );
-  const scheduleKey = hashText(`${planIdentity}|${plan.goal || ""}|${plan.period || ""}|${planText}|${requestText}|${JSON.stringify(detailConfig)}|${JSON.stringify(weekConfig)}${scopedIdentity ? `|${scopedIdentity}` : ""}`);
+  const scheduleKey = hashText(`${planIdentity}|${scheduleGoal}|${plan.period || ""}|${planText}|${requestText}|${JSON.stringify(detailConfig)}|${JSON.stringify(weekConfig)}${scopedIdentity ? `|${scopedIdentity}` : ""}`);
   const canReuse = !reset && stateSource.scheduleKey === scheduleKey;
   const state = canReuse
     ? stateSource
@@ -7077,7 +7102,8 @@ function normalizeDiaryTasks(value) {
     .filter(([date, tasks]) => /^\d{4}-\d{2}-\d{2}$/.test(date) && Array.isArray(tasks))
     .map(([date, tasks]) => [date, tasks.filter((task) => isPlainObject(task) && task.id && String(task.text || "").trim())
       .map((task) => ({ id: String(task.id).slice(0, 200), text: String(task.text).trim().slice(0, 160),
-        time: /^([01]\d|2[0-3]):[0-5]\d$/.test(task.time) ? task.time : "", done: Boolean(task.done) }))]));
+        time: /^([01]\d|2[0-3]):[0-5]\d$/.test(task.time) ? task.time : "", done: Boolean(task.done),
+        ...(task.goalIdentity ? { goalIdentity: String(task.goalIdentity) } : {}) }))]));
 }
 function getDiaryCompletion(dayPlan, state, date) {
   const planned = dayPlan ? getDayCompletion(dayPlan, state.checkedByDay) : { total: 0, completed: 0 };
@@ -8182,8 +8208,20 @@ function hasChatConsent() {
   return readStorageObject(CHAT_CONSENT_KEY, {}).agreed === true;
 }
 
+function hasChatDiaryConsent() {
+  const consent = readStorageObject(CHAT_CONSENT_KEY, {});
+  return consent.agreed === true && consent.shareDiary === true;
+}
+
+document.querySelector("#chatDiaryContext")?.addEventListener("change", (event) => {
+  if (!hasChatConsent()) return;
+  writeStorageObject(CHAT_CONSENT_KEY, { ...readStorageObject(CHAT_CONSENT_KEY, {}), shareDiary: event.target.checked });
+});
+
 function renderChatConsent() {
   const agreed = hasChatConsent();
+  const toggle = document.querySelector("#chatDiaryContext");
+  if (toggle) toggle.checked = hasChatDiaryConsent();
   if (chatConsent) chatConsent.hidden = agreed;
   if (chatBody) chatBody.hidden = !agreed;
   if (chatComposer) chatComposer.hidden = !agreed || chatComposer.dataset.rechargeMode === "true";
@@ -9247,14 +9285,58 @@ function renderCalendarDayDetail(schedule, state, plan) {
   replacement?.focus({ preventScroll: true });
 }
 
-function renderPlanOverview(plan, schedule, state) {
-  const goalInput = document.querySelector("#diaryGoalInput");
-  const scope = diaryScope();
-  if (goalInput.dataset.scope !== scope || goalInput.value === goalInput.defaultValue) {
-    goalInput.value = goalInput.defaultValue = state.diaryGoal || "";
-    if (goalInput.dataset.scope !== scope) document.querySelector("#diaryGoalStatus").textContent = "";
-    goalInput.dataset.scope = scope;
+function showGoalEditor(mode, value = "") {
+  const form = document.querySelector("#diaryGoalForm");
+  form.dataset.mode = mode;
+  document.querySelector("#goalEditorCard").hidden = !mode;
+  document.querySelector("#goalCancelButton").hidden = mode === "first";
+  document.querySelector("#goalReplaceNote").hidden = mode !== "new";
+  const editing = mode === "edit";
+  document.querySelector("#diaryGoalTitle label").textContent = editing ? "목표 이름 수정" : "새 목표 설정";
+  document.querySelector("#goalSaveButton").textContent = editing ? "변경 저장" : "목표 시작";
+  document.querySelector("#diaryGoalInput").value = value;
+}
+
+function renderGoalTasks(plan, state) {
+  const identity = getExecutionPlanIdentity(plan);
+  const form = document.querySelector("#goalTaskForm");
+  if (form.dataset.identity !== identity || form.dataset.scope !== diaryScope()) {
+    form.reset();
+    form.dataset.scope = diaryScope();
+    form.dataset.identity = identity;
+    document.querySelector("#goalTaskDate").value = getTodayKey();
+    document.querySelector("#goalTaskStatus").textContent = "";
+    document.querySelector("#diaryGoalStatus").textContent = "";
+    showGoalEditor(plan.goal ? "" : "first", state.diaryGoal);
   }
+  const items = document.createDocumentFragment();
+  for (const date of Object.keys(state.diaryTasksByDate).sort()) {
+    for (const task of state.diaryTasksByDate[date]) {
+      if (task.goalIdentity !== identity) continue;
+      const row = document.createElement("li");
+      const label = document.createElement("label");
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.checked = task.done;
+      check.dataset.goalTask = task.id;
+      check.dataset.date = date;
+      const copy = document.createElement("span");
+      const title = document.createElement("strong");
+      title.textContent = task.text;
+      const when = document.createElement("small");
+      when.textContent = [date, task.time].filter(Boolean).join(" · ");
+      copy.append(title, when);
+      label.append(check, copy);
+      row.append(label);
+      items.append(row);
+    }
+  }
+  document.querySelector("#plannedGoalTaskList").replaceChildren(items.cloneNode(true));
+  document.querySelector("#goalTaskList").replaceChildren(items);
+}
+
+function renderPlanOverview(plan, schedule, state) {
+  renderGoalTasks(plan, state);
   const weekStart = Math.max(0, Number(state.selectedDay || 1) - 1);
   const week = schedule.slice(weekStart, weekStart + 7);
   const activeDays = week.filter((dayPlan) => dayPlan.tasks.length > 0).length;
@@ -11439,6 +11521,7 @@ function renderExecutionPage(bundle) {
 
   const { plan, planText, schedule, state } = bundle;
   document.body.dataset.hasPlan = String(Boolean(plan.goal));
+  document.body.dataset.manualGoal = String(plan.planSource === "diary-manual" && !planText.trim() && !schedule.some((day) => day.tasks.length));
   renderPlanPage(selectedPlanPage || (plan.goal ? "schedule" : "goal"));
   const { dayPlan: todayDayPlan } = getTodayPlanContext(bundle);
   if (!todayDayPlan) return;
@@ -12154,27 +12237,132 @@ function openLinkedPlanPage() {
 window.addEventListener("DOMContentLoaded", openLinkedPlanPage);
 window.addEventListener("hashchange", openLinkedPlanPage);
 
-function saveGoalDraft() {
-  const state = getExecutionState();
-  const input = document.querySelector("#diaryGoalInput");
-  state.diaryGoal = input.value.trim();
-  try {
-    savePlanBundleState(state);
-    input.value = input.defaultValue = state.diaryGoal;
-    document.querySelector("#diaryGoalStatus").textContent = state.diaryGoal ? "목표를 저장했어요." : "적어 둔 목표를 비웠어요.";
-    return true;
-  } catch (error) {
-    document.querySelector("#diaryGoalStatus").textContent = error.message || "목표를 저장하지 못했어요.";
-    return false;
+function retainPreviousPlanDays({ plan, schedule, state }) {
+  if (!plan.goal) return;
+  const start = getLocalDateKey(getPlanStartDate(plan, state));
+  const today = getTodayKey();
+  for (const day of schedule) {
+    const date = shiftDateKey(start, day.day - 1);
+    const checks = state.checkedByDay[day.day] || [];
+    day.tasks.forEach((task, index) => {
+      if (date >= today && !checks[index] && !task.custom) return;
+      const tasks = state.diaryTasksByDate[date] ||= [];
+      tasks.push({ id: crypto.randomUUID(), text: task.text, time: task.time, done: Boolean(checks[index]) });
+    });
   }
 }
+
+function startGoalEditor(mode) {
+  const plan = readExecutionPlan();
+  const draft = getExecutionState().diaryGoal;
+  const nextDraft = draft === plan.goal ? "" : draft;
+  showGoalEditor(mode, mode === "edit" ? plan.goal : nextDraft);
+  document.querySelector("#diaryGoalStatus").textContent = "";
+  document.querySelector("#diaryGoalInput").focus();
+}
+
+document.querySelector("#editActiveGoalButton")?.addEventListener("click", () => startGoalEditor("edit"));
+document.querySelector("#startNewGoalButton")?.addEventListener("click", () => startGoalEditor("new"));
+document.querySelector("#goalCancelButton")?.addEventListener("click", () => {
+  showGoalEditor("");
+  document.querySelector("#editActiveGoalButton").focus();
+});
 document.querySelector("#diaryGoalForm")?.addEventListener("submit", (event) => {
   event.preventDefault();
-  saveGoalDraft();
+  const input = document.querySelector("#diaryGoalInput");
+  const goal = input.value.trim();
+  if (!goal) { input.focus(); return; }
+  const bundle = getPlanBundle();
+  const guard = document.querySelector("#goalTaskForm").dataset;
+  if (guard.scope !== diaryScope() || guard.identity !== getExecutionPlanIdentity(bundle.plan)) {
+    renderExecutionPage(bundle);
+    return;
+  }
+  const editing = event.currentTarget.dataset.mode === "edit";
+  const previousPlan = localStorage.getItem("omwExecutionPlan");
+  let wrotePlan = false;
+  try {
+    if (editing) {
+      const renamed = { ...bundle.plan, goal, scheduleGoal: bundle.plan.scheduleGoal || bundle.plan.goal };
+      writeExecutionPlan(renamed);
+      wrotePlan = true;
+      if (bundle.state.diaryGoal === bundle.plan.goal) {
+        savePlanBundleState({ ...bundle.state, diaryGoal: goal });
+      }
+    } else {
+      const plan = { goal, planId: crypto.randomUUID(), createdAt: new Date().toISOString(), planStartDate: getTodayKey(), planSource: "diary-manual" };
+      retainPreviousPlanDays(bundle);
+      bundle.state.diaryGoal = goal;
+      writeExecutionPlan(plan);
+      wrotePlan = true;
+      resetExecutionStateForActivatedPlan(plan, bundle.state);
+    }
+  } catch (error) {
+    // The state write may hit quota after the plan was written. Restore the matching plan.
+    if (wrotePlan) {
+      if (previousPlan === null) localStorage.removeItem("omwExecutionPlan");
+      else localStorage.setItem("omwExecutionPlan", previousPlan);
+    }
+    document.querySelector("#diaryGoalStatus").textContent = error.message || "목표를 저장하지 못했어요.";
+    return;
+  }
+  showGoalEditor("");
+  selectPlanPage("goal");
+  renderExecutionPage(getPlanBundle());
+  document.querySelector("#diaryGoalStatus").textContent = editing ? "목표 이름을 변경했어요." : "목표를 시작했어요.";
+  document.querySelector("#goalTaskText").focus();
 });
 document.querySelector("#diaryPlanBuildLink")?.addEventListener("click", (event) => {
-  const input = document.querySelector("#diaryGoalInput");
-  if (input.value !== input.defaultValue && !saveGoalDraft()) event.preventDefault();
+  const state = getExecutionState();
+  const editor = document.querySelector("#goalEditorCard");
+  const title = editor.hidden ? readExecutionPlan().goal : document.querySelector("#diaryGoalInput").value.trim();
+  if (!title) { event.preventDefault(); document.querySelector("#diaryGoalInput").focus(); return; }
+  if (title === state.diaryGoal) return;
+  try { savePlanBundleState({ ...state, diaryGoal: title }); }
+  catch (error) { event.preventDefault(); document.querySelector("#diaryGoalStatus").textContent = error.message || "목표를 저장하지 못했어요."; }
+});
+document.querySelector("#goalTaskForm")?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const bundle = getPlanBundle();
+  const form = event.currentTarget;
+  const input = document.querySelector("#goalTaskText");
+  const text = input.value.trim();
+  const date = validLocalScheduleDateKey(document.querySelector("#goalTaskDate").value);
+  const time = document.querySelector("#goalTaskTime").value;
+  const goalIdentity = getExecutionPlanIdentity(bundle.plan);
+  if (!bundle.plan.goal || form.dataset.identity !== goalIdentity || form.dataset.scope !== diaryScope()) {
+    renderExecutionPage(bundle);
+    return;
+  }
+  if (!text || !date) { input.focus(); return; }
+  const tasks = bundle.state.diaryTasksByDate[date] ||= [];
+  const status = document.querySelector("#goalTaskStatus");
+  if (tasks.some((task) => task.goalIdentity === goalIdentity && task.text === text && task.time === time)) {
+    status.textContent = "같은 날짜와 시간에 이미 추가한 할 일이에요.";
+    return;
+  }
+  tasks.push({ id: crypto.randomUUID(), goalIdentity, text, time, done: false });
+  try { savePlanBundleState(bundle.state); }
+  catch (error) { status.textContent = error.message || "할 일을 저장하지 못했어요."; return; }
+  input.value = "";
+  renderExecutionPage(bundle);
+  status.textContent = `${date} 다이어리에 추가했어요.`;
+  input.focus();
+});
+document.querySelector("#view-plan")?.addEventListener("change", (event) => {
+  const check = event.target.closest("input[data-goal-task]");
+  if (!check) return;
+  const bundle = getPlanBundle();
+  const task = bundle.state.diaryTasksByDate[check.dataset.date]?.find((item) =>
+    item.id === check.dataset.goalTask && item.goalIdentity === getExecutionPlanIdentity(bundle.plan));
+  if (task) {
+    task.done = check.checked;
+    try { savePlanBundleState(bundle.state); }
+    catch (error) { showToast(error.message || "할 일을 저장하지 못했어요."); }
+  }
+  const list = check.closest("ul");
+  renderExecutionPage(getPlanBundle());
+  [...list.querySelectorAll("input")].find((item) => item.dataset.goalTask === check.dataset.goalTask)?.focus({ preventScroll: true });
 });
 document.querySelector("#diaryTaskForm")?.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -12187,7 +12375,7 @@ document.querySelector("#diaryTaskForm")?.addEventListener("submit", (event) => 
   const state = getExecutionState();
   const tasks = state.diaryTasksByDate[date] || [];
   const existing = tasks.find((task) => task.id === form.dataset.editingId);
-  const task = { id: existing?.id || crypto.randomUUID(), text, time: document.querySelector("#diaryTaskTime").value, done: existing?.done || false };
+  const task = { ...existing, id: existing?.id || crypto.randomUUID(), text, time: document.querySelector("#diaryTaskTime").value, done: existing?.done || false };
   state.diaryTasksByDate[date] = existing ? tasks.map((item) => item.id === existing.id ? task : item) : [...tasks, task];
   try { savePlanBundleState(state); }
   catch (error) { document.querySelector("#diaryTaskStatus").textContent = error.message || "할 일을 저장하지 못했어요."; return; }
@@ -12409,14 +12597,19 @@ sendCompanionMessage?.addEventListener("click", async () => {
 
   // 잠금은 await보다 먼저다. 전송 준비가 끝난 뒤에 잠그면 그 틈으로 두 번째 클릭이 들어온다.
   chatSendInFlight = true;
+  const senderScope = diaryScope();
+  const toggle = document.querySelector("#chatDiaryContext");
+  if (toggle) toggle.disabled = true;
   syncChatSendState();
   try {
     if (!(await ensureAiActionAvailable("companion_chat"))) return;
+    if (diaryScope() !== senderScope) return;
 
     companionChatInput.value = "";
     // 이번 말을 쌓기 전의 대화가 "이전 대화"다. 순서를 바꾸면 방금 한 말이 두 번 실린다.
-    const history = collectChatHistory();
-    appendCompanionChatTurn({ role: "user", text: message });
+    const useDiary = hasChatDiaryConsent();
+    const history = collectChatHistory(useDiary);
+    appendCompanionChatTurn({ role: "user", text: message, usedDiary: useDiary });
     renderChatActionChips("");
     /* stealFocus를 켜면 showOllieReaction이 이 시트를 닫고 올리 탭으로 시선을 옮긴다.
        말을 건 사람은 여기 있는데 반응만 다른 탭에서 일어나던 원인이 이거였다. */
@@ -12425,8 +12618,9 @@ sendCompanionMessage?.addEventListener("click", async () => {
     addCompanionXp(3, "thinking");
     trackCompanionEvent("custom_revision_requested", { length: message.length });
 
-    const { reply, headline, emotion, safety } = await requestCompanionReply(message, { history });
-    appendCompanionChatTurn({ role: "ollie", text: reply, headline, emotion, safety });
+    const { reply, headline, emotion, safety } = await requestCompanionReply(message, { history, useDiary, scope: senderScope });
+    if (diaryScope() !== senderScope) return;
+    appendCompanionChatTurn({ role: "ollie", text: reply, headline, emotion, safety, usedDiary: useDiary });
     // 위기 응답에는 다음 행동을 권하지 않는다. 지금 필요한 것은 실행 제안이 아니다.
     renderChatActionChips(safety ? "" : `${message} ${reply}`);
     if (memoryConversation) memoryConversation.textContent = reply;
@@ -12439,6 +12633,7 @@ sendCompanionMessage?.addEventListener("click", async () => {
       safety: safety || "",
     });
   } catch (error) {
+    if (diaryScope() !== senderScope) return;
     const fallback = `${error.message || "지금은 답을 만들지 못했어요."} 실패한 요청은 에너지로 확정 차감되지 않아요.`;
     // 실패 안내는 대화 기록으로 남길 말이 아니라 화면에만 띄운다.
     setCompanionChatThinking(false);
@@ -12447,6 +12642,7 @@ sendCompanionMessage?.addEventListener("click", async () => {
   } finally {
     setCompanionChatThinking(false);
     chatSendInFlight = false;
+    if (toggle) toggle.disabled = false;
     syncChatSendState();
   }
 });

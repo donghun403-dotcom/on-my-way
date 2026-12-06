@@ -15812,13 +15812,15 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 .diary-plan-empty { display: none; }
 .execution-page[data-has-plan="false"] :is(#planSchedulePanel > [data-plan-screen], .plan-needs-goal) { display: none; }
 .execution-page[data-has-plan="false"] .diary-plan-empty { display: block; }
+.execution-page[data-manual-goal="true"] #view-plan :is(.plan-upcoming-card, .plan-overview-card, .plan-current-goal .plan-detail-disclosure),
+.execution-page[data-manual-goal="false"] #plannedGoalTaskCard:has(.goal-task-list:empty) { display: none; }
 
 /* 다이어리의 종이 면과 책갈피 */
-.execution-page[data-active-view="memory"] {
+.execution-page:is([data-active-view="memory"], [data-active-view="mate"]) {
   background: radial-gradient(ellipse at top left, #fcfcf5, transparent 65%), linear-gradient(120deg, #e8efe9, #e9edf5);
 }
-.execution-page[data-active-view="memory"]::before,
-.execution-page[data-active-view="memory"]::after { display: none; }
+.execution-page:is([data-active-view="memory"], [data-active-view="mate"])::before,
+.execution-page:is([data-active-view="memory"], [data-active-view="mate"])::after { display: none; }
 .execution-page[data-has-plan="false"][data-active-view="memory"] #ollieEnergyMeter { display: none; }
 .execution-page #view-memory.is-active {
   --diary-ink: #34413d;
@@ -16107,6 +16109,39 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 #diaryGoalForm { display: grid; gap: 12px; }
 .goal-input-row { display: flex; flex-wrap: wrap; gap: 8px; }
 #diaryGoalInput { flex: 1 1 200px; }
+.goal-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+#goalActions button, #goalTaskForm button, #goalSaveButton {
+  min-height: 44px;
+  padding: 8px 15px;
+  border: 1px solid #beaf97;
+  border-radius: 8px;
+  background: #fffcf7;
+  color: #554837;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+#goalTaskForm button, #goalSaveButton { background: #536448; border-color: #536448; color: white; }
+#goalReplaceNote, #goalTaskStatus { margin: 0; color: #625747; font-size: 14px; }
+#goalTaskStatus:not(:empty) { margin-top: 8px; }
+.goal-task-form { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(140px, auto) auto auto; align-items: end; gap: 10px; margin-top: 16px; }
+.goal-task-form label { display: grid; min-width: 0; gap: 5px; color: #5c5345; font-size: 13px; }
+.goal-task-form input { width: 100%; min-width: 0; min-height: 44px; padding: 8px; border: 1px solid var(--diary-line); border-radius: 7px; background: #fffcf7; color: var(--diary-ink); font: inherit; font-size: 16px; }
+.goal-task-list { list-style: none; padding: 0; margin: 14px 0 0; }
+.goal-task-list:empty { margin: 0; }
+.goal-task-list li { border-top: 1px solid #e3dbcc; }
+.goal-task-list label { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 5px 2px; cursor: pointer; }
+.goal-task-list input[type="checkbox"] { appearance: auto; width: 20px; height: 20px; flex: none; accent-color: #536448; }
+.goal-task-list label span { display: grid; min-width: 0; gap: 2px; }
+.goal-task-list strong { color: #443e33; overflow-wrap: anywhere; }
+.goal-task-list small { color: #695e50; }
+.goal-task-list input:checked + span strong { color: #655f55; text-decoration: line-through; }
+#view-plan .plan-goal-panel :is(button,input):focus-visible { outline: 2px solid #685a40; outline-offset: 2px; }
+@media (max-width: 680px) {
+  .goal-task-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .goal-task-form label:first-child, .goal-task-form button { grid-column: 1 / -1; }
+}
 
 .diary-extras {
   width: min(580px, calc(100% - 24px));
@@ -16277,4 +16312,119 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 }
 @media (max-width: 359px) {
   .diary-date-head h2 { font-size: 20px; }
+}
+
+/* 올리와 나누는 이야기도 다이어리의 같은 종이 위에 놓는다. */
+#view-mate, #companionChatSheet {
+  --ollie-paper: #fffbf1;
+  --ollie-grain: linear-gradient(#fffdf5ae, #fffdf5ae), url("assets/diary-paper-grain.webp");
+  --ollie-line: #d8cdb8;
+  --ollie-ink: #413d32;
+  --ollie-muted: #655e4e;
+  --ollie-olive: #4b6247;
+}
+.execution-page #view-mate.is-active {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  width: min(100%, 850px);
+  margin-inline: auto;
+}
+#view-mate .ollie-page-head h1 { margin: 0; color: var(--ollie-ink); font-size: clamp(21px, 3vw, 28px); }
+.execution-page #view-mate :is(.companion-home-card, .companion-run-card), .execution-page #companionChatSheet {
+  color: var(--ollie-ink);
+  background-color: var(--ollie-paper);
+  background-image: var(--ollie-grain);
+  background-size: auto, 220px;
+  border: 1px solid var(--ollie-line);
+  border-radius: 7px 13px 12px 7px;
+  box-shadow: 0 2px #f3ecdc, 0 3px #ded3bf, 0 9px 23px #65563d12;
+}
+.execution-page #view-mate .companion-home-card {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px clamp(16px, 3vw, 32px);
+  min-height: 0;
+  align-items: center;
+  padding: clamp(14px, 3vw, 28px);
+}
+.execution-page #view-mate .companion-run-card { grid-column: 1; }
+.execution-page #view-mate .companion-world { display: contents; }
+#view-mate .companion-world::before, #view-mate .companion-world::after { content: none; }
+.execution-page #view-mate .companion-world .ollie-diary-print {
+  grid-column: 1; grid-row: 1 / 3;
+  width: 100%; height: auto; margin: 0;
+  mix-blend-mode: multiply;
+  mask-image: linear-gradient(90deg, transparent, black 5%, black 95%, transparent), linear-gradient(transparent, black 7%, black 93%, transparent);
+  mask-composite: intersect;
+  animation: none; filter: none;
+}
+.execution-page #view-mate .companion-speech {
+  position: static; grid-column: 2; align-self: end;
+  display: flex; align-items: center; gap: 8px;
+  max-width: none; padding: 0;
+  background: transparent; border: 0; box-shadow: none; backdrop-filter: none;
+}
+.execution-page #view-mate .companion-speech #companionHomeImage {
+  flex: 0 0 auto; width: 48px; height: 54px; margin: 0; filter: none;
+}
+.execution-page #view-mate .companion-speech strong { color: var(--ollie-ink); font-size: 16px; }
+.execution-page #view-mate .companion-speech p { color: var(--ollie-muted); font-size: 13px; line-height: 1.5; }
+.execution-page #view-mate .companion-action-stack { grid-column: 2; align-self: start; }
+.execution-page #view-mate .companion-chat-primary { background: var(--ollie-olive); border-radius: 8px; box-shadow: none; font-size: 14px; }
+.execution-page #view-mate .companion-chat-primary b { background: transparent; }
+.execution-page #view-mate .companion-touch-secondary { color: var(--ollie-ink); background: transparent; border-color: var(--ollie-line); border-radius: 8px; }
+.execution-page #view-mate .companion-relationship-summary {
+  grid-column: 1 / -1; padding: 14px 0 0;
+  background: transparent; border: 0; border-top: 1px solid var(--ollie-line); border-radius: 0;
+}
+#view-mate .companion-relationship-summary :is(strong, dd) { color: var(--ollie-ink); font-size: 14px; }
+#view-mate .companion-relationship-summary dt, #view-mate .touch-companion-hint { color: var(--ollie-muted); }
+#view-mate .companion-relationship-summary dl > div { background: #f2ede0; }
+#view-mate .bond-xp-track { background: #e5ddcc; }
+#view-mate .bond-xp-track span { background: #799370; }
+#view-mate .touch-companion-hint { grid-column: 1 / -1; margin: 0; }
+#view-mate .ollie-growth-milestones { margin-top: 0; }
+#view-mate .ollie-growth-milestones li { color: var(--ollie-muted); background: #faf6e9; border-color: var(--ollie-line); }
+#view-mate .ollie-growth-milestones li.is-grown { color: #3d563a; background: #e6edda; }
+#view-mate #matePanel {
+  --blue-700: var(--ollie-muted); --blue-800: var(--ollie-ink); --mint-50: #eee9dc;
+}
+.execution-page #companionChatSheet {
+  --routine-soft: #f2eddf; --routine-text: var(--ollie-ink); --routine-muted: var(--ollie-muted);
+  --routine-line: var(--ollie-line); --routine-green: var(--ollie-olive); --routine-green-dark: #374c34;
+  --ink-brand: #405a3d;
+  left: max(10px, calc((100vw - 510px) / 2)); right: max(10px, calc((100vw - 510px) / 2));
+  padding: 10px clamp(12px, 3vw, 22px) 14px;
+  overflow-y: auto;
+}
+#companionChatSheet .sheet-handle { background: var(--ollie-line); }
+#companionChatSheet .chat-header { padding-bottom: 9px; border-bottom: 1px solid var(--ollie-line); }
+#companionChatSheet .chat-header h2 { color: var(--ollie-ink); }
+#companionChatSheet .chat-header h2, #companionChatSheet #companionChatSubtitle { word-break: keep-all; }
+#companionChatSheet .chat-bubble { background: #fffdf7; border-color: var(--ollie-line); }
+#companionChatSheet .chat-turn.is-user .chat-bubble { background: #e5eddb; color: #30412e; border-color: #c8d4be; }
+#companionChatSheet .chat-turn.is-safety .chat-bubble { background: #fcf0dc; border-color: #d4b585; }
+#companionChatSheet .chat-send-button { color: white; background: var(--ollie-olive); border: 0; border-radius: 8px; box-shadow: none; }
+#companionChatSheet .chat-composer textarea { color: var(--ollie-ink); background: #fffdf6; border: 1px solid var(--ollie-line); font-size: 16px; }
+#companionChatSheet .chat-body { display: flex; flex-direction: column; min-height: auto; }
+#companionChatSheet .chat-thread { flex: 1 1 auto; max-height: 42dvh; }
+#companionChatSheet .chat-diary-context {
+  display: flex; align-items: center; gap: 10px; min-height: 44px;
+  color: var(--ollie-ink); cursor: pointer;
+}
+#companionChatSheet .chat-diary-context input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--ollie-olive); }
+#companionChatSheet .chat-diary-context small { display: block; color: var(--ollie-muted); font-size: 12px; }
+:is(#view-mate, #companionChatSheet) :focus-visible { outline: 2px solid var(--ollie-olive); outline-offset: 2px; }
+@media (max-width: 620px) {
+  .execution-page #view-mate .companion-home-card { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .execution-page #view-mate .companion-world .ollie-diary-print {
+    grid-row: auto; justify-self: center; width: min(100%, 268px);
+  }
+  .execution-page #view-mate :is(.companion-speech, .companion-action-stack) { grid-column: 1; }
+}
+@media (max-width: 380px) {
+  #companionChatSheet .chat-header { gap: 5px; }
+  #companionChatSheet .chat-header-side { gap: 3px; }
+  #companionChatSheet .chat-header h2 { font-size: 17px; }
+  #companionChatSheet .chat-energy { padding-inline: 7px; }
 }

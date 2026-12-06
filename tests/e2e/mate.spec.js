@@ -340,6 +340,58 @@ test("대화 로그는 90일과 500턴 상한을 넘지 않는다", async ({ pag
 
 /* 스펙 6장: 상황 요약 + 최근 6턴을 함께 보낸다. 클라이언트가 먼저 자르고 서버가
    한 번 더 자르는 이중 방어의 앞쪽을 여기서 확인한다. */
+test("다이어리 참고에 동의한 메시지만 최근 일기·할 일·대화 흐름을 보내고 끈 뒤에는 답변 속 기록도 제외한다", async ({ page }) => {
+  await prepareMate(page);
+  const requests = [];
+  await page.route("**/api/ai/companion-chat", (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true, reply: requests.length === 1 ? "민들레 이야기를 기억해요" : "답변했어요.", emotion: "평온" } });
+  });
+  await openMateApp(page);
+  await page.evaluate(() => {
+    const bundle = getPlanBundle();
+    const today = getTodayKey();
+    const yesterday = shiftDateKey(today, -1);
+    bundle.state.dailyMemories = [
+      { id: yesterday, diaryDate: yesterday, note: "민들레를 발견했다", mood: "none" },
+      { id: shiftDateKey(today, -8), note: "지난주비밀" },
+    ];
+    bundle.state.diaryTasksByDate[today] = [
+      { id: "a", text: "화분 관찰", done: true, goalIdentity: getExecutionPlanIdentity(bundle.plan) },
+      { id: "b", text: "화분 옮기기", done: false },
+    ];
+    savePlanBundleState(bundle.state);
+    writeStorageObject(CHAT_LOG_KEY, { version: 1, days: { [yesterday]: [{ role: "user", text: "내일도 산책할까?" }] } });
+  });
+  await page.locator("#todayTools > summary").click();
+  await page.locator("[data-open-companion-chat]").first().click();
+  const toggle = page.locator("#chatDiaryContext");
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  expect(requests).toHaveLength(0);
+  const send = async (message, expected) => {
+    await page.locator("#companionChatInput").fill(message);
+    await page.locator("#sendCompanionMessage").click();
+    await expect.poll(() => requests.length).toBe(expected);
+    await expect(toggle).toBeEnabled();
+  };
+  await send("어제 뭐라고 썼지?", 1);
+  expect(requests[0].context.diary.entries[0].note).toBe("민들레를 발견했다");
+  expect(requests[0].context.diary.activity[0].checked).toContain("화분 관찰");
+  expect(requests[0].context.diary.activity[0].unchecked).toContain("화분 옮기기");
+  expect(requests[0].history[0].text).toBe("내일도 산책할까?");
+  expect(JSON.stringify(requests[0])).not.toContain("지난주비밀");
+  await send("그다음에는?", 2);
+  expect(requests[1].history.at(-1).text).toBe("민들레 이야기를 기억해요");
+  await toggle.uncheck();
+  await page.locator("#closeCompanionChat").click();
+  await page.locator("[data-open-companion-chat]").first().click();
+  await expect(toggle).not.toBeChecked();
+  await send("일반 대화로 이어가기", 3);
+  expect(requests[2].context.diary).toBeUndefined();
+  expect(JSON.stringify(requests[2])).not.toMatch(/민들레|화분 관찰|내일도 산책|그다음에는/);
+});
+
 test("최근 6턴만 컨텍스트로 실려 나간다", async ({ page }) => {
   await prepareMate(page);
   const diagnostics = monitorPage(page, { allowedResponseUrls: ["/api/ai/companion-chat"] });

@@ -111,6 +111,31 @@ test("대화 기록이 없으면 이전 대화 줄 자체를 보내지 않는다
   assert.doesNotMatch(calls[0].body.input, /이전 대화/);
 });
 
+test("선택 동의한 일반 대화만 날짜와 체크 상태를 모델에 전달하고 잘못된 날짜와 추가 데이터는 제외한다", async () => {
+  const { calls, fetchImpl } = capturingFetch();
+  const input = {
+    message: "어제 끝낸 일은?", includeDiary: true,
+    history: [{ role: "ollie", text: "이어서 말해요", date: "2026-12-04" }],
+    context: { diary: {
+      today: "2026-12-06",
+      entries: [
+        { date: "2026-12-05", note: "저녁 산책이 좋았다", photo: "숨긴사진" },
+        { date: "2026-11-01", note: "오래된글" }, { date: "2026-12-07", note: "미래의글" },
+      ],
+      activity: [{ date: "2026-12-05", total: 2, completed: 1, checked: ["책 읽기"], unchecked: ["스트레칭"] }],
+    } },
+  };
+  for (const settings of [{}, { includeDiary: false }, { eventType: "comfort" }]) {
+    await createCompanionReply({ ...input, ...settings }, { apiKey: "k", fetchImpl });
+  }
+  assert.match(calls[0].body.input, /저녁 산책이 좋았다/);
+  assert.match(calls[0].body.input, /"checked":\["책 읽기"\],"unchecked":\["스트레칭"\]/);
+  assert.match(calls[0].body.input, /2026-12-04/);
+  assert.doesNotMatch(calls[0].body.input, /숨긴사진|오래된글|미래의글/);
+  for (const call of calls.slice(1)) assert.doesNotMatch(call.body.input, /저녁 산책이 좋았다|스트레칭|2026-12-04/);
+  assert.equal(calls[0].body.store, false);
+});
+
 test("프롬프트에 캐릭터 바이블 §7 말투가 이식돼 있다", async () => {
   const { calls, fetchImpl } = capturingFetch();
   await createCompanionReply({ message: "안녕" }, { apiKey: "k", fetchImpl });
