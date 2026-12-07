@@ -16027,6 +16027,25 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 .execution-page #view-memory .calendar-day.done .diary-calendar-preview,
 .execution-page #view-memory .calendar-day.done > .diary-calendar-progress,
 .execution-page #view-memory .calendar-day.done > small { color: #2c5c53; }
+.records-export {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  min-height: 44px;
+  margin-block-start: 10px;
+  padding: 6px 13px;
+  border: 1px solid var(--diary-line);
+  border-radius: 14px 5px 14px 5px;
+  background: linear-gradient(#fffaf0ce, #fffaf0ce), var(--diary-grain) center / 160px, #f7efdf;
+  color: var(--plan-olive);
+  font: 600 14px/1.4 var(--font-body);
+  cursor: pointer;
+}
+.records-export-icon { padding-inline: 2px; border-bottom: 1px solid currentColor; font-size: 17px; line-height: .85; }
+.records-export small { padding-inline-start: 7px; border-inline-start: 1px solid var(--diary-line); color: var(--plan-muted); font-size: 12px; font-weight: 500; }
+.records-export:is(:hover, :focus-visible) { border-color: var(--plan-olive); background-color: var(--plan-tint); }
 #view-plan #recordsPanel > .memory-history-disclosure { padding: 0; }
 #view-plan #recordsPanel .diary-book-card { margin: 0; padding: 0 0 16px; border: 0; border-radius: 0; background: transparent; }
 #view-plan #recordsPanel .memory-history-disclosure > summary { padding: 12px 2px; justify-content: start; }

@@ -511,7 +511,10 @@
         </section>
 
         <section class="memory-card" id="recordsPanel" aria-label="지난 기록" data-plan-panel="records" hidden>
-          <button type="button" class="secondary-action" id="exportDiaryRecords">기록 원본 내보내기 (.md)</button>
+          <button type="button" class="records-export" id="exportDiaryRecords" aria-label="기록 원본 내보내기 (.md)">
+            <span class="records-export-icon" aria-hidden="true">↓</span>
+            기록 원본 내보내기 <small>.md</small>
+          </button>
           <section class="memory-conversation-card memory-conversation-summary" id="memoryConversationSummary" aria-labelledby="memoryConversationTitle" hidden>
             <img src="assets/ollie-comfort.png" alt="오늘 대화를 기억하는 올리" loading="lazy" />
             <div>

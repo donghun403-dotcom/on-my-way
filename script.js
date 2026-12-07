@@ -722,6 +722,30 @@ function clearPendingPlanChoice() {
   } catch {}
 }
 
+function handledPlanKey({ targetScope, guestScope }) {
+  return "onmyway:" + targetScope + ":handled-plan:" + guestScope;
+}
+
+function rememberPlanChoice(pending, guest) {
+  if (!guest?.identity) return;
+  try { localStorage.setItem(handledPlanKey(pending), guest.identity); } catch {}
+}
+
+function alreadyHandledPlan(pending, guest) {
+  if (localStorage.getItem(handledPlanKey(pending)) === guest.identity) return true;
+  // The first reset release wrote an empty plan state before it could track the declined import.
+  if (localStorage.getItem("omwExecutionPlan") !== null) return false;
+  const state = safeJsonParse(localStorage.getItem("omwExecutionState"), null);
+  if (!(state?.completionLedger && state.planIdentity === "" && state.scheduleKey === "" && state.diaryGoal === "")) return false;
+  const cutoff = Date.parse(state.updatedAt);
+  const created = Date.parse(guest.createdAt);
+  if (!Number.isFinite(cutoff) || created > cutoff) return false;
+  if (pending.at > 0 && pending.at <= cutoff) return true;
+  // After a fresh login the request is new. A previous account plan distinguishes a reset
+  // from an account which has only ever had diary entries and may still want to import.
+  return Number.isFinite(created) && snapshotHasPlan(readAccountSnapshot(pending.targetScope));
+}
+
 function describePlanForChoice(raw) {
   const plan = safeJsonParse(raw, null);
   const goal = String(plan?.goal || "").trim();
@@ -735,7 +759,8 @@ function describePlanForChoice(raw) {
     goal,
     meta: [period ? `${period}일` : "", createdLabel].filter(Boolean).join(" · "),
     // 온보딩 핸드오프처럼 같은 계획이 양쪽에 있으면 물어볼 이유가 없다.
-    identity: String(plan.planId || plan.createdAt || raw),
+    identity: String(plan.planId || plan.createdAt || ("legacy:" + hashText(raw))),
+    createdAt: plan.createdAt,
   };
 }
 
@@ -805,7 +830,8 @@ function maybeAskPlanChoice() {
     return;
   }
   const account = describePlanForChoice(localStorage.getItem("omwExecutionPlan"));
-  if (!guest.diary && account?.identity === guest.identity) {
+  if (!guest.diary && (account?.identity === guest.identity || alreadyHandledPlan(pending, guest))) {
+    rememberPlanChoice(pending, guest);
     clearPendingPlanChoice();
     return;
   }
@@ -860,12 +886,14 @@ function showPlanChoiceRetry() {
 async function applyPlanChoice(choice) {
   if (planChoiceApplying) return;
   const pending = readPendingPlanChoice();
-  if (!pending) {
+  if (!pending || pending.targetScope !== getAccountStorageScope(authUiState.user) || pending.targetScope !== diaryScope()) {
     setSheetOpen(planChoiceSheet, planChoiceOverlay, false);
     return;
   }
 
-  if (choice !== "guest") {
+  const guestPlan = describePlanForChoice(readAccountSnapshot(pending.guestScope).omwExecutionPlan);
+  if (choice !== "guest" || (guestPlan && alreadyHandledPlan(pending, guestPlan))) {
+    rememberPlanChoice(pending, guestPlan);
     clearPendingPlanChoice();
     setSheetOpen(planChoiceSheet, planChoiceOverlay, false);
     showToast("계정의 기록으로 이어갈게요. 로그인 전에 쓴 내용도 이 기기에 남아 있어요.");
@@ -907,6 +935,7 @@ async function applyPlanChoice(choice) {
     if (Object.keys(restorePoint).length) {
       localStorage.setItem(`${PLAN_CHOICE_BACKUP_PREFIX}${Date.now()}`, JSON.stringify(restorePoint));
     }
+    rememberPlanChoice(pending, guestPlan);
     clearPendingPlanChoice();
     location.reload();
     return;
@@ -2223,6 +2252,11 @@ closePlanChoiceButton?.addEventListener("click", () => {
 });
 planChoiceOverlay?.addEventListener("click", () => {
   setSheetOpen(planChoiceSheet, planChoiceOverlay, false);
+});
+window.addEventListener("storage", (event) => {
+  if (event.key === PENDING_PLAN_CHOICE_KEY && event.newValue === null && planChoiceSheet && !planChoiceSheet.hidden) {
+    setSheetOpen(planChoiceSheet, planChoiceOverlay, false);
+  }
 });
 accountSheetOverlay?.addEventListener("click", () => {
   const openSheetElement = [authSheet, myPageSheet].find((sheet) => sheet && sheet.hidden === false);
@@ -12172,6 +12206,15 @@ document.querySelector("#confirmPlanReset")?.addEventListener("click", async () 
     if (oldPlan !== null) localStorage.setItem("omwExecutionPlan", oldPlan);
     status.textContent = error.message || "계획을 비우지 못했어요. 다시 시도해 주세요.";
     return;
+  }
+  const pending = readPendingPlanChoice();
+  if (scope.startsWith("user:")) {
+    const source = pending?.targetScope === scope ? pending : { targetScope: scope, guestScope: getAccountStorageScope(null) };
+    const guestPlan = describePlanForChoice(readAccountSnapshot(source.guestScope).omwExecutionPlan);
+    if (guestPlan) {
+      rememberPlanChoice(source, guestPlan);
+      if (source === pending) clearPendingPlanChoice();
+    }
   }
   clearManualPlanHandoff();
   if (readManualPlanAuthIntent()) clearPendingFullPlanAuthIntent();
