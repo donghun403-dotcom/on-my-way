@@ -12,7 +12,8 @@ test("빈 상태와 완료 기록이 저장 상태와 일치한다", async ({ pa
   await page.locator("#tab-memory").click();
   await expect(page.locator("#memoryCount")).toHaveText("0장");
 
-  await page.locator("#tab-today").click();
+  await page.locator("#tab-memory").click();
+  await page.locator("#todayTools > summary").click();
   await page.locator("#completeTodayButton").click();
   const { checks, completedLogLength } = await page.evaluate(() => {
     const bundle = getPlanBundle();
@@ -27,11 +28,9 @@ test("빈 상태와 완료 기록이 저장 상태와 일치한다", async ({ pa
   expect(completedLogLength).toBe(checks.length);
 
   await page.locator("#tab-memory").click();
-  const completion = Number((await page.locator("#memoryCompletion").innerText()).match(/\d+/)?.[0]);
-  expect(completion).toBeGreaterThanOrEqual(0);
-  expect(completion).toBeLessThanOrEqual(100);
+  await expect(page.locator("#calendarDayDetailMeta")).toHaveText(`일정 ${checks.length}개 · ${checks.length}개 완료`);
   await page.reload();
   await page.locator("#tab-memory").click();
-  await expect(page.locator("#memoryCompletion")).toContainText("100%");
+  await expect(page.locator("#calendarDayDetailMeta")).toHaveText(`일정 ${checks.length}개 · ${checks.length}개 완료`);
   diagnostics.expectClean();
 });

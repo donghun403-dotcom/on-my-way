@@ -20,15 +20,53 @@ test("홈페이지 일반 로그인은 웹 실행 화면으로 돌아온다", as
 
 test("첫 화면의 주 행동은 설치 없이 웹에서 시작한다", async ({ page }) => {
   await mockAccountExperience(page);
+  await page.clock.setFixedTime(new Date("2026-12-15T12:00:00+09:00"));
   await page.goto("/index.html");
   await waitForBootstrap(page);
+  const decemberArt = "assets/diary-months/2026-12.webp";
+  await expect(page.locator("#homeDiaryArt")).toHaveAttribute("src", decemberArt);
   const cta = page.locator("#heroPrimaryCta");
-  await expect(cta).toHaveText("웹에서 무료로 시작하기");
+  await expect(cta).toHaveText("내 다이어리 펼치기");
   await expect(cta).toHaveClass("hero-trial-button");
+  await expect(cta).toHaveAttribute("href", "app.html?tab=memory");
   await cta.click();
-  await expect(page.locator("#designFlow")).toBeVisible();
-  await expect(page).toHaveURL(/#designFlow$/);
-  await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /설치 없이 웹에서/);
+  await waitForAppReady(page);
+  await expect(page.locator("#memoryNote")).toBeVisible();
+  await expect(page.locator("#diaryDayArt")).toHaveAttribute("src", decemberArt);
+  await expect(page).toHaveURL(/\/app\.html$/);
+});
+
+test("홈 표지는 열어 둔 채 달이 넘어가도 다이어리의 월별 그림을 보여 준다", async ({ page }) => {
+  await mockAccountExperience(page);
+  const boundary = await page.evaluate(() => new Date(2026, 11, 31, 23, 59, 50).getTime());
+  await page.clock.install({ time: boundary });
+  await page.goto("/");
+  await waitForBootstrap(page);
+  const art = page.locator("#homeDiaryArt");
+  await expect(art).toHaveAttribute("src", "assets/diary-months/2026-12.webp");
+  expect(await page.locator(".home-cover-plate").innerText()).not.toContain("<img");
+  await page.clock.fastForward(11_000);
+  await expect(art).toHaveAttribute("src", "assets/diary-months/2027-01.webp");
+  await expect.poll(() => art.evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
+  for (const year of [2027, 2028]) {
+    const december = await page.evaluate((y) => new Date(y, 11, 1, 12).getTime(), year);
+    await page.clock.setSystemTime(december);
+    await page.evaluate(() => dispatchEvent(new Event("pageshow")));
+    await expect(art).toHaveAttribute("src", "assets/diary-months/2027-12.webp");
+  }
+});
+
+test("스크립트를 끈 브라우저에서도 표지의 대체 삽화가 보인다", async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false, baseURL });
+  try {
+    const page = await context.newPage();
+    await page.goto("/");
+    const art = page.locator(".home-cover-plate noscript img");
+    await expect(art).toBeVisible();
+    await expect.poll(() => art.evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
+  } finally {
+    await context.close();
+  }
 });
 
 test("기존 계획이 있으면 홈페이지에서 웹 실행 화면으로 돌아간다", async ({ page }) => {
@@ -37,9 +75,11 @@ test("기존 계획이 있으면 홈페이지에서 웹 실행 화면으로 돌�
   await page.goto("/index.html");
   await waitForBootstrap(page);
   await expect(page.locator("#heroPrimaryCta")).toHaveText("내 다이어리 열기");
+  await expect(page.locator("#heroPrimaryCta")).toHaveAttribute("href", "app.html?tab=memory");
   await page.locator("#heroPrimaryCta").click();
   await waitForAppReady(page);
   await expect(page).toHaveURL(/\/app\.html$/);
+  await expect(page.locator("#memoryNote")).toBeVisible();
 });
 
 test("웹 체험 중 앱 설치를 요구하지 않는다", async ({ page }) => {
@@ -66,13 +106,15 @@ test("웹 결제가 열리면 잠금 화면에서 카드 결제를 시작한다"
   } }));
   await page.goto("/app.html");
   await waitForAppReady(page);
-  await page.locator("#trialPaywallAction").click();
+  if (!(await page.locator("#drawerUpgrade").isVisible())) await page.locator("#menuToggle").click();
+  await page.locator("#drawerUpgrade").click();
   await expect(page.locator("#billingConfirmDialog")).toContainText("자동 결제");
   await expect(page.locator("#billingConfirmDialog")).toContainText("언제든 해지");
   expect(await page.evaluate(() => window.__webBillingCalls.length)).toBe(0);
   await page.locator("#billingContinueTrialButton").click();
   expect(await page.evaluate(() => window.__webBillingCalls.length)).toBe(0);
-  await page.locator("#trialPaywallAction").click();
+  if (!(await page.locator("#drawerUpgrade").isVisible())) await page.locator("#menuToggle").click();
+  await page.locator("#drawerUpgrade").click();
   await page.locator("#billingConfirmButton").click();
   await expect.poll(() => page.evaluate(() => window.__webBillingCalls.length)).toBe(1);
   expect(await page.evaluate(() => window.__webBillingCalls[0].method)).toBe("CARD");
@@ -122,7 +164,8 @@ test("결과 미확인 주문은 새 결제를 막고 새로고침으로 승인 
   } }));
   await page.goto("/app.html");
   await waitForAppReady(page);
-  await page.locator("#trialPaywallAction").click();
+  if (!(await page.locator("#drawerUpgrade").isVisible())) await page.locator("#menuToggle").click();
+  await page.locator("#drawerUpgrade").click();
   await expect(page.locator(".app-toast")).toContainText("이전 결제 결과");
   await expect(page.locator("#billingConfirmDialog")).not.toBeVisible();
   expect(await page.evaluate(() => window.__webBillingCalls)).toEqual([]);

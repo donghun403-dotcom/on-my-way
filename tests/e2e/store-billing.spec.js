@@ -62,7 +62,7 @@ async function prepare(page, { bridge = true, restoreReply = null, plan = "expir
   const verified = [];
   await page.route("**/api/billing/google/verify", async (route) => {
     verified.push(JSON.parse(route.request().postData() || "{}"));
-    await route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true}' });
+    await route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true,"access":true,"entitlement":{"productId":"pro_monthly"}}' });
   });
 
   await page.goto("/app.html");
@@ -90,7 +90,8 @@ test("구매 버튼이 스토어를 부르고 토큰을 서버로 보낸다", as
     window.__omwFake.purchaseReply = { event: "purchased", purchases: [{ purchaseToken: "tok_direct" }] };
   });
 
-  await page.locator("#trialPaywallAction").click();
+  if (!(await page.locator("#drawerUpgrade").isVisible())) await page.locator("#menuToggle").click();
+  await page.locator("#drawerUpgrade").click();
 
   await expect.poll(() => verified.map((body) => body.purchaseToken)).toEqual(["tok_direct"]);
   expect(await page.evaluate(() => window.__omwFake.calls)).toContain("purchase:pro_monthly:monthly");
@@ -128,7 +129,8 @@ test("답 없는 복원이 구매를 막지 않는다", async ({ page }) => {
     window.__omwFake.purchaseReply = { event: "purchased", purchases: [{ purchaseToken: "tok_after_silent_restore" }] };
   });
 
-  await page.locator("#trialPaywallAction").click();
+  if (!(await page.locator("#drawerUpgrade").isVisible())) await page.locator("#menuToggle").click();
+  await page.locator("#drawerUpgrade").click();
 
   await expect.poll(() => verified.map((body) => body.purchaseToken)).toEqual(["tok_after_silent_restore"]);
 });

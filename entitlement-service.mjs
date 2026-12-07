@@ -172,6 +172,9 @@ function memoryAdapter(db) {
       }
       return { resolved };
     },
+    async subscriptionStates(userId, productId) {
+      return [...db.entitlements.values()].filter((row) => row.user_id === userId && row.store === "google" && row.product_id === productId);
+    },
     async getEntitlement(store, storeSubscriptionId) {
       return db.entitlements.get(entitlementKey(store, storeSubscriptionId)) || null;
     },
@@ -230,6 +233,10 @@ function d1Adapter(db) {
         processedAt, store, storeSubscriptionId,
       );
       return { resolved: Number(result?.meta?.changes ?? result?.changes ?? 0) };
+    },
+    async subscriptionStates(userId, productId) {
+      const rows = await db.prepare("SELECT state, expires_at FROM entitlements WHERE user_id = ?1 AND store = 'google' AND product_id = ?2").bind(userId, productId).all();
+      return rows.results || [];
     },
     async getEntitlement(store, storeSubscriptionId) {
       return first("SELECT * FROM entitlements WHERE store = ?1 AND store_subscription_id = ?2", store, storeSubscriptionId);

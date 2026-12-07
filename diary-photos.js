@@ -49,7 +49,7 @@
         } catch (error) { failure = error; transaction.abort(); }
       };
       transaction.oncomplete = () => {
-        window.dispatchEvent(new CustomEvent("diary-photos-changed", { detail: { scope, date } }));
+        window.dispatchEvent(new CustomEvent("diary-photos-changed", { detail: { scope, date, count: result.length } }));
         resolve(result);
       };
       transaction.onabort = transaction.onerror = () => reject(failure || new Error("사진을 저장하지 못했어요. 저장 공간과 브라우저 권한을 확인해 주세요."));
@@ -68,6 +68,34 @@
       };
       tx.oncomplete = resolve;
       tx.onabort = tx.onerror = () => reject(new Error("이 기기의 사진을 지우지 못했어요. 브라우저에서 사이트 데이터를 삭제해 주세요."));
+    });
+  }
+
+  async function copyScope(source, target) {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("days", "readwrite");
+      const store = tx.objectStore("days");
+      let failure;
+      const request = store.index("scope").getAll(source);
+      request.onsuccess = () => {
+        for (const day of request.result) {
+          const current = store.get([target, day.date]);
+          current.onsuccess = () => {
+            if (localStorage.getItem("onmyway:active-scope") !== target) {
+              failure = new Error("계정이 바뀌어 사진 가져오기를 멈췄어요."); tx.abort(); return;
+            }
+            const photos = current.result?.photos || [];
+            const merged = [...photos, ...day.photos.filter((photo) => !photos.some((item) => item.id === photo.id))];
+            if (merged.length > 3) {
+              failure = new Error(`${day.date} 사진이 3장을 넘어요. 계정의 사진을 내려받고 정리한 뒤 다시 가져와 주세요.`); tx.abort(); return;
+            }
+            store.put({ scope: target, date: day.date, photos: merged });
+          };
+        }
+      };
+      tx.oncomplete = resolve;
+      tx.onabort = tx.onerror = () => reject(failure || new Error("사진을 가져오지 못했어요. 원본은 이 기기에 남아 있어요."));
     });
   }
 
@@ -105,6 +133,15 @@
   const activeScope = () => localStorage.getItem("onmyway:active-scope");
   const isCurrent = (context) => current === context && activeScope() === context.scope;
 
+  function publishedPhotos(scope, date) {
+    if (!current || current.scope !== scope || current.date !== date || !isCurrent(current) || !list) return [];
+    return [...list.querySelectorAll("[data-diary-photo-id]")].map((card, index) => ({
+      id: card.dataset.diaryPhotoId,
+      url: card.querySelector("a").href,
+      label: `${index + 1}번 사진`,
+    }));
+  }
+
   function paint(context, items) {
     if (!isCurrent(context) || !list) return;
     photos = items;
@@ -115,6 +152,7 @@
       const url = URL.createObjectURL(photo.blob || new Blob([photo.bytes], { type: "image/jpeg" }));
       urls.push(url);
       const card = document.createElement("figure");
+      card.dataset.diaryPhotoId = photo.id;
       const image = document.createElement("img");
       image.src = url;
       image.alt = `${context.date}의 기록 사진 ${index + 1}`;
@@ -128,21 +166,40 @@
       remove.textContent = "삭제";
       remove.setAttribute("aria-label", `${index + 1}번 사진 삭제`);
       remove.disabled = busy;
-      remove.addEventListener("click", async () => {
-        if (busy || !isCurrent(context) || !window.confirm("이 사진을 지울까요? 내려받지 않은 사진은 복구할 수 없어요.")) return;
-        busy = true;
-        input.disabled = true;
-        try {
-          const result = await update(context.scope, context.date, (saved) => saved.filter((item) => item.id !== photo.id));
-          if (isCurrent(context)) { photos = result; status.textContent = "사진을 삭제했어요."; }
-        } catch (error) { if (isCurrent(context)) status.textContent = error.message; }
-        finally { busy = false; if (current) { paint(current, photos); input.disabled = photos.length >= 3; } }
-      });
+      remove.addEventListener("click", () => removePhoto(context.scope, context.date, photo.id));
       actions.append(download, remove);
       card.append(image, actions);
       list.append(card);
     });
     input.disabled = busy || items.length >= 3;
+    window.dispatchEvent(new CustomEvent("diary-photos-rendered", { detail: context }));
+  }
+
+  async function removePhoto(scope, date, id) {
+    const context = current;
+    if (busy || !context || context.scope !== scope || context.date !== date || !isCurrent(context)) return false;
+    if (!photos.some((photo) => photo.id === id)) return false;
+    if (!window.confirm("이 사진을 지울까요? 내려받지 않은 사진은 복구할 수 없어요.")) return false;
+    busy = true;
+    input.disabled = true;
+    try {
+      const result = await update(scope, date, (saved) => saved.filter((item) => item.id !== id));
+      if (isCurrent(context)) {
+        photos = result;
+        paint(context, photos);
+        status.textContent = "사진을 삭제했어요.";
+      }
+      return true;
+    } catch (error) {
+      if (isCurrent(context)) status.textContent = error.message;
+      return false;
+    } finally {
+      busy = false;
+      if (current && isCurrent(current)) {
+        input.disabled = photos.length >= 3;
+        list.querySelectorAll("button").forEach((button) => { button.disabled = false; });
+      }
+    }
   }
 
   async function show(scope, date, { refresh = false } = {}) {
@@ -187,5 +244,11 @@
     event.returnValue = "";
   });
 
-  window.DiaryPhotos = { show, dates, read, deleteScope, removeDay: (scope, date) => update(scope, date, () => []) };
+  window.DiaryPhotos = {
+    show, dates, read, publishedPhotos, removePhoto, copyScope, deleteScope,
+    async removeDay(scope, date) {
+      await update(scope, date, () => []);
+      if (current?.scope === scope && current.date === date) await show(scope, date, { refresh: true });
+    },
+  };
 })();

@@ -550,11 +550,14 @@ async function payingMemberFixture() {
     plan: "expired", trialStartedAt: now - 10 * DAY, trialUsedAt: now - 10 * DAY, trialExpiresAt: now - 3 * DAY,
   };
   const users = new Map([[user.id, user]]);
+  const appStates = new Map();
   const sessions = new Map([["sid-payer", { id: "sid-payer", userId: user.id, expiresAt: now + DAY }]]);
   const store = {
     getUser: async (id) => users.get(id) || null,
     putUser: async (next) => { users.set(next.id, next); },
     getSession: async (id) => sessions.get(id) || null,
+    getAppState: async (id) => appStates.get(id) || null,
+    putAppState: async (id, record) => { appStates.set(id, record); },
   };
   const token = await createSessionToken({ sid: "sid-payer", sub: user.id, exp: now + DAY }, secret);
   /* googleFetcher는 호출 때마다 이 객체를 직렬화한다. 테스트가 고쳐 쓰면 구글의 다음 답이 바뀐다. */
@@ -578,7 +581,7 @@ async function payingMemberFixture() {
     body: rtdnEnvelope({ notificationType, purchaseToken: "pay-1", messageId }),
   });
   const verify = () => call("/api/billing/google/verify", { method: "POST", body: { purchaseToken: "pay-1" } });
-  return { users, user, purchase, call, notify, verify };
+  return { users, user, appStates, purchase, call, notify, verify };
 }
 
 /* 결제했으면 Pro다. verify가 entitlements 행만 쓰고 회원 레코드를 건드리지 않으면
@@ -614,7 +617,32 @@ test("만료·환불 통보를 받으면 Pro를 바로 내린다", async () => {
   purchase.subscriptionState = "SUBSCRIPTION_STATE_EXPIRED";
   purchase.lineItems[0].expiryTime = new Date(Date.now() - DAY).toISOString();
   await notify(13, "msg-expired");
-  assert.equal((await call("/api/auth/me")).json.user.plan, "expired");
+  assert.equal((await call("/api/auth/me")).json.user.plan, "free");
+});
+
+/* 세션·AI는 스토어 사본을 직접 보지만 다이어리 저장은 회원 레코드의 플랜만 본다.
+   권한을 레코드에 비추지 않으면 Play 구독자가 고른 Pro 속지가 저장할 때 지워진다. */
+test("Play 구독자가 고른 Pro 속지는 저장해도 남는다", async () => {
+  const { verify, call, appStates } = await payingMemberFixture();
+  await verify();
+
+  const execution = { dailyMemories: [{ id: "page-1", diaryDate: "2026-12-08", stationery: "grid" }] };
+  const saved = await call("/api/account/state", { method: "PUT", body: { userId: "usr_payer", state: { omwExecutionState: JSON.stringify(execution) }, baseRevision: 0 } });
+  assert.equal(saved.status, 200);
+  assert.equal(JSON.parse(appStates.get("usr_payer").state.omwExecutionState).dailyMemories[0].stationery, "grid");
+});
+
+/* 갱신 뒤 해지하면 새로 낸 기간까지는 Pro다. 해지 통보에는 만료 시각이 없으므로 재조회가
+   없으면 첫 결제의 (이미 지난) 만료 시각으로 판정해 결제한 기간이 사라진다. */
+test("갱신된 구독을 해지해도 새로 결제한 기간이 끝날 때까지 Pro다", async () => {
+  const { verify, notify, call, purchase } = await payingMemberFixture();
+  purchase.lineItems[0].expiryTime = new Date(Date.now() - DAY).toISOString();
+  await verify();
+
+  purchase.subscriptionState = "SUBSCRIPTION_STATE_CANCELED";
+  purchase.lineItems[0].expiryTime = new Date(Date.now() + 29 * DAY).toISOString();
+  await notify(3, "msg-canceled-after-renewal");
+  assert.equal((await call("/api/auth/me")).json.user.plan, "pro");
 });
 
 /* 통보는 늦게, 여러 번 온다(Pub/Sub 재전송). 지난 구매의 만료 통보가 지금 Pro를 받치고 있는

@@ -1,6 +1,6 @@
 import { adminActorSource, createAdminAuditStore } from "./admin-audit.mjs";
-import { ensureAiTrialAbuseMarker, getAiCreditUsage, hasUsedAiTrial, withAiCreditUserLock } from "./ai-credits-service.mjs";
-import { PAYMENT_FAILURE_GRACE_MS, PLAN_CONFIG, resolveEffectivePlan, resolveTrialAdmission, resolveTrialEndsAt } from "./plan-policy.mjs";
+import { ensureAiTrialAbuseMarker, getAiCreditUsage, withAiCreditUserLock } from "./ai-credits-service.mjs";
+import { PAYMENT_FAILURE_GRACE_MS, PLAN_CONFIG, keepOwnedDiaryDecorations, resolveEffectivePlan } from "./plan-policy.mjs";
 import { createBillingLedger, fingerprint } from "./billing-ledger.mjs";
 import {
   createEntitlementStore,
@@ -122,6 +122,41 @@ function normalizeSyncedAppState(input) {
   }
   if (textEncoder.encode(JSON.stringify(state)).byteLength > MAX_APP_STATE_BYTES) return null;
   return state;
+}
+
+// Both diary formats can contain a page that was decorated before the subscription ended.
+function keepSavedStationery(snapshot, previous) {
+  const raw = snapshot.omwExecutionState;
+  if (!raw) return;
+  let next;
+  let prior;
+  try { next = JSON.parse(raw); } catch { return; }
+  try { prior = JSON.parse(previous?.omwExecutionState || "{}"); } catch { prior = {}; }
+  function pages(state) {
+    return [state?.dailyMemories, state?.completionLedger?.m].filter(Array.isArray).flat();
+  }
+  const key = (page) => JSON.stringify([page.id, page.diaryDate || page.id]);
+  const saved = new Map(pages(prior).filter((page) => page?.id).map((page) => [key(page), page]));
+  let changed = false;
+  for (const page of pages(next)) {
+    if (!page || typeof page !== "object") continue;
+    const existing = saved.get(key(page));
+    if (Object.hasOwn(page, "stationery") && existing?.stationery !== page.stationery) {
+      if (existing?.stationery) page.stationery = existing.stationery;
+      else delete page.stationery;
+      changed = true;
+    }
+    const pieces = keepOwnedDiaryDecorations(page.decorations, existing?.decorations);
+    if (pieces !== page.decorations) {
+      page.decorations = pieces;
+      changed = true;
+    }
+    if (typeof page.sticker === "string" && page.sticker.startsWith("supply-") && page.sticker !== existing?.sticker) {
+      delete page.sticker;
+      changed = true;
+    }
+  }
+  if (changed) snapshot.omwExecutionState = JSON.stringify(next);
 }
 
 function constantTimeEqual(left, right) {
@@ -314,6 +349,17 @@ function safeRedirectPath(value) {
   }
 }
 
+export async function resolveAccountPlan(env, user) {
+  const plan = resolveEffectivePlan(user);
+  if (!user || plan === "pro" || !env.GOOGLE_PLAY_PACKAGE_NAME) return plan;
+  const rows = await entitlementStore(env).subscriptionStates(user.id, "pro_monthly");
+  return rows.some((row) => hasEntitlementAccess({ state: row.state, expiresAt: row.expires_at })) ? "pro" : "free";
+}
+
+async function publicSessionUser(env, user) {
+  return user ? { ...publicUser(user), plan: await resolveAccountPlan(env, user) } : null;
+}
+
 function publicUser(user) {
   if (!user) return null;
   return {
@@ -365,50 +411,19 @@ export async function upsertUserFromProfile(userStore, env, provider, profile) {
   }
   const isAdminEmail = profile.email && adminEmails(env).includes(profile.email.toLowerCase());
 
-  const isNewAccount = !existing && !legacy;
   const user = existing || (legacy ? { ...legacy, id } : {
     id,
     provider,
     status: "active",
     role: isAdminEmail ? "admin" : "member",
     roleSource: isAdminEmail ? "admin_email" : "default",
-    plan: "expired",
+    plan: "free",
     trialStartedAt: null,
     trialExpiresAt: null,
     trialUsedAt: null,
     trialEndedAt: null,
     createdAt: now,
   });
-
-  /* 체험은 계정당 1회다. 회원 레코드가 지워져도 남는 마커가 그 사실의 권위다 —
-     탈퇴 후 같은 소셜 계정으로 재가입해도 체험이 다시 열리지 않아야 하기 때문이다.
-     아래 두 결정이 모두 이 값에서 나오므로 한 번만 읽는다. */
-  const isFreshRecord = isNewAccount && !user.trialStartedAt;
-  const admission = resolveTrialAdmission({
-    isFreshRecord,
-    trialAlreadyUsed: isFreshRecord
-      ? await hasUsedAiTrial({ store: userStore, userId: id, now })
-      : false,
-  });
-
-  /* 가입 → trial. 영구 무료 티어가 없으므로 지금은 가입과 체험 시작 사이에 머물 상태가
-     없다. 체험 앵커가 "첫 AI 사용"으로 옮겨지면 이 블록이 통째로 그 경로로 간다.
-     아래 마커 복사는 그때 여기 남는다 — 그래서 둘은 독립 조건이다(resolveTrialAdmission). */
-  if (admission.startTrial) {
-    user.plan = "trial";
-    user.trialStartedAt = now;
-    user.trialExpiresAt = resolveTrialEndsAt(now);
-    user.trialUsedAt = now;
-    user.trialEndedAt = null;
-    await ensureAiTrialAbuseMarker({ store: userStore, userId: id, usedAt: now, now });
-  }
-
-  /* 마커가 이미 있으면 그 판정을 새 레코드에 복사한다. 남기지 않으면 마커는 "썼다"고
-     하는데 레코드는 비어 있어, 회원 레코드만 보는 판정(canStartTrial, resolveEffectivePlan,
-     describeTrial)이 "아직 시작 전"으로 읽는다. 없는 자격을 화면에 보여 주고, 눌러야 거절된다. */
-  if (admission.copyUsedMarker) {
-    user.trialUsedAt = now;
-  }
 
   user.name = profile.name || user.name || "회원";
   user.email = profile.email || user.email || "";
@@ -707,17 +722,18 @@ export function applySuccessfulPayment(user, payment, now) {
   user.billingEntitlementId = null;
 }
 
-/* 스토어 구독의 권한을 회원 레코드에 비춘다. 플랜 판정은 resolveEffectivePlan 하나가 하고
-   그 함수는 회원 레코드만 보므로, 스토어 사본(entitlements)이 바뀔 때마다 여기서 옮긴다.
+/* 스토어 구독의 권한을 회원 레코드에 비춘다. AI·사용량·세션은 resolveAccountPlan이 스토어
+   사본(entitlements)까지 직접 보지만, resolveEffectivePlan만 쓰는 곳(다이어리 꾸미기 저장,
+   관리 화면, 해지)은 회원 레코드만 본다. 그래서 사본이 바뀔 때마다 여기서 옮긴다.
    크레딧은 따로 건드리지 않는다 — 원장이 plan "pro"를 처음 보는 접근에 그 달 Pro 지급액을
    채운다(energy-ledger.mjs의 proUpgrade).
 
    권한이 있으면 Pro로 두고 currentPeriodEnd를 구글 만료 시각으로 맞춘다. 갱신은 verify나
-   RTDN 재조회가 새 만료 시각으로 다시 부른다. 통보가 끊겨도 마지막으로 확인한 만료 시각에
-   Pro가 끝난다 — 확인하지 못한 기간까지 열어 두지 않는다. 만료 시각이 없으면 기간을 모르는
-   것이므로 열지 않는다(currentPeriodEnd 0은 "끝 없음"이라 그대로 넣으면 영구 Pro가 된다).
+   RTDN 재조회가 새 만료 시각으로 다시 부른다. 통보가 끊기면 이 레코드의 Pro는 마지막으로
+   확인한 만료 시각에 끝난다. 만료 시각이 없으면 기간을 모르는 것이므로 비추지 않는다
+   (currentPeriodEnd 0은 "끝 없음"이라 그대로 넣으면 영구 Pro가 된다).
    [확인 필요] grace 중 구글이 expiryTime을 유예 종료로 늘려 주는지는 라이선스 테스터 결제로
-   확인한다. 늘려 주지 않으면 유예 중에 Pro가 먼저 끝난다.
+   확인한다. 늘려 주지 않으면 유예 중에는 resolveAccountPlan을 쓰는 곳만 Pro로 남는다.
 
    권한이 없으면 만료로 내린다. 단 지금 Pro를 준 바로 그 구독(billingEntitlementId)일 때만이다 —
    늦게 온 지난 구매의 만료 통보나 관리자 무상 Pro를 스토어 통보가 내리면 안 된다.
@@ -1133,7 +1149,7 @@ export async function handleAccountApi(ctx) {
 
   if ((path === "/api/auth/me" || path === "/api/auth/session") && method === "GET") {
     const user = await currentSessionUser(ctx);
-    return { status: 200, json: { user: publicUser(user) } };
+    return { status: 200, json: { user: await publicSessionUser(ctx.env, user) } };
   }
 
   if (path === "/api/auth/logout" && method === "POST") {
@@ -1181,6 +1197,7 @@ export async function handleAccountApi(ctx) {
         },
       };
     }
+    if (!PLAN_CONFIG[resolveEffectivePlan(user)].features.diaryStationery) keepSavedStationery(state, existing?.state);
     const record = {
       userId: user.id,
       state,
@@ -1328,8 +1345,9 @@ export async function handleAccountApi(ctx) {
      토스와 진실의 소유자가 반대다(docs/entitlement-schema-draft.md §0) — 결제를
      스토어가 시작·갱신하고 우리는 통보를 검증해 사본을 맞춘다. 두 라우트 모두
      GOOGLE_* 구성이 없으면 503으로 닫혀 있어, 콘솔 승인 전의 배포에서는 아무
-     동작도 하지 않는다. 확인된 권한은 applyStoreEntitlement가 user.plan에 비추고,
-     크레딧은 원장이 plan을 보고 채운다(초안 §6의 연결). */
+     동작도 하지 않는다. 웹은 검증된 스토어 상태를 조회해 같은 계정의 Pro 권한을 결정하고
+     (resolveAccountPlan), 회원 레코드만 보는 곳을 위해 applyStoreEntitlement가 같은 권한을
+     user.plan에 비춘다. 크레딧은 원장이 plan을 보고 채운다(초안 §6의 연결). */
 
   if (path === "/api/billing/google/rtdn" && method === "POST") {
     /* Pub/Sub push 인증: 엔드포인트 URL에 심은 공유 토큰을 상수 시간으로 비교한다.
@@ -1429,13 +1447,13 @@ export async function handleAccountApi(ctx) {
   if (path === "/api/billing/status" && method === "GET") {
     const user = await currentSessionUser(ctx);
     if (!user) return { status: 401, json: { error: "로그인 후 이용할 수 있어요." } };
-    if (!billingConfig(ctx.env).enabled) return { status: 200, json: { user: publicUser(user), pending: false } };
+    if (!billingConfig(ctx.env).enabled) return { status: 200, json: { user: await publicSessionUser(ctx.env, user), pending: false } };
     const ledger = billingLedger(ctx.env);
     const order = user.pendingOrderId
       ? await ledger.getPaymentOrder(user.pendingOrderId)
       : await ledger.getOpenInitialOrder(user.id);
     if (!order || order.userId !== user.id || order.customerKey !== user.customerKey) {
-      return { status: 200, json: { user: publicUser(user), pending: false } };
+      return { status: 200, json: { user: await publicSessionUser(ctx.env, user), pending: false } };
     }
     const result = order.status === "succeeded"
       ? { status: "succeeded", payment: { status: "DONE", type: "BILLING", totalAmount: order.amount, orderId: order.orderId, paymentKey: order.paymentKey, approvedAt: new Date(order.completedAt).toISOString() } }
@@ -1455,7 +1473,7 @@ export async function handleAccountApi(ctx) {
       user.subscriptionStatus = "payment_failed";
       await store(ctx).putUser(user);
     }
-    return { status: 200, json: { user: publicUser(user), pending: !["succeeded", "failed", "cancelled"].includes(result.status) } };
+    return { status: 200, json: { user: await publicSessionUser(ctx.env, user), pending: !["succeeded", "failed", "cancelled"].includes(result.status) } };
   }
 
   if (path === "/api/billing/activate" && method === "POST") {
@@ -1468,7 +1486,7 @@ export async function handleAccountApi(ctx) {
     if (!authKey || !customerKey || customerKey !== user.customerKey) return { status: 400, json: { error: "자동결제 인증 정보가 올바르지 않습니다." } };
     if (!billingConfig(ctx.env).enabled) return { status: 503, json: { error: "결제 운영 승인이 완료되지 않았습니다." } };
     if (user.subscriptionStatus === "active" && user.billingKey) return { status: 200, json: { user: publicUser(user), alreadyActive: true } };
-    if (resolveEffectivePlan(user) === "pro" && !user.billingKey) return { status: 200, json: { user: publicUser(user), alreadyActive: true } };
+    if (!user.billingKey && await resolveAccountPlan(ctx.env, user) === "pro") return { status: 200, json: { user: { ...publicUser(user), plan: "pro" }, alreadyActive: true } };
     if (user.pendingRenewalOrderId) return { status: 409, json: { error: "정기결제 결과를 확인하고 있습니다. 새 구독을 시작하기 전에 고객지원에 문의해 주세요.", code: "PAYMENT_RESULT_UNKNOWN" } };
     const ledger = billingLedger(ctx.env);
     const amount = PLAN_CONFIG.pro.priceKRW;
@@ -1590,7 +1608,7 @@ export async function handleAccountApi(ctx) {
     const now = Date.now();
     const DAY = 24 * 60 * 60 * 1000;
     const users = await store(ctx).listUsers();
-    const plans = { pro: 0, trial: 0, trial_pending: 0, expired: 0 };
+    const plans = { pro: 0, free: 0 };
     const providers = {};
     let joined7 = 0, joined30 = 0, active7 = 0, trialEver = 0;
     for (const user of users) {

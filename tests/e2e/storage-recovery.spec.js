@@ -65,7 +65,7 @@ test("정상 v3 상태는 첫 읽기에 원문을 유지하고 명시적 변경 
   await waitForAppReady(page);
   expect(await page.evaluate(() => localStorage.getItem("omwExecutionState"))).toBe(seeded.raw);
   await expect(page.locator("#executionChecklist .execution-check").first()).toBeChecked();
-  await expect(page.locator("#todayGoalProgress")).toContainText("1 /");
+  await expect(page.locator("#diaryTaskProgress")).toHaveJSProperty("value", 1);
 
   const firstCheckbox = page.locator("#executionChecklist .execution-check").first();
   await firstCheckbox.uncheck();
@@ -87,6 +87,40 @@ test("정상 v3 상태는 첫 읽기에 원문을 유지하고 명시적 변경 
   await waitForAppReady(page);
   await expect(page.locator("#executionChecklist .execution-check").first()).toBeChecked();
   expect((await page.evaluate(() => getExecutionState())).dailyMemories).toHaveLength(1);
+});
+
+test("손글씨 압축은 점과 좌표 경계, 기존 글과 같은 날의 자동 기록을 보존한다", async ({ page }) => {
+  await prepareApp(page);
+  await page.goto("/app.html?tab=memory");
+  await waitForAppReady(page);
+  const strokes = [[0, 0], [1000, 750, 0, 0, 1000, 750], [15, 16, 47, 48, 559, 560, 47, 48]];
+  const result = await page.evaluate((ink) => {
+    const state = getExecutionState();
+    const date = getTodayKey();
+    state.dailyMemories = [
+      { id: "manual-ink", diaryDate: date, ink, note: "함께 쓴 글" },
+      { id: "auto", diaryDate: date, autoCreated: true, note: "완료 기록" },
+      { id: "legacy", diaryDate: shiftDateKey(date, -1), note: "이전 글" },
+    ];
+    saveExecutionState(state);
+    const raw = JSON.parse(localStorage.getItem("omwExecutionState")).completionLedger.m;
+    const imported = diaryFromSnapshot(captureServerSyncState()).dailyMemories;
+    return {
+      stored: raw.find((entry) => entry.id === "manual-ink").ink,
+      decoded: getExecutionState().dailyMemories,
+      importedInk: imported.find((entry) => entry.id === "manual-ink").ink,
+      bookInk: collectDiaryBookData(date.slice(0, 7)).days.find((day) => day.dateKey === date).memory.ink,
+    };
+  }, strokes);
+  expect(typeof result.stored).toBe("string");
+  expect(result.decoded).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: "manual-ink", ink: strokes, note: "함께 쓴 글" }),
+    expect.objectContaining({ id: "auto", autoCreated: true }),
+    expect.objectContaining({ id: "legacy", note: "이전 글" }),
+  ]));
+  expect(result.decoded.find((entry) => entry.id === "legacy")).not.toHaveProperty("ink");
+  expect(result.importedInk).toEqual(strokes);
+  expect(result.bookInk).toEqual(strokes);
 });
 
 test("account changes isolate local plans and restore only the matching account", async ({ page }) => {
@@ -260,6 +294,85 @@ function readGuestSnapshotPlanId(page) {
   return page.evaluate(() =>
     JSON.parse(JSON.parse(localStorage.getItem("onmyway:anonymous:relogin-device:state") || "{}").omwExecutionPlan || "null")?.planId || null);
 }
+
+test("계획을 비운 뒤 홈과 재로그인에서 같은 게스트 계획을 다시 묻지 않는다", async ({ page }) => {
+  const account = await seedReloginConflict(page);
+  await page.goto("/app.html?tab=plan");
+  await waitForAppReady(page);
+  await page.locator("#closePlanChoice").click();
+  const home = await page.context().newPage();
+  await mockAccountExperience(home, { user: RELOGIN_USER });
+  await home.goto("/");
+  await expect(home.locator("#planChoiceSheet")).toBeVisible();
+
+  await page.locator("#planOpenGoal").click();
+  await page.locator("#openPlanReset").click();
+  await page.locator("#confirmPlanReset").click();
+  await expect(page.locator("#diaryGoalInput")).toHaveValue("");
+  await expect(home.locator("#planChoiceSheet")).toBeHidden();
+  await home.close();
+  await expect.poll(() => account.accountState.omwExecutionPlan).toBeUndefined();
+  await page.goto("/");
+  await page.waitForFunction(() => accountExperienceReady);
+  await expect(page.locator("#planChoiceSheet")).toBeHidden();
+  expect(await readGuestSnapshotPlanId(page)).toBe(GUEST_PLAN.planId);
+  expect(await readStored(page, "omwExecutionPlan")).toBeNull();
+
+  account.user = null;
+  await page.reload();
+  await page.waitForFunction(() => accountExperienceReady);
+  expect(await readStored(page, "omwExecutionPlan")).toMatchObject(GUEST_PLAN);
+  account.user = RELOGIN_USER;
+  await page.reload();
+  await page.waitForFunction(() => accountExperienceReady);
+  expect(await page.evaluate(() => localStorage.getItem("onmyway:active-scope"))).toBe("user:account-a");
+  await expect(page.locator("#planChoiceSheet")).toBeHidden();
+  expect(await readStored(page, "omwExecutionPlan")).toBeNull();
+});
+
+test("이미 초기화한 이전 버전은 오래된 요청을 정리하고 새 게스트 계획은 제안한다", async ({ page }) => {
+  const account = await seedReloginConflict(page);
+  await page.goto("/app.html?tab=plan");
+  await waitForAppReady(page);
+  await expect(page.locator("#planChoiceSheet")).toBeVisible();
+  // Reproduce the exact persisted fields written by the first release of '계획 비우기'.
+  await page.evaluate(() => {
+    localStorage.removeItem("omwExecutionPlan");
+    savePlanBundleState({ dailyMemories: [{ id: "day", note: "보관한 기록" }], diaryTasksByDate: {} });
+  });
+  await page.goto("/");
+  await page.waitForFunction(() => accountExperienceReady);
+  await expect(page.locator("#planChoiceSheet")).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem("onmyway:pending-plan-choice"))).toBeNull();
+  expect(await page.evaluate(() => getExecutionState().dailyMemories[0].note)).toBe("보관한 기록");
+
+  account.user = null;
+  await page.reload();
+  await page.waitForFunction(() => accountExperienceReady);
+  expect(await readStored(page, "omwExecutionPlan")).toMatchObject(GUEST_PLAN);
+  await page.evaluate(() => writeExecutionPlan({ goal: "새로 만든 목표", planId: "new-guest", createdAt: new Date().toISOString() }));
+  account.user = RELOGIN_USER;
+  await page.reload();
+  await expect(page.locator("#planChoiceSheet")).toBeVisible();
+  await expect(page.locator("#planChoiceSheet")).toContainText("새로 만든 목표");
+});
+
+test("목표 없이 일기만 쓰던 계정도 로그인 전에 만든 계획을 가져올 수 있다", async ({ page }) => {
+  const account = await mockAccountExperience(page, { user: RELOGIN_USER });
+  await page.goto("/app.html?tab=memory");
+  await waitForAppReady(page);
+  await page.locator("#memoryNote").fill("오늘은 일기부터");
+  await page.locator("#memorySaveButton").click();
+  await expect(page.locator("#memorySaveHint")).toContainText("저장 완료");
+  account.user = null;
+  await page.goto("/");
+  await page.waitForFunction(() => accountExperienceReady);
+  await page.evaluate((plan) => writeExecutionPlan(plan), GUEST_PLAN);
+  account.user = RELOGIN_USER;
+  await page.reload();
+  await expect(page.locator("#planChoiceSheet")).toContainText(GUEST_PLAN.goal);
+  await expect(page.locator("#planChoiceSheet")).toBeVisible();
+});
 
 test("로그인 뒤 인앱 시트에서 방금 만든 계획을 고르면 그 계획으로 이어간다", async ({ page }) => {
   await seedReloginConflict(page);

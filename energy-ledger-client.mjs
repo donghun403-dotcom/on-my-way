@@ -34,16 +34,12 @@ export function resolveUserPlan(user, now = Date.now()) {
 
 // 체험 자격·기간은 회원 레코드의 사실이므로 원장이 아니라 여기서 만든다.
 // 남은 크레딧은 원장이 실제 잔량으로 채워 넣는다.
-export function describeTrial(user, now = Date.now()) {
-  if (!user) return { eligible: false, active: false, startedAt: null, endsAt: null };
-  const endsAtMs = Number(user.trialExpiresAt || 0);
-  const startedAtMs = Number(user.trialStartedAt || 0);
+export function describeTrial(user) {
+  const iso = value => Number.isFinite(new Date(Number(value)).getTime()) && Number(value) > 0 ? new Date(Number(value)).toISOString() : null;
   return {
-    // 체험은 계정당 1회다. 시작 이력이 있으면 자격은 이미 소진된 것으로 본다.
-    eligible: !user.trialUsedAt && !user.trialStartedAt && user.plan !== "pro",
-    active: Number.isFinite(endsAtMs) && endsAtMs > now,
-    startedAt: startedAtMs ? new Date(startedAtMs).toISOString() : null,
-    endsAt: endsAtMs ? new Date(endsAtMs).toISOString() : null,
+    eligible: false, active: false,
+    startedAt: iso(user?.trialStartedAt),
+    endsAt: iso(user?.trialExpiresAt),
   };
 }
 

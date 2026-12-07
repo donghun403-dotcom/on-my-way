@@ -32,6 +32,12 @@
     <meta name="twitter:image" content="https://onmyway.olivenrich.com/assets/og-ollie-share-v2.jpg" />
     <meta name="twitter:image:alt" content="작은 별을 들고 목표를 향해 한 걸음 나아가는 올리" />
     <link rel="icon" href="assets/logo-ollie-symbol.png" type="image/png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/pwa/apple-touch-icon.png?v=2" />
+    <meta name="theme-color" content="#4b6246" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <script src="/pwa-install.js" defer></script>
     <!-- Pretendard dynamic subset 92개 중 이 화면이 실제로 내려받는 것은 10개고, 그중
          가장 먼저 요청되는 둘만 미리 받는다(실측: docs/artifacts/typography-foundation-measurements.md).
          추측으로 늘리면 쓰지도 않는 subset을 받게 된다. -->
@@ -54,40 +60,73 @@
         <a href="#top">처음으로</a>
         <a href="#appTour">기능 둘러보기</a>
         <a href="#pricing">가격</a>
-        <a href="#designFlow">무료 체험</a>
+        <a href="app.html?tab=memory">다이어리 열기</a>
         <a class="nav-login-link" id="navLoginLink" href="app.html?auth=login">로그인/회원가입</a>
       </nav>
     </header>
 
     <main id="top">
       <section class="hero section-band" data-page-view="home">
-        <div class="hero-copy">
-          <article class="hero-poster">
-            <div>
-              <span>On My Way · 실천이 쌓이는 다이어리</span>
-              <h1><span>하루의 기록이,</span><span>목표를 향한 한 걸음.</span></h1>
-              <p>달력 속 내 일정을 하나씩 체크하고,<br />사진과 감정으로 오늘을 남겨요.<br />쌓인 실천을 돌아보며 AI 올리와 다음 걸음을 정해요.</p>
-              <div class="hero-cta">
-                <a class="hero-trial-button" id="heroPrimaryCta" href="#designFlow">웹에서 무료로 시작하기</a>
-                <a class="hero-store-link" id="heroStoreCta" href="https://play.google.com/store/apps/details?id=com.olivenrich.onmyway&amp;referrer=utm_source%3Dwebsite%26utm_medium%3Dorganic%26utm_campaign%3Dlaunch_202609">Android 앱으로도 이용할 수 있어요</a>
-                <span class="hero-cta-note">설치 없이 PC·모바일에서 · 카드 등록 없음 · 자동 결제 없음</span>
+        <div class="diary-notebook home-diary-cover">
+          <div class="home-cover-copy">
+            <h1><span>새 다이어리를 펼치듯,</span><strong>오늘 한 줄부터.</strong></h1>
+            <p>오늘의 생각을 적고, 기억하고 싶은 순간을 남겨요.<br />할 일과 목표는 쓰다가 하나씩 더해요.</p>
+            <div class="hero-cta">
+              <div class="home-diary-actions">
+                <a class="hero-trial-button" id="heroPrimaryCta" href="app.html?tab=memory">내 다이어리 펼치기</a>
+                <button type="button" class="home-install-button" data-pwa-install hidden>앱 설치</button>
               </div>
+              <span class="hero-cta-note">로그인 전 기록은 이 브라우저에 저장돼요.</span>
+              <a class="hero-store-link" id="heroStoreCta" href="https://play.google.com/store/apps/details?id=com.olivenrich.onmyway&amp;referrer=utm_source%3Dwebsite%26utm_medium%3Dorganic%26utm_campaign%3Dlaunch_202609">Android 앱으로도 이용할 수 있어요</a>
             </div>
-            <div class="poster-companions" aria-hidden="true">
-              <img class="mascot-art mascot-hero" src="assets/ollie-celebrate.png" alt="" />
-            </div>
-          </article>
-
+          </div>
+          <div class="home-cover-plate">
+            <img class="diary-plate" id="homeDiaryArt" width="1080" height="608" fetchpriority="high" alt="" />
+            <noscript><img class="diary-plate" src="assets/diary-ollie-rich.webp" width="1080" height="608" alt="풀밭에서 일기를 쓰는 올리와 그 곁의 리치" /></noscript>
+          </div>
         </div>
+      </section>
 
+      <section class="section-band diary-examples" data-page-view="home" aria-labelledby="diaryExamplesTitle">
+        <h2 id="diaryExamplesTitle">사계절 기록 예시</h2>
+        <div class="season-example-sheets">
+          <article class="season-example" data-season="spring" data-stationery="ruled">
+            <header><time datetime="2027-04-12">04.12</time><img src="assets/diary-months/2027-04.webp" width="1080" height="608" loading="lazy" alt="" /></header>
+            <h3>꽃잎이 책갈피가 된 날</h3>
+            <p>점심시간에 골목을 한 바퀴 돌았다. 벤치에 앉으니 책 사이로 꽃잎 한 장이 들어왔다.</p>
+            <ul><li class="is-done"><span class="sr-only">완료한 일 </span>점심 산책 10분</li><li><span class="sr-only">남은 일 </span>책 다섯 쪽 읽기</li></ul>
+            <div class="example-keepsakes"><img class="example-sticker" src="assets/diary-stickers/joy.webp" width="240" height="240" loading="lazy" alt="" /></div>
+          </article>
+          <article class="season-example" data-season="summer" data-stationery="grid">
+            <header><time datetime="2027-07-08">07.08</time><img src="assets/diary-months/2027-07.webp" width="1080" height="608" loading="lazy" alt="" /></header>
+            <h3>파도 소리를 주머니에</h3>
+            <p>맨발로 걸었더니 모래가 제법 따뜻했다. 리치가 좋아할 것 같은 조개를 하나 주웠다.</p>
+            <ul><li class="is-done"><span class="sr-only">완료한 일 </span>아침 바닷가 걷기</li><li><span class="sr-only">남은 일 </span>조개 모양 그리기</li></ul>
+            <div class="example-keepsakes"><img class="example-sticker" src="assets/diary-stickers/cuddle.webp" width="240" height="240" loading="lazy" alt="" /></div>
+          </article>
+          <article class="season-example" data-season="autumn" data-stationery="dots">
+            <header><time datetime="2027-10-16">10.16</time><img src="assets/diary-months/2027-10.webp" width="1080" height="608" loading="lazy" alt="" /></header>
+            <h3>주머니 속 도토리</h3>
+            <p>산책길에서 도토리 세 개를 주웠다. 집에 와서 따뜻한 차를 마시며 오늘의 색을 적었다.</p>
+            <ul><li class="is-done"><span class="sr-only">완료한 일 </span>숲길 산책하기</li><li><span class="sr-only">남은 일 </span>친구에게 안부 쓰기</li></ul>
+            <div class="example-keepsakes"><img class="example-sticker" src="assets/diary-stickers/calm.webp" width="240" height="240" loading="lazy" alt="" /></div>
+          </article>
+          <article class="season-example" data-season="winter" data-stationery="plain">
+            <header><time datetime="2027-01-09">01.09</time><img src="assets/diary-months/2027-01.webp" width="1080" height="608" loading="lazy" alt="" /></header>
+            <h3>해 뜨는 시간을 기억하기</h3>
+            <p>창가에 앉아 손을 녹였다. 내일도 이 시간에 잠깐 멈춰 하늘을 보고 싶다.</p>
+            <ul><li class="is-done"><span class="sr-only">완료한 일 </span>보온병에 차 담기</li><li><span class="sr-only">남은 일 </span>내일의 나에게 메모</li></ul>
+            <div class="example-keepsakes"><img class="example-sticker" src="assets/diary-stickers/hug.webp" width="240" height="240" loading="lazy" alt="" /></div>
+          </article>
+        </div>
       </section>
 
       <section class="design-flow section-band story-flow" id="designFlow" data-page-view="trial" aria-live="polite" hidden>
         <div class="section-heading">
           <p class="eyebrow">내 계획 직접 만들기</p>
           <h2 class="brand-display">무엇을 이루고 싶나요?</h2>
-          <p>계획은 내가 직접 만들고, 매일의 실행은 올리와 함께 해내요. 네 단계면 오늘부터 시작할 수 있어요.</p>
-          <ul class="trial-trust-list" aria-label="무료 체험 안내">
+          <p>목표를 더 구체적으로 실천하고 싶을 때 일정을 만들어보세요. <a href="app.html?tab=memory">다이어리로 돌아가기</a></p>
+          <ul class="trial-trust-list" aria-label="무료 이용 안내">
             <li><span aria-hidden="true">✓</span> 카드 등록 없음</li>
             <li><span aria-hidden="true">✓</span> 자동 결제 없음</li>
             <li><span aria-hidden="true">✓</span> 언제든 수정 가능</li>
@@ -213,7 +252,7 @@
                 <span>활용할 자료·도구 <small>선택</small></span>
                 <textarea id="designResources" rows="3" maxlength="300" placeholder="예: Grammar in Use, 단어 앱, 스터디 모임"></textarea>
               </label>
-              <div class="trial-terms-note"><span aria-hidden="true">✓</span> 계획을 완성하면 간편 로그인으로 무료 체험이 시작돼요. 카드 등록은 없어요.</div>
+              <div class="trial-terms-note"><span aria-hidden="true">✓</span> 완성한 계획은 로그인하면 내 다이어리에서 무료로 이어갈 수 있어요.</div>
             </section>
 
             <footer class="builder-actions wizard-actions">
@@ -338,9 +377,8 @@
 
       <section class="app-dashboard section-band" id="appTour" data-page-view="app" hidden>
         <div class="section-heading">
-          <p class="eyebrow">See It Before You Start</p>
-          <h2>결제 전에, 올리와 보내는 하루를 먼저 구경하세요</h2>
-          <p>올리가 어떻게 하루를 돕는지 구경한 뒤, 내 목표로 직접 체험해 보세요.</p>
+          <h2>올리와 함께하는 하루</h2>
+          <p>할 일을 체크하고, 계획을 조정하고, 오늘의 마음을 기록하는 모습을 둘러보세요.</p>
         </div>
         <div class="app-feature-showcase">
           <div class="feature-showcase-head">
@@ -433,53 +471,46 @@
             </div>
             <button type="button" id="appFeatureNext" aria-label="다음 기능">→</button>
           </div>
-          <ol class="trial-conversion-path" aria-label="무료 체험 진행 순서">
-            <li><span>01</span><strong>앱 구경</strong><small>기능을 먼저 확인해요</small></li>
-            <li><span>02</span><strong>내 계획 만들기</strong><small>네 단계면 끝나요</small></li>
-            <li><span>03</span><strong>가입 다음 날까지 체험</strong><small>결제정보는 필요 없어요</small></li>
-            <li><span>04</span><strong>계속할지 결정</strong><small>Pro 플랜 확인</small></li>
+          <ol class="trial-conversion-path" aria-label="다이어리 시작 순서">
+            <li><span>01</span><strong>다이어리 펼치기</strong><small>오늘 날짜에서 바로 시작해요</small></li>
+            <li><span>02</span><strong>한 줄 기록하기</strong><small>생각나는 대로 적어보세요</small></li>
+            <li><span>03</span><strong>할 일 하나 더하기</strong><small>원하는 날짜에 적어두세요</small></li>
+            <li><span>04</span><strong>목표를 천천히 다듬기</strong><small>필요할 때 계획을 세워요</small></li>
           </ol>
-          <a class="feature-app-link" href="#designFlow">내 목표로 무료 체험하기 <span aria-hidden="true">↑</span></a>
+          <a class="feature-app-link" href="app.html?tab=memory">내 다이어리 펼치기 <span aria-hidden="true">↑</span></a>
         </div>
       </section>
 
       <section class="pricing pricing-v2 section-band" id="pricing" data-page-view="pricing" aria-labelledby="pricingTitle" hidden>
         <header class="section-heading pricing-v2-heading">
           <a class="pricing-app-return" id="pricingAppReturn" href="app.html?tab=mate" hidden>← 올리로 돌아가기</a>
-          <p class="eyebrow">Plans &amp; AI Credits</p>
           <h2 id="pricingTitle">내 속도에 맞는 플랜을 선택하세요</h2>
           <p>설계는 직접 결정하고, AI는 오늘 실행할 수 있는 크기로 정리해 드려요.</p>
           <p class="pricing-policy-status" id="pricingPolicyStatus" role="status" aria-live="polite">플랜 정보를 불러오는 중이에요.</p>
         </header>
 
         <div class="pricing-v2-layout">
-          <section class="pricing-plan-grid" aria-label="무료 체험과 Pro 플랜">
-            <article class="pricing-plan-card pricing-plan-free" id="pricingFreeCard" data-policy-plan="pro" aria-labelledby="pricingFreeTitle" aria-current="false">
+          <section class="pricing-plan-grid" aria-label="무료와 Pro 플랜">
+            <article class="pricing-plan-card pricing-plan-free" id="pricingFreeCard" data-policy-plan="free" aria-labelledby="pricingFreeTitle" aria-current="false">
               <div class="pricing-plan-card-head">
                 <div>
                   <span class="pricing-plan-kicker">가볍게 시작</span>
-                  <h3 id="pricingFreeTitle">무료 체험</h3>
+                  <h3 id="pricingFreeTitle">무료</h3>
                 </div>
                 <span class="pricing-current-marker" data-current-plan-label hidden>현재 플랜</span>
               </div>
               <p class="pricing-plan-price">
-                <strong id="pricingFreePrice" data-policy-plan="expired" data-policy-field="price" aria-live="polite">—</strong>
-                <span data-policy-plan="pro" data-policy-field="trial-duration">—</span>
+                <strong id="pricingFreePrice" data-policy-plan="free" data-policy-field="price" aria-live="polite">—</strong>
+                <span>기간 제한 없음</span>
               </p>
-              <p class="pricing-plan-summary">가입하면 바로 시작돼요. 계획·실행 기록과 AI 코칭을 먼저 써 보세요.</p>
+              <p class="pricing-plan-summary">날짜를 골라 내 하루를 쓰고, 꾸미고, 다시 펼쳐보세요.</p>
               <ul class="pricing-plan-benefits">
-                <li><span>체험 기간</span><strong data-policy-plan="pro" data-policy-field="trial-duration">—</strong></li>
-                <li><span>체험 AI 크레딧</span><strong data-policy-plan="pro" data-policy-field="trial-credits">—</strong></li>
-                <li class="pricing-benefit-copy">계획·실행 기록과 AI 코칭 · 계정당 한 번</li>
-                <!-- 북은 PRO 전용이므로 체험 혜택으로 적지 않는다. 적으면 표시광고법 문제가 된다. -->
-                <li class="pricing-benefit-copy">올리의 북 만들기는 Pro 전용이에요</li>
+                <li class="pricing-benefit-copy">글·손글씨·사진·스티커로 다이어리 쓰기</li>
+                <li class="pricing-benefit-copy">달력에 일정 적기와 할 일 체크</li>
+                <li class="pricing-benefit-copy">지난 기록 열람과 원본 내보내기</li>
+                <li><span>AI 기능</span><strong>미포함</strong></li>
               </ul>
-              <!-- 표시광고법: 체험의 종료 시점, 종료 후 조건, 결제 수단을 받지 않는다는 사실을 같은 화면에 둔다. -->
-              <div class="pricing-plan-limit" role="note">
-                <strong>체험이 끝나면</strong>
-                <p><b data-policy-plan="pro" data-policy-field="trial-duration">—</b>에 체험이 끝나요. 그 뒤에는 Pro를 결제해야 AI 기능을 이어서 쓸 수 있어요. 체험을 시작할 때 결제 수단을 받지 않으니 자동으로 결제되는 일은 없어요. 기록 열람과 내보내기, 탈퇴는 체험이 끝난 뒤에도 계속 무료예요.</p>
-              </div>
-              <a class="pricing-plan-cta" id="pricingFreeCta" data-pricing-cta="free" data-default-href="#designFlow" href="#designFlow" aria-describedby="pricingFreeCtaStatus">무료 체험 시작하기</a>
+              <a class="pricing-plan-cta" id="pricingFreeCta" data-pricing-cta="free" data-default-href="app.html?tab=memory" href="app.html?tab=memory" aria-describedby="pricingFreeCtaStatus">다이어리 펼치기</a>
               <span class="pricing-cta-status" id="pricingFreeCtaStatus" role="status" aria-live="polite"></span>
             </article>
 
@@ -497,11 +528,7 @@
                 <span>/월</span>
                 <small>하루 약 <b id="pricingProDailyPrice" data-policy-plan="pro" data-policy-field="daily-price">—</b></small>
               </p>
-              <p class="pricing-plan-summary">자주 조정하고 기록하며, 내 방식에 맞는 계획을 오래 이어가요.</p>
-              <div class="pricing-trial-chip" role="note">
-                <span>결제 전 무료 체험</span>
-                <strong><b data-policy-plan="pro" data-policy-field="trial-duration">—</b> · AI 크레딧 <b data-policy-plan="pro" data-policy-field="trial-credits">—</b></strong>
-              </div>
+              <p class="pricing-plan-summary">속지 무늬와 그림 우표로 다이어리를 꾸미고, 올리의 AI 대화와 계획 조정, 다이어리 북을 이용해요.</p>
               <ul class="pricing-plan-benefits">
                 <li><span>매월 AI 크레딧</span><strong data-policy-plan="pro" data-policy-field="monthly-credits">—</strong></li>
                 <li><span>하루 사용 한도</span><strong data-policy-plan="pro" data-policy-field="daily-limit">—</strong></li>
@@ -511,7 +538,7 @@
               </ul>
               <div class="pricing-plan-limit" role="note">
                 <strong>알아두세요</strong>
-                <p>월간 크레딧과 체험 크레딧은 이월되지 않아요. 체험이 끝나면 남은 체험 크레딧도 소멸해요.</p>
+                <p>Pro 크레딧은 매월 새로 제공되며 다음 달로 이월되지 않아요.</p>
               </div>
               <button class="pricing-plan-cta" id="pricingProCta" data-pricing-cta="pro" type="button" aria-describedby="pricingProCtaStatus">Pro 결제 준비 중</button>
               <span class="pricing-cta-status" id="pricingProCtaStatus" role="status" aria-live="polite">결제 기능 상태를 확인하고 있어요.</span>
@@ -535,10 +562,6 @@
                 <div class="pricing-usage-track" id="pricingMonthlyProgress" role="progressbar" aria-label="이번 달 AI 크레딧 사용량" aria-valuetext="사용량을 불러오는 중"><span data-policy-usage-bar="monthly"></span></div>
                 <small>다음 충전 <time data-policy-usage="monthly.resetsAt">—</time></small>
               </article>
-              <article id="pricingTrialUsage" data-policy-usage-section="trial" hidden>
-                <div><strong>체험</strong><span>남은 크레딧 <b data-policy-usage="trial.remainingCredits">—</b></span></div>
-                <small>남은 시간 <time data-policy-usage="trial.endsAt">—</time></small>
-              </article>
             </div>
           </section>
 
@@ -547,18 +570,16 @@
               <div><span>COMPARE</span><h3 id="pricingComparisonTitle">핵심 차이를 한눈에 비교해요</h3></div>
             </div>
             <div class="pricing-comparison-list" role="list">
-              <article class="pricing-comparison-row" role="listitem"><h4>월 AI 크레딧</h4><dl><div><dt>체험</dt><dd data-policy-plan="pro" data-policy-field="trial-credits">—</dd></div><div><dt>Pro</dt><dd data-policy-plan="pro" data-policy-field="monthly-credits">—</dd></div></dl></article>
-              <article class="pricing-comparison-row" role="listitem"><h4>일일 사용 한도</h4><dl><div><dt>체험</dt><dd data-policy-plan="pro" data-policy-field="daily-limit">—</dd></div><div><dt>Pro</dt><dd data-policy-plan="pro" data-policy-field="daily-limit">—</dd></div></dl></article>
-              <article class="pricing-comparison-row" role="listitem"><h4>이용 기간</h4><dl><div><dt>체험</dt><dd data-policy-plan="pro" data-policy-field="trial-duration">—</dd></div><div><dt>Pro</dt><dd>결제한 기간 동안</dd></div></dl></article>
-              <article class="pricing-comparison-row" role="listitem"><h4>기능</h4><dl><div><dt>체험</dt><dd>계획·기록·AI 코칭 (북 제외)</dd></div><div><dt>Pro</dt><dd>전체</dd></div></dl></article>
-              <article class="pricing-comparison-row" role="listitem"><h4>체험 종료 후 AI 기능</h4><dl><div><dt>체험</dt><dd>종료</dd></div><div><dt>Pro</dt><dd>계속</dd></div></dl></article>
-              <article class="pricing-comparison-row" role="listitem"><h4>원본 내보내기 (.md 텍스트)</h4><dl><div><dt>체험</dt><dd>종료 후에도 무료</dd></div><div><dt>Pro</dt><dd>무료</dd></div></dl></article>
-              <!-- 북은 PRO 전용이다. 체험 칸에 "제공"이나 "무료"를 적으면 안 된다.
-                   인쇄·PDF 행은 2026-08-04에 지웠다 — Android WebView가 window.print()를
-                   구현하지 않아 앱에서 조용히 실패한다(docs/native-print-bridge.md 실측).
-                   되지 않는 것을 유료 혜택으로 적으면 표시광고법 문제가 된다. -->
-              <article class="pricing-comparison-row" role="listitem"><h4>올리의 북 만들기</h4><dl><div><dt>체험</dt><dd>Pro 전용</dd></div><div><dt>Pro</dt><dd>에너지 <b data-ai-credit-cost="diary_book">—</b></dd></div></dl></article>
-              <article class="pricing-comparison-row" role="listitem"><h4>만든 북 다시 보기</h4><dl><div><dt>체험</dt><dd>Pro 전용</dd></div><div><dt>Pro</dt><dd>구독 중 계속</dd></div></dl></article>
+              <article class="pricing-comparison-row" role="listitem"><h4>다이어리 쓰기·꾸미기</h4><dl><div><dt>무료</dt><dd>제공</dd></div><div><dt>Pro</dt><dd>제공</dd></div></dl></article>
+              <article class="pricing-comparison-row" role="listitem"><h4>할 일·일정 직접 관리</h4><dl><div><dt>무료</dt><dd>제공</dd></div><div><dt>Pro</dt><dd>제공</dd></div></dl></article>
+              <article class="pricing-comparison-row" role="listitem"><h4>기록 원본 내보내기 (.md 텍스트)</h4><dl><div><dt>무료</dt><dd>제공</dd></div><div><dt>Pro</dt><dd>제공</dd></div></dl></article>
+              <article class="pricing-comparison-row" role="listitem"><h4>다이어리 속지</h4><dl><div><dt>무료</dt><dd>계절 삽화·종이 색</dd></div><div><dt>Pro</dt><dd>모눈·별점·엽서 무늬 추가</dd></div></dl></article>
+              <article class="pricing-comparison-row" role="listitem"><h4>종이 위 꾸미기</h4><dl><div><dt>무료</dt><dd>기분 스티커·사진 배치</dd></div><div><dt>Pro</dt><dd>마스킹 테이프 3종·그림 우표 2종·사진 액자 2종 추가</dd></div></dl></article>
+              <article class="pricing-comparison-row" role="listitem"><h4>올리 AI 대화·계획 조정</h4><dl><div><dt>무료</dt><dd>미포함</dd></div><div><dt>Pro</dt><dd>제공</dd></div></dl></article>
+              <article class="pricing-comparison-row" role="listitem"><h4>월 AI 크레딧</h4><dl><div><dt>무료</dt><dd>미제공</dd></div><div><dt>Pro</dt><dd><b data-policy-plan="pro" data-policy-field="monthly-credits">—</b></dd></div></dl></article>
+              <article class="pricing-comparison-row" role="listitem"><h4>AI 일일 사용 한도</h4><dl><div><dt>무료</dt><dd>미제공</dd></div><div><dt>Pro</dt><dd><b data-policy-plan="pro" data-policy-field="daily-limit">—</b></dd></div></dl></article>
+              <article class="pricing-comparison-row" role="listitem"><h4>올리의 북 만들기</h4><dl><div><dt>무료</dt><dd>미포함</dd></div><div><dt>Pro</dt><dd>에너지 <b data-ai-credit-cost="diary_book">—</b></dd></div></dl></article>
+              <article class="pricing-comparison-row" role="listitem"><h4>만든 북 다시 보기</h4><dl><div><dt>무료</dt><dd>미포함</dd></div><div><dt>Pro</dt><dd>구독 중 계속</dd></div></dl></article>
             </div>
           </section>
 
@@ -583,10 +604,10 @@
             <p class="pricing-credit-note"><span aria-hidden="true">✓</span> AI가 변경안을 제안해도 사용자가 확인하고 승인하기 전에는 기존 계획이 바뀌지 않아요.</p>
           </section>
 
-          <section class="pricing-notices" aria-label="체험 및 결제 안내">
+          <section class="pricing-notices" aria-label="무료 및 결제 안내">
             <article>
               <span class="pricing-notice-icon" aria-hidden="true">◇</span>
-              <div><h3>무료 체험 안내</h3><p>체험은 계정당 한 번 제공돼요. 시작 후 <b data-policy-plan="pro" data-policy-field="trial-duration">—</b> 동안 체험 크레딧 <b data-policy-plan="pro" data-policy-field="trial-credits">—</b>을 사용할 수 있고, 종료 후에는 Pro를 결제해야 AI 기능을 이어서 쓸 수 있어요. 체험 중에도 올리의 북 만들기와 열람은 Pro 전용이에요. 기록 열람과 원본 내보내기(.md 텍스트), 탈퇴는 그대로 무료예요.</p></div>
+              <div><h3>무료 다이어리</h3><p>카드 등록 없이 시작할 수 있어요. 다이어리 쓰기와 꾸미기, 할 일 체크, 원본 내보내기는 기간 제한 없이 무료예요.</p></div>
             </article>
             <article id="pricingPaymentNotice">
               <span class="pricing-notice-icon" aria-hidden="true">▣</span>
@@ -597,10 +618,10 @@
           <section class="pricing-faq" aria-labelledby="pricingFaqTitle">
             <div class="pricing-section-head"><div><span>FAQ</span><h3 id="pricingFaqTitle">자주 묻는 질문</h3></div></div>
             <div class="pricing-faq-list">
-              <details><summary>AI 크레딧은 무엇인가요?</summary><p>계획 다듬기나 올리와의 대화처럼 AI가 수행하는 작업에 사용하는 단위예요. 계획은 직접 만들기 때문에 크레딧이 들지 않고, 매일의 축하·위로도 무료예요.</p></details>
-              <details><summary>사용하지 않은 크레딧은 이월되나요?</summary><p>월간 크레딧과 체험 크레딧은 다음 기간으로 이월되지 않아요.</p></details>
-              <details><summary>무료 체험이 끝나면 자동 결제되나요?</summary><p>체험을 시작할 때 결제 수단을 받지 않으므로 자동 결제되지 않아요. 대신 체험이 끝나면 AI 기능이 잠기고, 계속 쓰려면 Pro를 직접 결제해야 해요. 기록 열람·내보내기와 탈퇴는 결제 없이도 계속할 수 있어요.</p></details>
-              <details><summary>내보내기와 올리의 북은 어떻게 다른가요?</summary><p>원본 내보내기는 날짜·감정·일기 원문·대화가 담긴 텍스트 파일(.md)이에요. 플랜과 무관하게 언제든 무료이고, 체험이 끝난 뒤에도 계속 받을 수 있어요. 올리의 북은 표지와 올리의 머리말·편지를 붙여 조판한 한 권이고 Pro 전용이에요. 만든 북은 구독하는 동안 앱 안에서 언제든 다시 볼 수 있어요.</p></details>
+              <details><summary>AI 크레딧은 무엇인가요?</summary><p>계획 다듬기나 올리와의 대화처럼 AI가 수행하는 작업에 사용하는 단위예요. 계획은 직접 만들기 때문에 크레딧이 들지 않고, Pro의 일일 축하·위로는 별도 크레딧을 쓰지 않아요.</p></details>
+              <details><summary>사용하지 않은 크레딧은 이월되나요?</summary><p>Pro 월간 크레딧은 다음 기간으로 이월되지 않아요.</p></details>
+              <details><summary>무료 다이어리가 자동으로 유료로 바뀌나요?</summary><p>무료 플랜은 기간 제한이 없어요. 직접 Pro 구독을 신청하고 결제를 승인할 때만 요금이 청구돼요.</p></details>
+              <details><summary>내보내기와 올리의 북은 어떻게 다른가요?</summary><p>원본 내보내기는 날짜·감정·일기 원문·대화가 담긴 텍스트 파일(.md)이에요. 두 플랜 모두 언제든 무료로 받을 수 있어요. 올리의 북은 표지와 올리의 머리말·편지를 붙여 조판한 한 권이고 Pro 전용이에요. 만든 북은 구독하는 동안 앱 안에서 언제든 다시 볼 수 있어요.</p></details>
               <details><summary>AI가 계획을 자동으로 바꾸나요?</summary><p>아니요. AI는 변경안을 제안하고, 사용자가 확인하고 승인한 뒤에만 계획에 반영해요.</p></details>
               <details><summary>일일 한도와 월간 한도가 모두 있나요?</summary><p>네. 짧은 시간에 크레딧이 모두 소진되는 것을 막는 일일 한도와, 플랜별 월간 한도가 함께 적용돼요.</p></details>
             </div>
@@ -613,10 +634,10 @@
         <div>
           <p class="eyebrow">Start Your Way</p>
           <h2 id="pricingFinalTitle">작은 한 걸음부터 시작해 보세요</h2>
-          <p>가입하면 바로 체험이 시작돼요. 체험이 끝난 뒤 계속 쓰고 싶을 때 Pro를 확인하면 돼요.</p>
+          <p>일기는 오늘부터 무료로 쓰고, AI가 필요할 때 Pro를 선택하세요.</p>
         </div>
         <div class="pricing-final-actions">
-          <a id="pricingBottomCta" data-pricing-cta="free" data-default-href="#designFlow" href="#designFlow">무료로 시작하기</a>
+          <a id="pricingBottomCta" data-pricing-cta="free" data-default-href="app.html?tab=memory" href="app.html?tab=memory">다이어리 펼치기</a>
           <button id="pricingBottomProCta" data-pricing-cta="pro" type="button">Pro 이용 안내</button>
         </div>
       </section>
@@ -696,8 +717,8 @@
         </button>
       </div>
       <p class="auth-provider-status" id="authProviderStatus" role="status" aria-live="polite" tabindex="-1"></p>
-      <div class="auth-trust-list" aria-label="로그인 안내"><span>가입하면 바로 체험 시작</span><span>결제 수단 안 받아요</span><span>자동 결제 없음</span></div>
-      <p class="auth-sheet-terms">계속하면 <a href="/terms" target="_blank" rel="noopener">서비스 이용약관</a>과 <a href="/privacy" target="_blank" rel="noopener">개인정보 처리방침</a>에 동의하게 됩니다.<br />가입하면 가입 다음 날 밤 11시 59분(한국 시간)까지 무료 체험이 시작돼요. 체험은 계정당 한 번이고, 끝난 뒤에는 Pro를 결제해야 AI 기능을 이어서 쓸 수 있어요. 지금 결제 수단을 받지 않습니다.</p>
+      <div class="auth-trust-list" aria-label="로그인 안내"><span>무료 다이어리</span><span>결제 수단 안 받아요</span><span>자동 결제 없음</span></div>
+      <p class="auth-sheet-terms">계속하면 <a href="/terms" target="_blank" rel="noopener">서비스 이용약관</a>과 <a href="/privacy" target="_blank" rel="noopener">개인정보 처리방침</a>에 동의하게 됩니다.<br />다이어리는 무료로 이용할 수 있어요. 올리 AI는 Pro 구독에 포함돼요.</p>
     </aside>
 
     <div class="sheet-overlay" id="energyChargeOverlay" hidden></div>
@@ -721,7 +742,7 @@
         <span>회복 계획 생성 <strong><b data-ai-credit-cost="recovery_plan">—</b>크레딧</strong></span>
         <span>전체 일정 재조정 <strong><b data-ai-credit-cost="reschedule_plan">—</b>크레딧</strong></span>
       </div>
-      <a class="energy-pro-link" href="#pricing">체험과 Pro의 제공량이 궁금하다면 <strong>플랜 비교 보기 →</strong></a>
+      <a class="energy-pro-link" href="#pricing">무료와 Pro의 차이가 궁금하다면 <strong>플랜 비교 보기 →</strong></a>
       <p class="chat-response" role="status">AI 크레딧은 플랜에 따라 매월 새로 제공되며 이월되지 않아요. 추가 크레딧 판매는 현재 제공하지 않습니다.</p>
     </aside>
 
@@ -730,11 +751,11 @@
         <span>Pro 정기결제</span>
         <p id="billingTestNotice" hidden>테스트 결제입니다. 실제 금액은 청구되지 않아요.</p>
         <h2 id="billingConfirmTitle">월 <span data-policy-plan="pro" data-policy-field="price-won">—</span>으로 Pro를 시작할까요?</h2>
-        <p>오늘 첫 결제가 승인되면 Pro가 바로 시작되며, 남은 무료 체험은 종료돼요. 이후 1개월마다 자동 결제됩니다.</p>
+        <p>오늘 첫 결제가 승인되면 Pro가 바로 시작돼요. 이후 1개월마다 자동 결제됩니다.</p>
         <p>마이페이지에서 언제든 해지할 수 있으며, 해지 후에도 결제한 기간까지 이용할 수 있어요. <a href="/terms" target="_blank" rel="noopener">이용약관·환불 안내</a></p>
         <div class="billing-confirm-actions">
           <button class="primary" id="billingConfirmButton" type="submit" value="confirm"><span data-policy-plan="pro" data-policy-field="price-won">—</span> 결제하고 Pro 시작</button>
-          <button id="billingContinueTrialButton" type="submit" value="cancel">체험 계속하기</button>
+          <button id="billingContinueTrialButton" type="submit" value="cancel">나중에 하기</button>
         </div>
       </form>
     </dialog>

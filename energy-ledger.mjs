@@ -14,9 +14,8 @@ import {
   AI_CREDIT_COSTS,
   CREDIT_POLICY_VERSION,
   DEFAULT_TIME_ZONE,
-  PAYWALL_OFF_EXPIRED_GRANT,
-  PLAN_CONFIG,
   PLAN_LABELS,
+  PRO_AI_MESSAGE,
   PRO_ONLY_LOCK_REASON,
   allowsProOnlyFeature,
   getPlanConfig,
@@ -269,23 +268,12 @@ export function normalizeLedgerState(value, now = Date.now(), timeZone = DEFAULT
    의도된 동작이다 — 이미 "이번 달 N크레딧"으로 지급한 것을 사후에 회수하면 제공하겠다고
    표시한 것을 없애는 셈이라 표시광고법상 문제가 된다. 소급 회수 로직을 넣지 마라. */
 
-/* trial_pending은 지급·한도에서 expired와 완전히 같게 다룬다. 페이월이 꺼져 있는 동안
-   아무도 잠기지 않게 하는 것이 그 플래그의 목적인데, 새 플랜 값을 여기서 빠뜨리면
-   그 값을 가진 계정만 0을 받아 조용히 잠긴다. 오늘 trial_pending에 떨어지는 계정은
-   어제까지 expired였으므로 같은 양을 받아야 동작이 유지된다. */
-const PAYWALL_OFF_GRANT_PLANS = Object.freeze(["expired", "trial_pending"]);
-
-export function monthlyGrantAmount(plan, { paywallEnabled = true } = {}) {
-  if (plan === "trial") return PLAN_CONFIG.pro.trial.credits;
-  if (PAYWALL_OFF_GRANT_PLANS.includes(plan) && !paywallEnabled) return PAYWALL_OFF_EXPIRED_GRANT.monthlyCredits;
-  const config = getPlanConfig(plan);
-  return config ? config.monthlyCredits : 0;
+export function monthlyGrantAmount(plan) {
+  return getPlanConfig(plan)?.monthlyCredits ?? 0;
 }
 
-export function dailySpendLimit(plan, { paywallEnabled = true } = {}) {
-  if (PAYWALL_OFF_GRANT_PLANS.includes(plan) && !paywallEnabled) return PAYWALL_OFF_EXPIRED_GRANT.dailyCreditLimit;
-  const config = getPlanConfig(plan);
-  return config ? config.dailyCreditLimit : 0;
+export function dailySpendLimit(plan) {
+  return getPlanConfig(plan)?.dailyCreditLimit ?? 0;
 }
 
 /* 값은 플랜이나 원장 상태로 갈리지 않는다. AI_CREDIT_COSTS가 유일한 근거다 —
@@ -436,7 +424,7 @@ export function buildUsageView(state, { plan, period, trial = null, paywallEnabl
   const grant = monthlyGrantAmount(plan, { paywallEnabled });
   const dailyLimit = dailySpendLimit(plan, { paywallEnabled });
   const dailyRemaining = Math.max(0, dailyLimit - state.daily.spent - state.daily.reserved);
-  const available = Math.max(0, state.balance - state.reserved);
+  const available = allowsProOnlyFeature(plan) ? Math.max(0, state.balance - state.reserved) : 0;
   return {
     ok: true,
     schemaVersion: ENERGY_LEDGER_SCHEMA_VERSION,
@@ -451,11 +439,11 @@ export function buildUsageView(state, { plan, period, trial = null, paywallEnabl
     // 체험 자격·기간은 원장이 모른다(회원 레코드의 사실이다). worker가 넘겨준 값을
     // 그대로 싣되 남은 크레딧만 원장의 실제 잔량으로 채운다.
     trial: {
-      eligible: Boolean(trial?.eligible),
-      active: trial ? Boolean(trial.active) : plan === "trial",
+      eligible: false,
+      active: false,
       startedAt: trial?.startedAt ?? null,
       endsAt: trial?.endsAt ?? null,
-      remainingCredits: (trial ? Boolean(trial.active) : plan === "trial") ? available : 0,
+      remainingCredits: 0,
     },
     daily: {
       used: state.daily.spent,
@@ -533,6 +521,7 @@ async function saveState(storage, state, now) {
 // 예약: 잔액을 아직 빼지 않고 잡아만 둔다. AI 호출이 성공해야 spend로 확정된다.
 export async function reserveEnergy(storage, { plan, action, requestId, now = Date.now(), timeZone, trial, paywallEnabled = true } = {}) {
   assertAction(action);
+  if (isProOnlyAiAction(action) && !allowsProOnlyFeature(plan)) throw new EnergyLedgerError("PRO_ONLY_ACTION", PRO_AI_MESSAGE, 403);
   const id = assertRequestId(requestId);
   const { state, period } = await loadState(storage, { plan, now, timeZone, paywallEnabled });
 
@@ -555,19 +544,6 @@ export async function reserveEnergy(storage, { plan, action, requestId, now = Da
     };
   }
 
-  /* PRO 전용 동작(북)은 값을 재기 전에 플랜으로 막는다. 유효 플랜이 정확히 "pro"가 아니면
-     예약을 잡지 않으므로 체험 계정의 잔액은 1도 움직이지 않는다. worker가 앞단에서 이미
-     같은 판정을 하지만 원장에도 두는 이유는, 원장이 차감의 마지막 관문이고 새 호출 경로가
-     생겼을 때 게이트를 빠뜨려도 여기서 걸리게 하기 위해서다. */
-  if (isProOnlyAiAction(action) && !allowsProOnlyFeature(plan)) {
-    await saveState(storage, state, now);
-    throw new EnergyLedgerError(
-      "PRO_ONLY_ACTION",
-      `${AI_ACTION_LABELS[action] || "이 기능"}은 Pro 전용이에요. ${PRO_ONLY_LOCK_REASON}`,
-      403,
-      { plan, usage: buildUsageView(state, { plan, period, trial, paywallEnabled }) },
-    );
-  }
 
   const cost = resolveActionCost(state, { action });
   const dailyLimit = dailySpendLimit(plan, { paywallEnabled });
@@ -723,6 +699,7 @@ export async function releaseEnergy(storage, { plan, requestId, now = Date.now()
    근거는 빈도다 — 소진은 드물고 이건 매일이다. */
 export async function claimCheer(storage, { plan, eventType, now = Date.now(), timeZone, paywallEnabled = true } = {}) {
   const slot = assertCheerSlot(eventType);
+  if (!allowsProOnlyFeature(plan)) throw new EnergyLedgerError("PRO_ONLY_ACTION", PRO_AI_MESSAGE, 403);
   const { state, period } = await loadState(storage, { plan, now, timeZone, paywallEnabled });
   const resetsAt = new Date(period.dailyResetsAtMs).toISOString();
 
@@ -809,51 +786,8 @@ export async function getEnergyUsage(storage, { plan, now = Date.now(), timeZone
    회차 키는 회원 레코드의 trialStartedAt이다. 원장이 만들지 않고 worker가 넘긴다.
    체험은 계정당 1회지만 키를 시각으로 두는 이유는, 나중에 재발급 정책이 생기더라도
    회차가 달라지면 자연스럽게 새 지급이 되게 하기 위해서다. */
-export async function grantTrialCredits(storage, { plan, trialKey, now = Date.now(), timeZone, trial, paywallEnabled = true } = {}) {
-  const key = String(trialKey || "").trim();
-  if (!key) {
-    throw new EnergyLedgerError("TRIAL_KEY_REQUIRED", "체험 회차를 확인할 수 없어요.", 400);
-  }
-
-  const state = normalizeLedgerState(await storage.get(STATE_KEY), now, timeZone);
-  const period = getLedgerPeriod(now, state.timeZone);
-
-  if (state.trialGrantKey === key) {
-    // 이미 이 회차에 지급했다. 잔량을 건드리지 않고 사실만 알린다.
-    await saveState(storage, state, now);
-    return {
-      ...buildUsageView(state, { plan, period, trial, paywallEnabled }),
-      granted: false,
-      idempotent: true,
-      trialGrantKey: key,
-    };
-  }
-
-  /* 체험 지급은 "이번 달 지급"의 자리를 쓴다. 가입 직후 만료 플랜으로 당월 지급이 이미
-     찍혀 있으면 lastGrantMonthKey가 세팅돼 lazy grant가 다시 돌지 않으므로, 그 자리를
-     비워 체험 플랜 기준으로 다시 지급받게 한다. 구매분은 건드리지 않는다 — 돈을 낸 재화다. */
-  const removed = Math.max(0, state.balance - state.purchasedBalance);
-  if (removed > 0) {
-    state.balance -= removed;
-    await appendTransaction(storage, {
-      type: TXN_TYPES.REFUND,
-      amount: -removed,
-      reason: "trial_grant_reset",
-      at: now,
-      balanceAfter: state.balance,
-    });
-  }
-  state.lastGrantMonthKey = "";
-  await applyLazyGrant(storage, state, { plan, period, now, paywallEnabled });
-  state.trialGrantKey = key;
-  await saveState(storage, state, now);
-
-  return {
-    ...buildUsageView(state, { plan, period, trial, paywallEnabled }),
-    granted: true,
-    idempotent: false,
-    trialGrantKey: key,
-  };
+export async function grantTrialCredits() {
+  throw new EnergyLedgerError("TRIAL_DISCONTINUED", PRO_AI_MESSAGE, 410);
 }
 
 /* ---------- reset 명세 ----------

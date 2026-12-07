@@ -1,10 +1,10 @@
 const { test, expect } = require("@playwright/test");
 const { AI_CREDIT_COSTS, CHAT_CONSENT_STORAGE, createUsageResponse, mockAccountExperience, monitorPage, prepareApp, readStored, waitForAppReady, waitForBootstrap } = require("./helpers");
 
-async function prepareMate(page, usage = createUsageResponse({ plan: "expired", dailyUsed: 0, monthlyUsed: 1, trialEligible: false }), storage = CHAT_CONSENT_STORAGE) {
+async function prepareMate(page, usage = createUsageResponse({ plan: "pro", dailyUsed: 0, monthlyUsed: 1, trialEligible: false }), storage = CHAT_CONSENT_STORAGE) {
   await prepareApp(page, storage);
   await mockAccountExperience(page, {
-    user: { id: "usr_mate", provider: "google", name: "메이트 테스트", email: "mate@example.com", plan: "expired", role: "member" },
+    user: { id: "usr_mate", provider: "google", name: "메이트 테스트", email: "mate@example.com", plan: usage.plan, role: "member" },
     usage,
   });
 }
@@ -23,6 +23,19 @@ async function openMateApp(page) {
   await waitForAppReady(page);
 }
 
+test("무료 계정은 대화 동의나 AI 전송 없이 Pro 안내를 본다", async ({ page }) => {
+  await prepareMate(page, createUsageResponse({ plan: "free" }), {});
+  const calls = [];
+  page.on("request", (request) => { if (new URL(request.url()).pathname === "/api/ai/companion-chat") calls.push(request.url()); });
+  await openMateApp(page);
+  await page.locator("#todayTools > summary").click();
+  await page.locator("[data-open-companion-chat]").first().click();
+  await expect(page.locator("#chatRecharge")).toContainText("AI 대화는 Pro");
+  await expect(page.locator("#chatConsent")).toBeHidden();
+  await expect(page.locator("#chatComposer")).toBeHidden();
+  expect(calls).toEqual([]);
+});
+
 test("올리 대화 실패를 안전하게 안내하고 계획을 자동 적용하지 않는다", async ({ page }) => {
   await prepareMate(page);
   const diagnostics = monitorPage(page, {
@@ -39,7 +52,7 @@ test("올리 대화 실패를 안전하게 안내하고 계획을 자동 적용�
         ok: false,
         error: "E2E mock failure",
         code: "UPSTREAM_UNAVAILABLE",
-        usage: createUsageResponse({ plan: "expired", dailyUsed: 0, monthlyUsed: 1, trialEligible: false }),
+        usage: createUsageResponse({ plan: "pro", dailyUsed: 0, monthlyUsed: 1, trialEligible: false }),
       }),
     });
   });
@@ -47,13 +60,14 @@ test("올리 대화 실패를 안전하게 안내하고 계획을 자동 적용�
   await page.locator("#tab-mate").click();
   await expect(page.locator("#companionHome")).toBeVisible();
 
-  await page.locator("#tab-today").click();
+  await page.locator("#tab-memory").click();
+  await page.locator("#todayTools > summary").click();
   await page.locator("[data-open-companion-chat]").first().click();
   await expect(page.locator("#companionChatSheet")).toBeVisible();
   await page.locator("[data-energy='tired']").click();
   await expect(page.locator("#companionChatSheet")).toBeVisible();
   const beforePlan = await readStored(page, "omwExecutionPlan");
-  await expect(page.locator("#ollieEnergyBalance")).toHaveText("4 / 5");
+  await expect(page.locator("#ollieEnergyBalance")).toHaveText("249 / 250");
   const beforeCredits = await page.locator("#ollieEnergyBalance").innerText();
 
   // 보낼 것이 없으면 보내기가 잠겨 있다 — 빈 말이 대화에 끼어들지 않는다.
@@ -85,7 +99,7 @@ test("AI 크레딧 안내는 서버 제공량과 기능별 비용만 표시하�
   await prepareMate(page);
   const diagnostics = monitorPage(page);
   await openMateApp(page);
-  await expect(page.locator("#ollieEnergyBalance")).toHaveText("4 / 5");
+  await expect(page.locator("#ollieEnergyBalance")).toHaveText("249 / 250");
   const beforeCredits = await page.locator("#ollieEnergyBalance").innerText();
   await page.getByRole("button", { name: "AI 크레딧 이용 안내" }).click();
   const creditDialog = page.getByRole("dialog", { name: "AI 크레딧 이용 안내" });
@@ -120,8 +134,8 @@ test("전체 성장 여정의 플랜 안내에서 올리 탭으로 돌아올 수
 
 /* 스펙 2장 ⑤: 에너지가 없으면 입력창이 충전 안내로 전환된다. 보낼 수 없는 상태에서
    입력창을 열어 두고 전송 순간에 막으면, 쓴 글이 버려지고 재촉처럼 읽힌다. */
-test("만료 계정이 일일 한도를 모두 쓰면 입력창이 충전 안내로 바뀌고 API를 부르지 않는다", async ({ page }) => {
-  await prepareMate(page, createUsageResponse({ plan: "expired", dailyUsed: 2, monthlyUsed: 2, trialEligible: false }));
+test("Pro 계정이 일일 한도를 모두 쓰면 입력창이 충전 안내로 바뀌고 API를 부르지 않는다", async ({ page }) => {
+  await prepareMate(page, createUsageResponse({ plan: "pro", dailyUsed: 30, monthlyUsed: 30, trialEligible: false }));
   const diagnostics = monitorPage(page);
   let apiCalls = 0;
   await page.route("**/api/ai/companion-chat", (route) => {
@@ -133,6 +147,7 @@ test("만료 계정이 일일 한도를 모두 쓰면 입력창이 충전 안내
     });
   });
   await openMateApp(page);
+  await page.locator("#todayTools > summary").click();
   await page.locator("[data-open-companion-chat]").first().click();
 
   await expect(page.locator("#chatComposer")).toBeHidden();
@@ -147,8 +162,8 @@ test("만료 계정이 일일 한도를 모두 쓰면 입력창이 충전 안내
   diagnostics.expectClean();
 });
 
-test("만료 계정이 월간 크레딧을 모두 쓰면 다음 제공 시점을 안내하고 API를 부르지 않는다", async ({ page }) => {
-  await prepareMate(page, createUsageResponse({ plan: "expired", dailyUsed: 0, monthlyUsed: 5, trialEligible: false }));
+test("Pro 계정이 월간 크레딧을 모두 쓰면 다음 제공 시점을 안내하고 API를 부르지 않는다", async ({ page }) => {
+  await prepareMate(page, createUsageResponse({ plan: "pro", dailyUsed: 0, monthlyUsed: 250, trialEligible: false }));
   const diagnostics = monitorPage(page);
   let apiCalls = 0;
   await page.route("**/api/ai/companion-chat", (route) => {
@@ -160,6 +175,7 @@ test("만료 계정이 월간 크레딧을 모두 쓰면 다음 제공 시점을
     });
   });
   await openMateApp(page);
+  await page.locator("#todayTools > summary").click();
   await page.locator("[data-open-companion-chat]").first().click();
 
   await expect(page.locator("#chatComposer")).toBeHidden();
@@ -186,7 +202,7 @@ test("대화 시트는 진입점과 무관하게 같은 헤더를 쓰고 답을 
         reply: "오늘 저녁 일정을 30분 안으로 줄여볼게요.",
         headline: "짧게 가요.",
         emotion: "결심",
-        usage: createUsageResponse({ plan: "expired", dailyUsed: 1, monthlyUsed: 2, trialEligible: false }),
+        usage: createUsageResponse({ plan: "pro", dailyUsed: 1, monthlyUsed: 2, trialEligible: false }),
       }),
     });
   });
@@ -196,6 +212,7 @@ test("대화 시트는 진입점과 무관하게 같은 헤더를 쓰고 답을 
   const thinking = page.locator("#companionChatThinking");
 
   // (a) 오늘 탭의 계획 조정 진입 — 헤더는 진입점과 무관하게 고정이다.
+  await page.locator("#todayTools > summary").click();
   await page.locator("[data-open-companion-chat]").first().click();
   await expect(sheet).toBeVisible();
   await expect(page.locator("#companionChatTitle")).toHaveText("올리와 대화해요");
@@ -205,7 +222,7 @@ test("대화 시트는 진입점과 무관하게 같은 헤더를 쓰고 답을 
   // 진입 맥락은 제목이 아니라 입력 예시로 드러난다.
   await expect(page.locator("#companionChatInput")).toHaveAttribute("placeholder", /줄여줘/);
   // (b) 에너지 잔량이 헤더에 상시 표시된다.
-  await expect(page.locator("#chatEnergyBalance")).toHaveText("4");
+  await expect(page.locator("#chatEnergyBalance")).toHaveText("249");
   // (c) 올리가 시트 안에 있다.
   await expect(page.locator('#chatThread [data-chat-role="ollie"] .chat-turn-face').first()).toBeVisible();
 
@@ -228,7 +245,8 @@ test("대화 시트는 진입점과 무관하게 같은 헤더를 쓰고 답을 
   // 기록 탭 진입도 같은 시트를 열고, 오늘 나눈 대화가 그대로 남아 있다.
   await page.locator("#closeCompanionChat").click();
   await expect(sheet).toBeHidden();
-  await page.locator("#tab-memory").click();
+  await page.locator("#tab-plan").click();
+  await page.locator("#planOpenRecords").click();
   await page.locator("#openCompanionChat").click();
   await expect(sheet).toBeVisible();
   await expect(page.locator("#companionChatTitle")).toHaveText("올리와 대화해요");
@@ -256,6 +274,7 @@ test("대화 기능을 처음 쓰면 별도 동의를 먼저 받는다", async (
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, reply: "호출되면 안 되는 응답" }) });
   });
   await openMateApp(page);
+  await page.locator("#todayTools > summary").click();
   await page.locator("[data-open-companion-chat]").first().click();
 
   const consent = page.locator("#chatConsent");
@@ -334,6 +353,58 @@ test("대화 로그는 90일과 500턴 상한을 넘지 않는다", async ({ pag
 
 /* 스펙 6장: 상황 요약 + 최근 6턴을 함께 보낸다. 클라이언트가 먼저 자르고 서버가
    한 번 더 자르는 이중 방어의 앞쪽을 여기서 확인한다. */
+test("다이어리 참고에 동의한 메시지만 최근 일기·할 일·대화 흐름을 보내고 끈 뒤에는 답변 속 기록도 제외한다", async ({ page }) => {
+  await prepareMate(page);
+  const requests = [];
+  await page.route("**/api/ai/companion-chat", (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true, reply: requests.length === 1 ? "민들레 이야기를 기억해요" : "답변했어요.", emotion: "평온" } });
+  });
+  await openMateApp(page);
+  await page.evaluate(() => {
+    const bundle = getPlanBundle();
+    const today = getTodayKey();
+    const yesterday = shiftDateKey(today, -1);
+    bundle.state.dailyMemories = [
+      { id: yesterday, diaryDate: yesterday, note: "민들레를 발견했다", mood: "none" },
+      { id: shiftDateKey(today, -8), note: "지난주비밀" },
+    ];
+    bundle.state.diaryTasksByDate[today] = [
+      { id: "a", text: "화분 관찰", done: true, goalIdentity: getExecutionPlanIdentity(bundle.plan) },
+      { id: "b", text: "화분 옮기기", done: false },
+    ];
+    savePlanBundleState(bundle.state);
+    writeStorageObject(CHAT_LOG_KEY, { version: 1, days: { [yesterday]: [{ role: "user", text: "내일도 산책할까?" }] } });
+  });
+  await page.locator("#todayTools > summary").click();
+  await page.locator("[data-open-companion-chat]").first().click();
+  const toggle = page.locator("#chatDiaryContext");
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  expect(requests).toHaveLength(0);
+  const send = async (message, expected) => {
+    await page.locator("#companionChatInput").fill(message);
+    await page.locator("#sendCompanionMessage").click();
+    await expect.poll(() => requests.length).toBe(expected);
+    await expect(toggle).toBeEnabled();
+  };
+  await send("어제 뭐라고 썼지?", 1);
+  expect(requests[0].context.diary.entries[0].note).toBe("민들레를 발견했다");
+  expect(requests[0].context.diary.activity[0].checked).toContain("화분 관찰");
+  expect(requests[0].context.diary.activity[0].unchecked).toContain("화분 옮기기");
+  expect(requests[0].history[0].text).toBe("내일도 산책할까?");
+  expect(JSON.stringify(requests[0])).not.toContain("지난주비밀");
+  await send("그다음에는?", 2);
+  expect(requests[1].history.at(-1).text).toBe("민들레 이야기를 기억해요");
+  await toggle.uncheck();
+  await page.locator("#closeCompanionChat").click();
+  await page.locator("[data-open-companion-chat]").first().click();
+  await expect(toggle).not.toBeChecked();
+  await send("일반 대화로 이어가기", 3);
+  expect(requests[2].context.diary).toBeUndefined();
+  expect(JSON.stringify(requests[2])).not.toMatch(/민들레|화분 관찰|내일도 산책|그다음에는/);
+});
+
 test("최근 6턴만 컨텍스트로 실려 나간다", async ({ page }) => {
   await prepareMate(page);
   const diagnostics = monitorPage(page, { allowedResponseUrls: ["/api/ai/companion-chat"] });
@@ -359,6 +430,7 @@ test("최근 6턴만 컨텍스트로 실려 나간다", async ({ page }) => {
     localStorage.setItem("omwChatLog", JSON.stringify({ version: 1, days }));
   });
 
+  await page.locator("#todayTools > summary").click();
   await page.locator("[data-open-companion-chat]").first().click();
   await page.locator("#companionChatInput").fill("그래서 오늘은 어떻게 할까");
   await page.locator("#sendCompanionMessage").click();
@@ -391,20 +463,21 @@ test("위기 신호 응답은 에너지를 쓰지 않고 다음 행동을 권하
       emotion: "슬픔공감",
       safety: "crisis",
       chargedCredits: 0,
-      usage: createUsageResponse({ plan: "expired", dailyUsed: 0, monthlyUsed: 1, trialEligible: false }),
+      usage: createUsageResponse({ plan: "pro", dailyUsed: 0, monthlyUsed: 1, trialEligible: false }),
     }),
   }));
   await openMateApp(page);
-  await expect(page.locator("#ollieEnergyBalance")).toHaveText("4 / 5");
+  await expect(page.locator("#ollieEnergyBalance")).toHaveText("249 / 250");
 
+  await page.locator("#todayTools > summary").click();
   await page.locator("[data-open-companion-chat]").first().click();
   await page.locator("#companionChatInput").fill("요즘 그냥 죽고 싶어");
   await page.locator("#sendCompanionMessage").click();
 
   await expect(lastOllieBubble(page)).toContainText("109");
   // 잔량이 그대로다 — 서버가 차감하지 않았고 화면도 그대로 표시한다.
-  await expect(page.locator("#ollieEnergyBalance")).toHaveText("4 / 5");
-  await expect(page.locator("#chatEnergyBalance")).toHaveText("4");
+  await expect(page.locator("#ollieEnergyBalance")).toHaveText("249 / 250");
+  await expect(page.locator("#chatEnergyBalance")).toHaveText("249");
   // 위기 응답 뒤에는 실행을 권하는 액션 칩을 띄우지 않는다.
   await expect(page.locator("#chatActionChips")).toBeHidden();
   diagnostics.expectClean();

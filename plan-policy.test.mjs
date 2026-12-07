@@ -7,11 +7,9 @@ import {
   CREDIT_POLICY_VERSION,
   DEFAULT_TIME_ZONE,
   PAYMENT_FAILURE_GRACE_MS,
-  PAYWALL_OFF_EXPIRED_GRANT,
   PLAN_CONFIG,
   PRO_ONLY_AI_ACTIONS,
   allowsProOnlyFeature,
-  canStartTrial,
   getAiCreditCost,
   getPlanConfig,
   isHardPaywallEnabled,
@@ -23,47 +21,14 @@ import {
 const HOUR = 60 * 60 * 1_000;
 const DAY = 24 * HOUR;
 
-test("플랜은 trial_pending·expired·pro 셋이고 값은 한 곳에서만 정의된다", () => {
-  assert.deepEqual(Object.keys(PLAN_CONFIG), ["trial_pending", "expired", "pro"]);
-  assert.equal(PLAN_CONFIG.free, undefined, "영구 무료 티어는 폐지됐다");
-  assert.deepEqual(PLAN_CONFIG.expired, {
-    displayName: "이용 종료",
-    priceKRW: 0,
-    monthlyCredits: 0,
-    dailyCreditLimit: 0,
-    maxGoals: 1,
-    maxActivePlans: 1,
-    creditsRollover: false,
-    features: {
-      basicRecords: true,
-      fullReschedule: false,
-      recoveryPlan: false,
-      detailedInsights: false,
-    },
-  });
-  assert.deepEqual(PLAN_CONFIG.pro, {
-    displayName: "Pro",
-    priceKRW: 3_900,
-    monthlyCredits: 250,
-    dailyCreditLimit: 30,
-    maxGoals: null,
-    maxActivePlans: null,
-    creditsRollover: false,
-    trial: { enabled: true, endsAfterDays: 1, credits: 15 },
-    features: {
-      basicRecords: true,
-      fullReschedule: true,
-      recoveryPlan: true,
-      detailedInsights: true,
-    },
-  });
-  assert.equal(DEFAULT_TIME_ZONE, "Asia/Seoul");
-  assert.match(CREDIT_POLICY_VERSION, /^2026-07-27/);
-  assert.equal(getPlanConfig("trial"), PLAN_CONFIG.pro);
-  assert.equal(getPlanConfig("free"), null, "폐지된 플랜은 설정을 돌려주지 않는다");
+test("무료 다이어리와 Pro의 정책 및 이전 계정 호환", () => {
+  assert.deepEqual(Object.keys(PLAN_CONFIG), ["free", "pro"]);
+  assert.equal(PLAN_CONFIG.free.features.basicRecords, true);
+  assert.equal(PLAN_CONFIG.free.priceKRW, 0);
+  for (const plan of ["free", "expired", "trial", "trial_pending"]) assert.equal(getPlanConfig(plan), PLAN_CONFIG.free);
+  assert.equal(PLAN_CONFIG.pro.priceKRW, 3900);
   assert.equal(getPlanConfig("unknown"), null);
-  assert.ok(Object.isFrozen(PLAN_CONFIG));
-  assert.ok(Object.isFrozen(PLAN_CONFIG.expired.features));
+  assert.ok(Object.isFrozen(PLAN_CONFIG.free.features));
 });
 
 /* www와 android는 검증용 Capacitor 셸이 만드는 생성물이다(mobile/scripts/prepare.mjs).
@@ -108,16 +73,6 @@ function findSourceOffenders(checks) {
 
 /* 폐지한 것이 이름만 남고 값이 살아 있으면 폐지가 아니다. 소스에 PLAN_CONFIG.free 참조가
    하나라도 남으면 여기서 걸린다 — 남은 참조는 런타임에 undefined 접근으로 터진다. */
-test("PLAN_CONFIG.free 참조가 소스에 하나도 없다", () => {
-  assert.deepEqual(findSourceOffenders([
-    ["", /PLAN_CONFIG\s*(?:\.free\b|\[\s*["']free["']\s*\])/],
-    ["data-policy-plan", /data-policy-plan="free"/],
-  ]), []);
-});
-
-/* 체험 종료 편지(B)와 월 1권 무료 북 엔타이틀먼트(C)는 폐지했다.
-   둘 다 에너지 원장 밖에서 AI 호출을 일으키던 경로라, 이름 하나가 되살아나면 상한에
-   구멍이 다시 생긴다. 라우트·자격 키·정책 값이 남아 있으면 여기서 걸린다. */
 test("체험 종료 편지와 무료 북 자격의 잔재가 소스에 하나도 없다", () => {
   assert.deepEqual(findSourceOffenders([
     ["trial_letter", /\btrial_letter\b/],
@@ -182,40 +137,13 @@ test("every AI action has the exact server-side cost and a user-facing label", (
 /* 체험 크레딧은 15에서 올리지 않는다. 체험은 시간으로 끝나므로 에너지는 벽이 아니고,
    예산은 창을 채울 만큼이 아니라 루프를 한 번 보여줄 만큼이면 된다. 전환하지 않는 사람 몫까지
    전부 마케팅 비용이고 다중 provider 우회를 막지 않으므로 1인당 최대 4배로 증폭된다. */
-test("체험 크레딧은 15이고 하루 상한은 그것을 하루에 다 쓸 수 있게 둔다", () => {
-  assert.equal(PLAN_CONFIG.pro.trial.credits, 15);
-  assert.ok(PLAN_CONFIG.pro.dailyCreditLimit >= PLAN_CONFIG.pro.trial.credits);
-});
-
-/* 북은 플랜과 무관하게 항상 10이고 PRO 전용이다. 값을 바꾸거나 목록을 늘리려면
-   이 테스트가 먼저 걸리게 해서 결정이 눈에 보이게 한다. */
-test("다이어리 북 비용과 PRO 전용 판정이 정책과 일치한다", () => {
-  assert.equal(AI_CREDIT_COSTS.diary_book, 10);
-  assert.ok(AI_CREDIT_COSTS.diary_book > PAYWALL_OFF_EXPIRED_GRANT.dailyCreditLimit, "만료 계정은 하루 상한으로도 북을 만들 수 없다");
-  assert.ok(AI_CREDIT_COSTS.diary_book <= PLAN_CONFIG.pro.dailyCreditLimit, "PRO는 하루 안에 한 권을 만들 수 있어야 한다");
-
-  // 현재 PRO 전용인 것은 북뿐이다. 나머지는 체험이 PRO와 똑같이 쓴다.
-  assert.deepEqual([...PRO_ONLY_AI_ACTIONS], ["diary_book"]);
-  assert.equal(isProOnlyAiAction("diary_book"), true);
-  for (const action of ["companion_chat", "revise_plan", "recovery_plan", "reschedule_plan"]) {
-    assert.equal(isProOnlyAiAction(action), false, `${action}은 체험에서도 열려 있어야 한다`);
-  }
-});
-
-/* 게이트를 features나 getPlanConfig로 판정하면 체험이 통과한다. 그 함정을 테스트로 고정한다. */
-test("PRO 전용 판정은 유효 플랜 문자열이 정확히 pro일 때만 참이다", () => {
-  assert.equal(allowsProOnlyFeature("pro"), true);
-  assert.equal(allowsProOnlyFeature("trial"), false);
-  assert.equal(allowsProOnlyFeature("expired"), false);
-  assert.equal(allowsProOnlyFeature("free"), false);
-  assert.equal(allowsProOnlyFeature(""), false);
-  assert.equal(allowsProOnlyFeature(undefined), false);
-  assert.equal(allowsProOnlyFeature(null), false);
-
-  // 왜 features로는 안 되는지: 체험의 설정은 PRO의 설정과 같은 객체다.
-  assert.equal(getPlanConfig("trial"), PLAN_CONFIG.pro);
-  assert.equal(getPlanConfig("trial").features.detailedInsights, true);
-  assert.equal(allowsProOnlyFeature("trial"), false, "설정이 같아도 PRO 전용은 열리지 않는다");
+test("모든 AI 기능은 Pro 전용이며 사용량은 기존 한도를 따른다", () => {
+  assert.deepEqual(PRO_ONLY_AI_ACTIONS, Object.keys(AI_CREDIT_COSTS));
+  assert.ok(PRO_ONLY_AI_ACTIONS.every(isProOnlyAiAction));
+  assert.equal(PLAN_CONFIG.free.dailyCreditLimit, 0);
+  assert.equal(PLAN_CONFIG.free.monthlyCredits, 0);
+  assert.equal(PLAN_CONFIG.pro.dailyCreditLimit, 30);
+  assert.equal(PLAN_CONFIG.pro.monthlyCredits, 250);
 });
 
 /* ---------- 체험 종료 경계 ---------- */
@@ -236,39 +164,18 @@ test("체험은 가입 다음 날 23:59:59.999 KST에 끝난다", () => {
   assert.equal(resolveTrialEndsAt(null), 0);
 });
 
-test("만료 판정은 23:59:59와 00:00:00 KST 양쪽에서 정확하다", () => {
-  const startedAt = KST("2026-07-29T10:00:00.000");
-  const user = { plan: "trial", trialStartedAt: startedAt, trialUsedAt: startedAt, trialExpiresAt: resolveTrialEndsAt(startedAt) };
-
-  assert.equal(resolveEffectivePlan(user, KST("2026-07-30T23:59:59.000")), "trial", "마지막 날 23:59:59는 아직 체험 중이다");
-  assert.equal(resolveEffectivePlan(user, KST("2026-07-30T23:59:59.999")), "expired", "경계 그 밀리초에 끝난다");
-  assert.equal(resolveEffectivePlan(user, KST("2026-07-31T00:00:00.000")), "expired", "다음 날 자정에는 만료다");
-});
-
-/* ---------- 상태 머신 ---------- */
-
-test("가입한 계정은 체험, 체험이 끝나면 만료다", () => {
-  const now = Date.parse("2026-07-29T01:00:00.000Z");
-  assert.equal(resolveEffectivePlan(null, now), "expired");
-  /* 체험 기록이 없으면 "끝난 것"이 아니라 "아직 시작 전"이다. 영구 무료가 아니라는 것은
-     라벨이 아니라 지급액이 지킨다 — 아래에서 그것까지 확인한다. */
-  assert.equal(resolveEffectivePlan({}, now), "trial_pending", "체험을 시작한 적이 없으면 시작 전이다");
-  assert.equal(resolveEffectivePlan({ trialUsedAt: now - DAY }, now), "expired", "자격을 쓴 계정은 만료다");
-  assert.equal(resolveEffectivePlan({ plan: "trial", trialExpiresAt: now + HOUR }, now), "trial");
-  assert.equal(resolveEffectivePlan({ plan: "trial", trialExpiresAt: now - 1 }, now), "expired");
-  // 저장된 plan이 낡아도 판정은 사실(trialExpiresAt)을 따른다.
-  assert.equal(resolveEffectivePlan({ plan: "expired", trialExpiresAt: now + HOUR }, now), "trial");
-
-  // 영구 무료 티어가 없다는 것은 지급액이 지킨다. trial_pending도 받는 것이 0이다.
-  assert.equal(PLAN_CONFIG.trial_pending.monthlyCredits, 0, "시작 전 상태가 영구 무료가 됐다");
-  assert.equal(PLAN_CONFIG.trial_pending.dailyCreditLimit, 0);
+test("체험 종료일이나 저장된 라벨과 무관하게 비구독 계정은 무료다", () => {
+  for (const plan of ["free", "trial", "trial_pending", "expired"]) {
+    assert.equal(resolveEffectivePlan({ plan, trialExpiresAt: Date.now() + DAY }), "free");
+    assert.equal(allowsProOnlyFeature(plan), false);
+  }
 });
 
 test("해지한 PRO는 결제 기간 끝까지 PRO이고 그 뒤 만료다", () => {
   const now = Date.parse("2026-07-29T01:00:00.000Z");
   const canceled = { plan: "pro", subscriptionStatus: "canceled", currentPeriodEnd: now + 5 * DAY };
   assert.equal(resolveEffectivePlan(canceled, now), "pro", "해지해도 이미 낸 기간은 PRO다");
-  assert.equal(resolveEffectivePlan(canceled, now + 5 * DAY), "expired", "기간이 끝나면 크론을 기다리지 않고 만료다");
+  assert.equal(resolveEffectivePlan(canceled, now + 5 * DAY), "free", "기간이 끝나면 크론을 기다리지 않고 만료다");
 
   // 관리자 제공(complimentary)은 기간이 없다. 0을 "이미 지났다"로 읽으면 안 된다.
   assert.equal(resolveEffectivePlan({ plan: "pro", subscriptionStatus: "complimentary" }, now), "pro");
@@ -282,23 +189,15 @@ test("결제 실패는 3일 유예 뒤에 만료된다", () => {
   assert.equal(PAYMENT_FAILURE_GRACE_MS, 3 * DAY);
   assert.equal(resolveEffectivePlan(pastDue, failedAt), "pro", "카드 만료로 정상 유저가 즉시 잠기지 않는다");
   assert.equal(resolveEffectivePlan(pastDue, graceUntil - 1), "pro", "유예 마지막 순간까지 PRO");
-  assert.equal(resolveEffectivePlan(pastDue, graceUntil), "expired", "유예가 끝나면 만료");
+  assert.equal(resolveEffectivePlan(pastDue, graceUntil), "free", "유예가 끝나면 만료");
 
   // 재시도를 다 쓴 뒤에도 유예가 남아 있으면 PRO다 — 차단 시점은 유예 창이 정한다.
   const failed = { ...pastDue, subscriptionStatus: "payment_failed" };
   assert.equal(resolveEffectivePlan(failed, graceUntil - 1), "pro");
-  assert.equal(resolveEffectivePlan(failed, graceUntil), "expired");
+  assert.equal(resolveEffectivePlan(failed, graceUntil), "free");
 
   // 유예 창이 없는 예전 레코드는 유예를 받은 적이 없으므로 즉시 만료다.
-  assert.equal(resolveEffectivePlan({ plan: "pro", subscriptionStatus: "payment_failed" }, failedAt), "expired");
-});
-
-test("체험은 계정당 1회다 — 시작 이력이 있으면 다시 열리지 않는다", () => {
-  assert.equal(canStartTrial(null), false);
-  assert.equal(canStartTrial({}), true);
-  assert.equal(canStartTrial({ trialStartedAt: 1 }), false);
-  assert.equal(canStartTrial({ trialUsedAt: 1 }), false, "시작 시각이 지워져도 사용 이력이 남으면 막는다");
-  assert.equal(canStartTrial({ plan: "pro" }), false);
+  assert.equal(resolveEffectivePlan({ plan: "pro", subscriptionStatus: "payment_failed" }, failedAt), "free");
 });
 
 test("차단은 기본값이 꺼짐이고 문자열 \"true\"에서만 켜진다", () => {
@@ -312,24 +211,6 @@ test("차단은 기본값이 꺼짐이고 문자열 \"true\"에서만 켜진다"
 
 /* 차단이 꺼져 있는 동안은 아무도 잠기지 않아야 한다. 그 한도가 폐지 전 Free와 같은지
    확인한다 — 값이 달라지면 "플래그를 꺼도 동작이 같다"는 약속이 깨진다. */
-test("차단이 꺼져 있는 동안 만료 계정에 열어 두는 한도는 폐지 전 Free와 같다", () => {
-  assert.deepEqual(PAYWALL_OFF_EXPIRED_GRANT, { monthlyCredits: 10, dailyCreditLimit: 4 });
-  assert.ok(Object.isFrozen(PAYWALL_OFF_EXPIRED_GRANT));
-});
-
-/* 성향 프로필 폐지(2026-08-04). 생년월일·출생시각·MBTI를 받아 만세력(사주)과 MBTI
-   해석으로 계획 문구를 만들던 기능을 통째로 지웠다. 출생지 하나를 지웠던 2026-07-30의
-   연장이 아니라, 그때 "다른 사용처가 없다"고 적었던 그 사용처(만세력)까지 없앤 것이다.
-
-   왜: 민감정보에 가까운 값을 받으면서 얻는 것이 계획 문구 몇 줄이었다. 데이터 안전
-   양식은 항목마다 목적을 요구하고, 만세력은 스토어 정책상 "운세" 표기 요구를 부를 수
-   있었다(docs/play-store-submission.md §3).
-
-   여기서 검사하는 것은 **되살아나는 경로**다. 프로퍼티 접근·객체 리터럴 키·입력 요소
-   id·계산 함수 이름. script.js의 RETIRED_PERSONALITY_KEY에 있는 문자열
-   "omwPersonalityProfile"은 아래 어느 패턴에도 걸리지 않는다 — 그 상수는 값을 지우는
-   쪽이지 읽는 쪽이 아니기 때문이다. 그래서 정리 코드를 예외 파일로 빼지 않아도 된다.
-   구현 파일을 REMOVAL_GUARD_FILES에 넣는 순간 이 스캔은 아무것도 지키지 못한다. */
 test("출생지·생년월일·만세력 수집의 잔재가 소스에 하나도 없다", () => {
   assert.deepEqual(findSourceOffenders([
     ["profile.birthPlace 접근", /\.birthPlace\b/],
@@ -407,14 +288,14 @@ test("결제로 이어지는 버튼에만 표시가 붙어 있다", () => {
   assert.equal(client.match(/const PRO_CTA_SELECTOR = "([^"]+)"/)?.[1], "[data-pro-purchase]");
 
   const ctas = html.match(/<a [^>]*>[^<]*Pro 시작하기<\/a>/g) || [];
-  assert.ok(ctas.length >= 3, `Pro 시작하기 링크를 찾지 못했다 (${ctas.length}개)`);
+  assert.ok(ctas.length >= 2, `Pro 시작하기 링크를 찾지 못했다 (${ctas.length}개)`);
   assert.deepEqual(
     ctas.filter((anchor) => !anchor.includes("data-pro-purchase")),
     [],
     "결제 버튼에 data-pro-purchase가 빠졌다",
   );
 
-  const browse = html.match(/<a [^>]*>[^<]*플랜 비교[^<]*<\/a>/g) || [];
+  const browse = (html.match(/<a\b[^>]*>[\s\S]*?<\/a>/g) || []).filter((anchor) => anchor.includes("플랜 비교"));
   assert.ok(browse.length > 0, "안내 링크를 찾지 못했다 — 검사가 무의미해졌다");
   for (const link of browse) {
     assert.ok(!link.includes("data-pro-purchase"), `안내 링크에 결제 표시가 붙었다: ${link}`);

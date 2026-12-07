@@ -32,10 +32,8 @@ import {
   AI_CREDIT_COSTS,
   CREDIT_POLICY_VERSION,
   DEFAULT_TIME_ZONE,
-  PAYWALL_OFF_EXPIRED_GRANT,
-  PLAN_CONFIG,
   PLAN_LABELS,
-  PRO_ONLY_LOCK_REASON,
+  PRO_AI_MESSAGE,
   allowsProOnlyFeature,
   getPlanConfig,
   isProOnlyAiAction,
@@ -317,7 +315,7 @@ function normalizeTrial(user, value, nowMs) {
     usedAt ||= startedAt;
   }
 
-  const creditsGranted = startedAt ? PLAN_CONFIG.pro.trial.credits : 0;
+  const creditsGranted = nonNegativeInteger(source.creditsGranted ?? user.trialCreditGranted ?? user.trial_credit_granted);
   const creditsUsed = clamp(
     nonNegativeInteger(source.creditsUsed ?? user.trialCreditUsed ?? user.trial_credit_used),
     0,
@@ -409,29 +407,7 @@ function mirrorTrialFields(user, trial) {
    상태(trial 레코드, user.plan 미러)에 반영하는 일만 한다 — 같은 규칙이 두 벌 존재하면
    원장 경로와 레거시 KV 경로가 서로 다른 답을 내놓는다. */
 function resolvePlan(user, state, nowMs) {
-  const trial = state.trial;
-  // resolveEffectivePlan은 user 레코드를 본다. 체험 필드를 먼저 맞춰 두어야 판정이 맞는다.
-  mirrorTrialFields(user, trial);
-  const effective = resolveEffectivePlan(user, nowMs);
-
-  if (effective === "pro") return "pro";
-
-  /* 체험 크레딧을 다 쓴 경우는 상태 머신이 모른다(원장의 사실이다). 기간은 남았지만
-     크레딧이 바닥난 체험은 여기서 종료로 본다 — 레거시 경로에서만 쓰는 판정이다. */
-  const creditsLeft = trial.creditsUsed < trial.creditsGranted;
-  if (effective === "trial" && !trial.endedAt && creditsLeft) {
-    user.plan = "trial";
-    return "trial";
-  }
-
-  if (trial.usedAt && !trial.endedAt) {
-    trial.endedAt = trial.endsAt && nowMs >= trial.endsAt ? trial.endsAt : nowMs;
-    trial.endedReason = creditsLeft ? "expired" : "credits_exhausted";
-    trial.creditsReserved = 0;
-  }
-  user.plan = "expired";
-  mirrorTrialFields(user, trial);
-  return "expired";
+  return resolveEffectivePlan(user, nowMs);
 }
 
 function normalizePeriods(state, plan, nowMs) {
@@ -583,17 +559,8 @@ function touchState(state, nowMs) {
 }
 
 function planLimits(plan) {
-  /* 이 모듈은 ENERGY_LEDGER 바인딩이 없는 환경에서만 도는 폴백이다(배포 환경에는 항상 있고
-     CI 설정 검증이 그것을 고정한다). 여기에는 HARD_PAYWALL_ENABLED가 닿지 않으므로 만료
-     계정에는 차단을 켜기 전 값을 준다 — 실제 차단은 worker의 게이트가 한다. */
-  if (plan === "expired") {
-    return { daily: PAYWALL_OFF_EXPIRED_GRANT.dailyCreditLimit, period: PAYWALL_OFF_EXPIRED_GRANT.monthlyCredits };
-  }
   const config = getPlanConfig(plan);
-  return {
-    daily: config.dailyCreditLimit,
-    period: plan === "trial" ? PLAN_CONFIG.pro.trial.credits : config.monthlyCredits,
-  };
+  return { daily: config.dailyCreditLimit, period: config.monthlyCredits };
 }
 
 function remaining(limit, bucket) {
@@ -636,7 +603,7 @@ function copyMetrics(metrics) {
   };
 }
 
-function buildUsageResponse(user, state, plan, period, { trialEligible } = {}) {
+function buildUsageResponse(user, state, plan, period) {
   const operation = buildOperationUsage(user, state, plan, period);
   const activeTrial = plan === "trial";
   const actionUsage = {};
@@ -669,10 +636,8 @@ function buildUsageResponse(user, state, plan, period, { trialEligible } = {}) {
     plan,
     planLabel: PLAN_LABELS[plan],
     trial: {
-      eligible: typeof trialEligible === "boolean"
-        ? trialEligible
-        : !state.trial.usedAt && user.plan !== "pro",
-      active: activeTrial,
+      eligible: false,
+      active: false,
       startedAt: iso(state.trial.startedAt),
       endsAt: iso(state.trial.endsAt),
       remainingCredits: activeTrial
@@ -784,61 +749,7 @@ async function getAiCreditUsageUnlocked({ store, userId, now = Date.now() }) {
   const nowMs = asNowMs(now);
   const loaded = await loadUser(store, userId, nowMs);
   if (loaded.changed) await store.putUser(loaded.user);
-  let trialEligible;
-  if (!loaded.state.trial.usedAt && loaded.plan !== "pro") {
-    trialEligible = !(await readTrialAbuseMarker(store, loaded.user.id, nowMs));
-  }
-  return buildUsageResponse(loaded.user, loaded.state, loaded.plan, loaded.period, { trialEligible });
-}
-
-async function startAiTrialUnlocked({ store, userId, now = Date.now() }) {
-  const nowMs = asNowMs(now);
-  const loaded = await loadUser(store, userId, nowMs);
-  const { user, state } = loaded;
-
-  if (loaded.plan === "pro") {
-    if (loaded.changed) await store.putUser(user);
-    throw new AiCreditsError("PRO_ALREADY_ACTIVE", "이미 Pro 플랜을 사용 중이에요.", 409);
-  }
-  if (loaded.plan === "trial") {
-    await writeTrialAbuseMarker(store, user.id, state.trial.usedAt || nowMs, nowMs);
-    if (loaded.changed) await store.putUser(user);
-    return {
-      ok: true,
-      started: false,
-      idempotent: true,
-      usage: buildUsageResponse(user, state, loaded.plan, loaded.period),
-    };
-  }
-  const retainedTrialMarker = await readTrialAbuseMarker(store, user.id, nowMs);
-  if (state.trial.usedAt || retainedTrialMarker) {
-    if (loaded.changed) await store.putUser(user);
-    throw new AiCreditsError("TRIAL_ALREADY_USED", "무료 체험은 계정당 한 번만 이용할 수 있어요.", 409);
-  }
-
-  state.trial = {
-    usedAt: nowMs,
-    startedAt: nowMs,
-    endsAt: resolveTrialEndsAt(nowMs),
-    endedAt: null,
-    endedReason: null,
-    creditsGranted: PLAN_CONFIG.pro.trial.credits,
-    creditsUsed: 0,
-    creditsReserved: 0,
-  };
-  user.plan = "trial";
-  mirrorTrialFields(user, state.trial);
-  const period = normalizePeriods(state, "trial", nowMs);
-  touchState(state, nowMs);
-  await store.putUser(user);
-  await writeTrialAbuseMarker(store, user.id, nowMs, nowMs);
-
-  return {
-    ok: true,
-    started: true,
-    idempotent: false,
-    usage: buildUsageResponse(user, state, "trial", period),
-  };
+  return buildUsageResponse(loaded.user, loaded.state, loaded.plan, loaded.period);
 }
 
 async function reserveAiCreditsUnlocked({ store, userId, action, requestId, now = Date.now() }) {
@@ -871,7 +782,7 @@ async function reserveAiCreditsUnlocked({ store, userId, action, requestId, now 
     if (loaded.changed) await store.putUser(user);
     throw new AiCreditsError(
       "PRO_ONLY_ACTION",
-      `${AI_ACTION_LABELS[action] || "이 기능"}은 Pro 전용이에요. ${PRO_ONLY_LOCK_REASON}`,
+      PRO_AI_MESSAGE,
       403,
       { action, plan },
     );
@@ -1120,8 +1031,8 @@ export function getAiCreditUsage(args) {
   return withAiCreditUserLock(args?.userId, () => getAiCreditUsageUnlocked(args));
 }
 
-export function startAiTrial(args) {
-  return withAiCreditUserLock(args?.userId, () => startAiTrialUnlocked(args));
+export function startAiTrial() {
+  return Promise.reject(new AiCreditsError("TRIAL_DISCONTINUED", PRO_AI_MESSAGE, 410));
 }
 
 export function reserveAiCredits(args) {

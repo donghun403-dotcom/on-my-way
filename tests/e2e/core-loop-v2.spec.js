@@ -72,14 +72,14 @@ test("actual Goal and Today paths render one Pretendard family and split titles 
   await waitForAppReady(page);
   await expect(page.locator("body")).toHaveAttribute("data-brand-font-state", "loaded");
   const appStyles = await page.evaluate(() => ({
-    heading: getComputedStyle(document.querySelector(".today-welcome h1")).fontFamily,
+    heading: getComputedStyle(document.querySelector(".diary-header h1")).fontFamily,
     action: getComputedStyle(document.querySelector(".today-next-action h2")).fontFamily,
     tab: getComputedStyle(document.querySelector(".execution-tabbar .tab-label")).fontFamily,
-    date: getComputedStyle(document.querySelector("#todayDateLabel")).fontFamily,
+    date: getComputedStyle(document.querySelector("#diaryComposeDate")).fontFamily,
     body: getComputedStyle(document.body).fontFamily,
     bodyToken: getComputedStyle(document.body).getPropertyValue("--font-body").trim(),
     paragraph: getComputedStyle(document.querySelector(".today-next-action p, .today-card p")).fontFamily,
-    headingWeight: getComputedStyle(document.querySelector(".today-welcome h1")).fontWeight,
+    headingWeight: getComputedStyle(document.querySelector(".diary-header h1")).fontWeight,
     bodyWeight: getComputedStyle(document.body).fontWeight,
   }));
   expect(appStyles.heading).toContain("Pretendard Variable");

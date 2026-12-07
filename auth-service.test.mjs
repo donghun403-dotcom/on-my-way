@@ -15,7 +15,7 @@ import {
 import { commitAiCredits, getAiCreditUsage, reserveAiCredits, startAiTrial } from "./ai-credits-service.mjs";
 import { createBillingLedger, createMemoryBillingDb } from "./billing-ledger.mjs";
 import { createAdminAuditStore, createMemoryAdminAuditDb } from "./admin-audit.mjs";
-import { PAYMENT_FAILURE_GRACE_MS, PLAN_CONFIG, canStartTrial, resolveEffectivePlan, resolveTrialAdmission, resolveTrialEndsAt } from "./plan-policy.mjs";
+import { PAYMENT_FAILURE_GRACE_MS, PLAN_CONFIG, resolveEffectivePlan, resolveTrialEndsAt } from "./plan-policy.mjs";
 import { describeTrial } from "./energy-ledger-client.mjs";
 import worker from "./worker.mjs";
 
@@ -175,121 +175,15 @@ test("배포 기본값에서는 데모 로그인을 허용하지 않는다", asy
   assert.equal(result.status, 403);
 });
 
-/* 영구 무료 티어가 없으므로 가입과 체험 시작 사이에 머물 상태가 없다. 가입이 곧 체험 시작이다. */
-test("신규 소셜 회원은 가입과 동시에 체험이 시작된다", async () => {
+test("신규 가입은 무료 다이어리를 열고 AI 크레딧을 발급하지 않는다", async () => {
   const store = memoryStore();
-  const result = await handleAccountApi(context({
-    path: "/api/auth/dev-login",
-    method: "POST",
-    env: testEnv({ ALLOW_DEV_LOGIN: "true" }),
-    store,
-    body: { provider: "kakao", name: "테스트", email: "member@example.com" },
-  }));
+  const result = await handleAccountApi(context({ path: "/api/auth/dev-login", method: "POST", env: testEnv({ ALLOW_DEV_LOGIN: "true" }), store, body: { provider: "kakao", name: "테스트", email: "member@example.com" } }));
   assert.equal(result.status, 200);
-  assert.equal(result.json.user.plan, "trial");
-  assert.ok(result.json.user.trialStartedAt > 0);
-  assert.equal(result.json.user.trialExpiresAt, resolveTrialEndsAt(result.json.user.trialStartedAt));
-  assert.equal(result.json.user.trialUsedAt, result.json.user.trialStartedAt);
+  assert.equal(result.json.user.plan, "free");
+  assert.equal(result.json.user.trialStartedAt, null);
+  assert.equal(describeTrial(result.json.user).eligible, false);
   assert.match(result.cookies[0], /HttpOnly/);
   assert.match(result.cookies[0], /Secure/);
-});
-
-/* 체험 재발급 우회의 가장 현실적인 경로 — 탈퇴 후 같은 소셜 계정으로 재가입.
-   회원 레코드는 지워져도 체험 사용 마커는 남으므로 두 번째 가입은 체험을 받지 못한다. */
-test("탈퇴 후 같은 소셜 계정으로 재가입해도 체험은 다시 열리지 않는다", async () => {
-  const store = memoryStore();
-  const env = testEnv({ ALLOW_DEV_LOGIN: "true" });
-  const body = { provider: "kakao", name: "테스트", email: "rejoin@example.com" };
-  const first = await handleAccountApi(context({ path: "/api/auth/dev-login", method: "POST", env, store, body }));
-  assert.equal(first.json.user.plan, "trial");
-
-  // 탈퇴 뒤 purge까지 끝난 상태를 만든다 — 마커(setting)는 남기고 회원·신원 레코드만 지운다.
-  const userId = first.json.user.id;
-  store.users.delete(userId);
-  store.identities?.clear?.();
-  assert.ok(store.settings.get(`ai-trial-used:${userId}`), "체험 사용 마커는 회원 레코드와 함께 지워지지 않는다");
-
-  const second = await handleAccountApi(context({ path: "/api/auth/dev-login", method: "POST", env, store, body }));
-  assert.equal(second.json.user.plan, "expired", "재가입 계정은 체험 없이 만료 상태로 시작한다");
-  assert.equal(second.json.user.trialStartedAt, null);
-
-  /* 마커와 레코드가 같은 말을 해야 한다. 레코드에 흔적을 안 남기면 회원 레코드만 보는
-     판정이 "아직 시작 전"으로 읽어 화면에 없는 자격이 노출되고, 누르면 거절된다. */
-  assert.ok(second.json.user.trialUsedAt, "마커는 '썼다'인데 레코드가 비어 있다");
-  assert.equal(resolveEffectivePlan(second.json.user), "expired", "시작 전으로 읽히면 안 된다");
-  assert.equal(canStartTrial(second.json.user), false, "화면에 체험 자격이 노출된다");
-  assert.equal(describeTrial(second.json.user).eligible, false, "체험 자격이 노출된다");
-});
-
-/* trialUsedAt을 찍는 조건은 "남용 마커가 이미 있다" 하나뿐이어야 한다.
-   마커가 없는데 찍히면 그 계정은 체험을 영영 시작할 수 없다. */
-test("마커가 없는 신규 가입은 체험이 실제로 시작돼서 자격이 소진된다", async () => {
-  const store = memoryStore();
-  const env = testEnv({ ALLOW_DEV_LOGIN: "true" });
-  const body = { provider: "kakao", name: "테스트", email: "fresh@example.com" };
-  const result = await handleAccountApi(context({ path: "/api/auth/dev-login", method: "POST", env, store, body }));
-
-  // 자격이 소진된 이유가 "마커 복사"가 아니라 "실제 시작"이어야 한다.
-  assert.equal(result.json.user.plan, "trial");
-  assert.ok(result.json.user.trialStartedAt, "체험이 시작되지 않았는데 자격만 소진됐다");
-  assert.equal(result.json.user.trialExpiresAt, resolveTrialEndsAt(result.json.user.trialStartedAt));
-  assert.equal(resolveEffectivePlan(result.json.user), "trial");
-});
-
-/* 마커 복사 조건은 라우트 테스트로 잴 수 없다. 지금은 마커 없는 신규 가입이 어차피 체험을
-   시작해 trialUsedAt이 찍히므로, 조건이 "모든 신규 계정"으로 넓어져도 관측되는 값이 같다.
-   결정을 순수 함수로 꺼낸 이유가 이것이고, 네 조합을 여기서 직접 본다.
-
-   이 불변식이 깨지는 시점은 체험 앵커가 "첫 AI 사용"으로 옮겨질 때다. startTrial의 소비자만
-   그 경로로 가고 copyUsedMarker는 가입에 남으므로, 둘이 엮여 있으면 남은 쪽의 조건이 조용히
-   넓어져 모든 가입자가 체험을 시작할 수 없게 된다. */
-test("마커 복사는 마커 유무에만 의존한다 (신규 여부와 무관)", () => {
-  const cases = [
-    { in: { isFreshRecord: true, trialAlreadyUsed: false }, out: { startTrial: true, copyUsedMarker: false } },
-    { in: { isFreshRecord: true, trialAlreadyUsed: true }, out: { startTrial: false, copyUsedMarker: true } },
-    { in: { isFreshRecord: false, trialAlreadyUsed: false }, out: { startTrial: false, copyUsedMarker: false } },
-    { in: { isFreshRecord: false, trialAlreadyUsed: true }, out: { startTrial: false, copyUsedMarker: true } },
-  ];
-  for (const item of cases) {
-    assert.deepEqual(resolveTrialAdmission(item.in), item.out, JSON.stringify(item.in));
-  }
-
-  // 핵심: 마커가 없으면 어떤 경우에도 자격을 소진시키지 않는다.
-  for (const isFreshRecord of [true, false]) {
-    assert.equal(
-      resolveTrialAdmission({ isFreshRecord, trialAlreadyUsed: false }).copyUsedMarker,
-      false,
-      "마커가 없는데 체험 자격이 소진된다 — 그 계정은 체험을 영영 시작할 수 없다",
-    );
-  }
-  // 인자가 빠져도 안전한 쪽(아무것도 하지 않음)으로 떨어진다.
-  assert.deepEqual(resolveTrialAdmission(), { startTrial: false, copyUsedMarker: false });
-});
-
-test("체험을 시작하지 않은 계정은 다시 로그인해도 자격을 잃지 않는다", async () => {
-  const store = memoryStore();
-  const env = testEnv({ ALLOW_DEV_LOGIN: "true" });
-  const body = { provider: "kakao", name: "테스트", email: "pending@example.com" };
-  const first = await handleAccountApi(context({ path: "/api/auth/dev-login", method: "POST", env, store, body }));
-  const userId = first.json.user.id;
-
-  // 체험을 시작한 적 없는 계정 모양으로 되돌린다 — 마커도 지운다.
-  store.users.set(userId, {
-    ...first.json.user,
-    plan: "expired",
-    trialStartedAt: null,
-    trialExpiresAt: null,
-    trialUsedAt: null,
-    trialEndedAt: null,
-  });
-  store.settings.delete(`ai-trial-used:${userId}`);
-
-  const second = await handleAccountApi(context({ path: "/api/auth/dev-login", method: "POST", env, store, body }));
-  assert.equal(
-    second.json.user.trialUsedAt ?? null, null,
-    "마커가 없는데 로그인만으로 체험 자격이 소진됐다 — 이 계정은 체험을 영영 시작할 수 없다",
-  );
-  assert.equal(canStartTrial(second.json.user), true, "체험 자격이 사라졌다");
 });
 
 test("KV 저장소는 삭제 tombstone과 체험 표식에 절대 만료 시각을 적용한다", async () => {
@@ -311,32 +205,6 @@ test("KV 저장소는 삭제 tombstone과 체험 표식에 절대 만료 시각�
     { key: "setting:ai-trial-used:pending-user", options: { expiration: Math.floor(expiresAt / 1000) } },
   ]);
   assert.deepEqual(deletes, ["setting:ai-trial-used:pending-user"]);
-});
-
-test("체험은 계정당 한 번만 시작되고 가입 다음 날 밤에 만료된다", async () => {
-  const now = Date.parse("2026-01-15T03:00:00.000Z"); // 2026-01-15 12:00 KST
-  const user = { id: "google:explicit-trial", status: "active", role: "member", plan: "expired", createdAt: now - 1 };
-  const store = memoryStore([user]);
-
-  const started = await startAiTrial({ store, userId: user.id, now });
-  assert.equal(started.started, true);
-  assert.equal(started.usage.plan, "trial");
-  assert.equal(user.plan, "trial");
-  assert.equal(user.trialExpiresAt, resolveTrialEndsAt(now));
-
-  const repeated = await startAiTrial({ store, userId: user.id, now: now + 1 });
-  assert.equal(repeated.started, false);
-  assert.equal(repeated.idempotent, true);
-  assert.equal(user.trialExpiresAt, resolveTrialEndsAt(now));
-
-  const expired = await getAiCreditUsage({ store, userId: user.id, now: user.trialExpiresAt });
-  assert.equal(expired.plan, "expired");
-  assert.equal(expired.trial.eligible, false);
-  assert.equal(user.plan, "expired");
-  await assert.rejects(
-    startAiTrial({ store, userId: user.id, now: user.trialExpiresAt + 1 }),
-    (error) => error.status === 409 && error.code === "TRIAL_ALREADY_USED",
-  );
 });
 
 test("허용 목록 이메일만 관리자가 된다", async () => {
@@ -412,7 +280,7 @@ test("관리자 지표는 실제 회원과 퍼널 카운터를 센다", async ()
   assert.equal(stats.status, 200);
   assert.equal(stats.json.total, 2);
   assert.equal(stats.json.plans.pro, 1);
-  assert.equal(stats.json.plans.expired, 1);
+  assert.equal(stats.json.plans.free, 1);
   assert.equal(stats.json.joined7, 1);
   assert.equal(stats.json.active7, 1);
   assert.equal(stats.json.trialEver, 1);
@@ -632,6 +500,7 @@ test("OAuth 프로필 갱신과 AI 차감이 겹쳐도 최신 사용자 필드�
     name: "이전 이름",
     email: "race@example.com",
   });
+  await store.putUser({ ...user, plan: "pro" });
   const originalGetUser = store.getUser.bind(store);
   let releaseProfileRead;
   let markProfileRead;
@@ -1226,7 +1095,7 @@ test("결제가 비활성화되면 빌링키·D1 주문·Pro 권한을 만들지
   assert.equal(tossCalls, 0);
   assert.equal(env.BILLING_DB.accounts.size, 0);
   assert.equal(env.BILLING_DB.orders.size, 0);
-  assert.equal((await store.getUser(login.json.user.id)).plan, "trial", "결제가 실패해도 가입 시 시작된 체험은 그대로다");
+  assert.equal((await store.getUser(login.json.user.id)).plan, "free", "실패한 결제로 무료 계정이 승급하지 않는다");
 });
 
 test("최초 자동결제 Payment는 totalAmount와 서버 주문 정책을 엄격히 검증한다", () => {
@@ -1511,7 +1380,7 @@ test("최초 승인 금액이 서버 정책과 다르면 Pro를 부여하지 않
     handleAccountApi(context({ path: "/api/billing/activate", method: "POST", env, store, cookie, fetcher, body: { authKey: "bad-amount-auth", customerKey: config.json.customerKey, amount: 1, plan: "pro" } })),
     (error) => error.code === "PAYMENT_AMOUNT_MISMATCH",
   );
-  assert.equal((await store.getUser(login.json.user.id)).plan, "trial", "결제가 실패해도 가입 시 시작된 체험은 그대로다");
+  assert.equal((await store.getUser(login.json.user.id)).plan, "free", "실패한 결제로 무료 계정이 승급하지 않는다");
   assert.equal(JSON.stringify(env.BILLING_DB).includes("billing-key"), false);
 });
 
@@ -1529,7 +1398,7 @@ test("billing key customerKey 불일치는 Pro를 부여하지 않는다", async
     handleAccountApi(context({ path: "/api/billing/activate", method: "POST", env, store, cookie, fetcher, body: { authKey: "mismatched-customer-auth", customerKey: config.json.customerKey } })),
     (error) => error.code === "BILLING_CUSTOMER_MISMATCH" && error.message === "빌링키의 customerKey가 현재 사용자와 일치하지 않습니다.",
   );
-  assert.equal((await store.getUser(login.json.user.id)).plan, "trial", "결제가 실패해도 가입 시 시작된 체험은 그대로다");
+  assert.equal((await store.getUser(login.json.user.id)).plan, "free", "실패한 결제로 무료 계정이 승급하지 않는다");
 });
 
 test("결과가 불명확한 최초 승인은 같은 원장 주문을 유지하고 새 청구를 만들지 않는다", async () => {
@@ -1612,7 +1481,7 @@ test("갱신 실패는 같은 주문으로 하루 간격 재시도하고 세 번
   /* 재시도를 다 써도 즉시 잠그지 않는다 — 카드 만료 같은 사유로 정상 유저가 잠기는 것을 막는
      3일 유예다. 차단 시점은 저장된 plan이 아니라 유예 창이 정한다. */
   assert.equal(resolveEffectivePlan(user, now + PAYMENT_FAILURE_GRACE_MS - 1), "pro");
-  assert.equal(resolveEffectivePlan(user, now + PAYMENT_FAILURE_GRACE_MS), "expired");
+  assert.equal(resolveEffectivePlan(user, now + PAYMENT_FAILURE_GRACE_MS), "free");
 });
 
 test("결제사 해지를 확인하지 못하면 빌링키와 구독 상태를 보존한다", async () => {
@@ -1717,6 +1586,41 @@ test("계정 탈퇴는 인증과 정확한 확인 문구를 요구한다", async
   const invalid = await handleAccountApi(context({ path: "/api/account/delete", method: "POST", env, store, cookie: login.cookies[0], body: { confirmation: "삭제" } }));
   assert.equal(invalid.status, 400);
   assert.equal((await store.getUser(login.json.user.id)).status, "active");
+});
+
+test("Pro 속지는 신규 적용만 구독이 필요하고 기존 날짜의 글과 무늬는 보존한다", async () => {
+  const store = memoryStore();
+  const env = testEnv({ ALLOW_DEV_LOGIN: "true" });
+  const login = await handleAccountApi(context({ path: "/api/auth/dev-login", method: "POST", env, store,
+    body: { provider: "google", name: "속지 테스트", email: "stationery@example.com" } }));
+  const cookie = login.cookies[0].split(";")[0];
+  const user = await store.getUser(login.json.user.id);
+  let revision = 0;
+  async function save(data) {
+    const result = await handleAccountApi(context({ path: "/api/account/state", method: "PUT", env, store, cookie,
+      body: { userId: user.id, baseRevision: revision, state: { omwExecutionState: JSON.stringify(data) } } }));
+    assert.equal(result.status, 200);
+    revision = result.json.revision;
+    return JSON.parse((await store.getAppState(user.id)).state.omwExecutionState);
+  }
+  const tape = { id: "tape", sticker: "supply-leaf", x: 40 };
+  const picture = { id: "portrait", photo: true, frame: "album" };
+  const first = { id: "2027-04-12", diaryDate: "2027-04-12", note: "꽃잎", paper: "rose", stationery: "grid", decorations: [tape, picture] };
+  const free = await save({ dailyMemories: [first] });
+  assert.equal(free.dailyMemories[0].stationery, undefined);
+  assert.equal(free.dailyMemories[0].paper, "rose");
+  assert.deepEqual(free.dailyMemories[0].decorations, [{ id: "portrait", photo: true }]);
+  await store.putUser({ ...user, plan: "pro", subscriptionStatus: "complimentary" });
+  assert.deepEqual((await save({ dailyMemories: [first] })).dailyMemories[0], first);
+  await store.putUser({ ...user, plan: "free" });
+  const second = { ...first, id: "2027-04-13", diaryDate: "2027-04-13" };
+  const changed = [{ ...tape, x: 20 }, tape, { ...tape, id: "copy" }, { ...picture, frame: "instant" }];
+  const downgraded = await save({ completionLedger: { m: [{ ...first, note: "다시 쓴 글", stationery: "dots", decorations: changed }, second] } });
+  assert.equal(downgraded.completionLedger.m[0].stationery, "grid");
+  assert.equal(downgraded.completionLedger.m[0].note, "다시 쓴 글");
+  assert.equal(downgraded.completionLedger.m[1].stationery, undefined);
+  assert.deepEqual(downgraded.completionLedger.m[0].decorations, [{ ...tape, x: 20 }, picture]);
+  assert.deepEqual(downgraded.completionLedger.m[1].decorations, [{ id: "portrait", photo: true }]);
 });
 
 test("회원 앱 상태는 허용된 키만 동기화하고 revision 충돌과 탈퇴 삭제를 처리한다", async () => {
@@ -2005,7 +1909,7 @@ test("차단이 켜져도 만료 계정은 자기 상태와 기록을 계속 읽
 
   const me = await handleAccountApi(context({ path: "/api/auth/me", env, store, cookie }));
   assert.equal(me.status, 200);
-  assert.equal(me.json.user.plan, "expired");
+  assert.equal(me.json.user.plan, "free");
 
   const state = await handleAccountApi(context({ path: "/api/account/state", env, store, cookie }));
   assert.equal(state.status, 200, "내보내기의 재료인 기록 조회가 막히면 안 된다");

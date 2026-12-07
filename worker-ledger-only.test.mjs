@@ -42,8 +42,8 @@ test("worker는 KV 차감·조회 함수를 import하지 않는다", () => {
    옮겨가면서 마지막 호출자를 잃었다. 그 락은 모듈 스코프 Map이라 colo 간 상호배제가
    없었고, 상한이 묶는 것이 provider 호출이라 실제 AI 비용이 새는 자리였다.
    다시 들어오면 그 구멍이 그대로 돌아온다. */
-test("worker가 이 모듈에서 가져오는 것은 체험 시작뿐이다", () => {
-  assert.deepEqual(creditServiceImports().sort(), ["startAiTrial"]);
+test("운영 worker에 이전 KV 크레딧 지급·차감 경로가 없다", () => {
+  assert.deepEqual(creditServiceImports(), []);
 });
 
 test("소스에 KV 폴백의 흔적이 남아 있지 않다", () => {
