@@ -111,15 +111,6 @@ const trialStartInlineLink = document.querySelector("#trialStartInlineLink");
 const previewConversionKicker = document.querySelector("#previewConversionKicker");
 const previewConversionCopy = document.querySelector("#previewConversionCopy");
 const previewConversionAction = document.querySelector("#previewConversionAction");
-const trialStatusBanner = document.querySelector("#trialStatusBanner");
-const trialTimeRemaining = document.querySelector("#trialTimeRemaining");
-const trialPaywall = document.querySelector("#trialPaywall");
-const trialPaywallKicker = document.querySelector("#trialPaywallKicker");
-const trialPaywallTitle = document.querySelector("#trialPaywallTitle");
-const trialPaywallCopy = document.querySelector("#trialPaywallCopy");
-const trialPaywallAction = document.querySelector("#trialPaywallAction");
-const trialPaywallPrice = document.querySelector("#trialPaywallPrice");
-const paywallSampleOpen = document.querySelector("#sampleBookOpen");
 const sampleBookDialog = document.querySelector("#sampleBookDialog");
 const sampleBookPages = document.querySelector("#sampleBookPages");
 const sampleBookClose = document.querySelector("#sampleBookClose");
@@ -128,10 +119,6 @@ const sampleBookBadge = document.querySelector("#sampleBookBadge");
 const sampleBookTitle = document.querySelector("#sampleBookTitle");
 const sampleBookNote = document.querySelector("#sampleBookNote");
 const sampleBookFoot = document.querySelector("#sampleBookFoot");
-const paywallBrowseRecords = document.querySelector("#paywallBrowseRecords");
-const paywallExportRecords = document.querySelector("#paywallExportRecords");
-const paywallReturnBar = document.querySelector("#paywallReturnBar");
-const paywallReturnToLock = document.querySelector("#paywallReturnToLock");
 const ollieEnergyMeter = document.querySelector("#ollieEnergyMeter");
 const ollieEnergyBalance = document.querySelector("#ollieEnergyBalance");
 const ollieEnergyBar = document.querySelector("#ollieEnergyBar");
@@ -154,7 +141,6 @@ const pricingPaymentState = document.querySelector("#pricingPaymentState");
 const billingConfirmDialog = document.querySelector("#billingConfirmDialog");
 const pricingUsagePanel = document.querySelector("#pricingUsagePanel");
 const pricingUsageStatus = document.querySelector("#pricingUsageStatus");
-const pricingTrialUsage = document.querySelector("#pricingTrialUsage");
 const pricingDailyProgress = document.querySelector("#pricingDailyProgress");
 const pricingMonthlyProgress = document.querySelector("#pricingMonthlyProgress");
 const weeklyOptimizeButton = document.querySelector("#weeklyOptimizeButton");
@@ -979,14 +965,6 @@ function setPlanScreen(screen, { scroll = true, focus = true } = {}) {
   announce(nextScreen === "detail" ? "전체 일정 화면" : nextScreen === "editor" ? "계획 수정 화면" : "내 계획 화면");
 }
 
-function readTrialAccess() {
-  try {
-    return JSON.parse(localStorage.getItem(TRIAL_ACCESS_KEY) || "null");
-  } catch (error) {
-    return null;
-  }
-}
-
 const FUNNEL_ENDPOINT = apiUrl("/api/funnel");
 const sentFunnelEvents = new Set();
 const repeatableFunnelEvents = new Set(["pricing_plan_selected", "pro_cta_clicked", "ai_credit_insufficient", "ai_credit_charged", "usage_details_opened"]);
@@ -1004,27 +982,6 @@ function sendFunnelEvent(step) {
     }
   } catch (error) {
     /* 수집 실패는 무시 */
-  }
-}
-
-async function startTrialAccess() {
-  if (!authUiState.user) {
-    if (document.body.classList.contains("execution-page")) openAuthSheet();
-    else location.assign("app.html?auth=login&return=%2F");
-    return null;
-  }
-  try {
-    const data = await accountRequest("/api/ai/trial/start", { method: "POST", body: "{}" });
-    if (data.user) authUiState.user = data.user;
-    if (data.usage) applyAiUsage(data.usage);
-    syncServerPlanToLocal();
-    renderAccountUi();
-    sendFunnelEvent("trial_started");
-    showToast("무료 체험이 시작됐어요 · 가입 다음 날 밤 11시 59분까지 이용할 수 있어요");
-    return data;
-  } catch (error) {
-    showToast(error.message || "무료 체험을 시작하지 못했어요.");
-    return null;
   }
 }
 
@@ -1153,141 +1110,6 @@ function restoreStorePurchases() {
   } catch (error) {
     /* 다리가 죽었으면 이번 세션에 할 수 있는 일이 없다. 잠금은 서버 판정대로 둔다. */
   }
-}
-
-/* ===== 하드 페이월 =====
-   체험이 끝나고 결제하지 않으면 앱 이용을 차단한다. 차단할지 말지는 서버가 정한다 —
-   usage.paywallEnabled(배포 설정)와 usage.plan(상태 머신)이 판정이고, 화면은 그 결과만 읽는다.
-   클라이언트가 스스로 판단하면 플래그가 꺼진 배포에서도 잠기는 사고가 난다.
-
-   잠금은 유일한 통로가 아니다. 기록 열람·내보내기와 탈퇴·결제는 법적으로 막을 수 없어
-   잠금 화면 안에 노출하고, "내 기록 보기"를 누르면 잠금을 잠시 내려 준다. AI 라우트는
-   그때도 서버가 402로 막으므로 여기서 다시 막을 필요가 없다. */
-let paywallBrowsingRecords = false;
-
-function isPaywallLocked() {
-  if (!trialPaywall) return false;
-  if (!authUiState.user) return false;
-  /* 사용량을 못 읽었으면 잠그지 않는다. 일시적인 오류로 사람을 가두는 것보다 열어 두는 쪽이
-     안전하고, AI 라우트는 어차피 서버가 402로 막는다 — 화면은 안내일 뿐 방어선이 아니다. */
-  if (!aiUsageState?.paywallEnabled) return false;
-  return (aiUsageState.plan || authUiState.user.plan) === "expired";
-}
-
-function setAppInert(inert) {
-  [...document.body.children].forEach((element) => {
-    /* 잠금 화면 자신과 복귀 줄, 토스트, 라이브 리전은 잠기면 안 된다 —
-       잠긴 화면에서도 안내는 읽히고 스크린 리더에 전달돼야 한다.
-       샘플 북도 잠금 화면에서 여는 것이므로 같이 열어 둔다. */
-    if (element === trialPaywall || element === paywallReturnBar || element === sampleBookDialog || element === billingConfirmDialog) return;
-    if (element.id === "appLiveRegion" || element.classList.contains("app-toast")) return;
-    element.inert = inert;
-  });
-}
-
-function renderPaywallLock() {
-  if (!trialPaywall) return;
-  const locked = isPaywallLocked();
-  if (!locked) {
-    paywallBrowsingRecords = false;
-    document.body.classList.remove("trial-locked");
-    setAppInert(false);
-    trialPaywall.hidden = true;
-    if (paywallReturnBar) paywallReturnBar.hidden = true;
-    return;
-  }
-
-  /* 잠긴 유저가 이미 스토어에서 구독 중일 수 있다(기기 교체·재설치). 세션당 한 번만
-     조용히 확인하고, 권한이 확인되면 loadAiUsage가 이 함수를 다시 불러 잠금이 풀린다. */
-  restoreStorePurchases();
-
-  const showing = !paywallBrowsingRecords;
-  // 사용량을 다시 읽을 때마다 이 함수가 돈다. 이미 떠 있는 화면에 다시 포커스를 주면
-  // 유저가 읽는 중에 커서가 튄다 — 숨김 → 표시로 바뀌는 순간에만 옮긴다.
-  const wasHidden = trialPaywall.hidden;
-  document.body.classList.toggle("trial-locked", showing);
-  setAppInert(showing);
-  trialPaywall.hidden = !showing;
-  if (paywallReturnBar) paywallReturnBar.hidden = showing;
-  if (showing) {
-    renderTrialFootprint();
-    if (wasHidden) trialPaywall.focus({ preventScroll: true });
-  }
-}
-
-function openPaywallLock() {
-  paywallBrowsingRecords = false;
-  renderPaywallLock();
-}
-
-function browseRecordsUnderPaywall() {
-  paywallBrowsingRecords = true;
-  renderPaywallLock();
-  openPlanHomePage("records");
-}
-
-function updateTrialStatus(expiresAt) {
-  if (!trialStatusBanner || !trialTimeRemaining) return;
-  const remaining = Math.max(0, expiresAt - Date.now());
-  if (remaining <= 0) {
-    trialStatusBanner.hidden = true;
-    renderPaywallLock();
-    return;
-  }
-  const hours = Math.floor(remaining / (60 * 60 * 1000));
-  const minutes = Math.floor((remaining % (60 * 60 * 1000)) / (60 * 1000));
-  trialStatusBanner.hidden = false;
-  trialTimeRemaining.textContent = `${hours}시간 ${minutes}분 남음`;
-}
-
-function initializeTrialAccess() {
-  if (!document.body.classList.contains("execution-page")) return;
-  renderPaywallLock();
-  const access = readTrialAccess();
-  if (!authUiState.user || access?.plan === "pro" || access?.plan === "expired") {
-    if (trialStatusBanner) trialStatusBanner.hidden = true;
-    return;
-  }
-  if (!access?.expiresAt) return;
-  if (Date.now() >= Number(access.expiresAt)) {
-    renderPaywallLock();
-    return;
-  }
-  updateTrialStatus(Number(access.expiresAt));
-  window.setInterval(() => updateTrialStatus(Number(access.expiresAt)), 60 * 1000);
-}
-
-/* ===== 체험 기록 요약 =====
-   잠금 화면 첫 줄. 로컬 데이터만 읽고 AI를 부르지 않는다 — 만료된 계정이 처음 보는 화면이
-   "결제하세요"이면 그 사람이 이틀 동안 남긴 것이 아무 데도 없는 것이 되므로, 남긴 것을 먼저
-   숫자로 돌려준다. 생성물이 아니라 사실이라 품질 위험도 비용도 없다.
-
-   체험 종료 편지는 폐지했다. 하루~이틀 기록으로 만든 생성물은 품질이 안 나오고,
-   차별점이어야 할 북의 인상을 미리 깎기 때문이다. 그 자리에는 샘플 북이 들어간다. */
-function describeTrialFootprint() {
-  const state = getExecutionState();
-  const memories = Array.isArray(state.dailyMemories) ? state.dailyMemories : [];
-  const chatDays = readChatLog().days || {};
-  const chatTurnCount = Object.values(chatDays)
-    .reduce((total, turns) => total + (Array.isArray(turns) ? turns.length : 0), 0);
-  const recordedDays = new Set([
-    ...memories.map(memoryDateKey).filter((key) => /^\d{4}-\d{2}-\d{2}$/.test(key)),
-    ...Object.keys(chatDays).filter((key) => Array.isArray(chatDays[key]) && chatDays[key].length),
-  ]).size;
-
-  /* 조사가 앞말에 따라 갈리므로 조각을 이어 붙이지 않고 완성된 문장을 고른다 —
-     "…대화을 남기셨어요"처럼 어긋난 문장이 나오면 안 된다.
-     대화 턴이 있으면 그 날도 기록한 날로 세므로 recordedDays는 항상 1 이상이다. */
-  // 아무것도 없는 계정에 "0일 0번"을 보여 주면 없는 것을 세어 보여 주는 셈이 된다.
-  if (!recordedDays) return "여기까지 와 주셨어요.";
-  if (!chatTurnCount) return `체험 동안 ${recordedDays}일을 기록했어요.`;
-  return `체험 동안 ${recordedDays}일을 기록하고, 올리와 ${chatTurnCount}번 이야기했어요.`;
-}
-
-function renderTrialFootprint() {
-  if (trialPaywallCopy) trialPaywallCopy.textContent = describeTrialFootprint();
-  // 샘플 콘텐츠를 못 읽었으면 없는 것을 약속하지 않는다.
-  if (paywallSampleOpen) paywallSampleOpen.hidden = !sampleDiaryBook();
 }
 
 /* ===== 원본 내보내기 (.md) =====
@@ -1556,16 +1378,9 @@ async function activateManualPlan() {
       createManualPlanAuthIntent(plan.planId);
       stashManualPlanForHandoff();
       sendFunnelEvent("signup_gate_shown");
-      if (authSheet) openAuthSheet({ message: "간편 로그인하면 지금 만든 계획 그대로 무료 체험이 시작돼요." });
+      if (authSheet) openAuthSheet({ message: "로그인하면 지금 만든 계획을 무료 다이어리에서 이어갈 수 있어요." });
       else location.assign(`app.html?auth=login&return=${encodeURIComponent("/?resumeGoal=1")}`);
       return false;
-    }
-
-    // 체험 시작 시각은 서버가 가입 계정 기준으로 확정한다.
-    const usage = aiUsageState || await loadAiUsage().catch(() => null);
-    if (usage?.plan === "expired" && usage.trial?.eligible) {
-      const started = await startTrialAccess();
-      if (!started) return false;
     }
 
     resetExecutionStateForActivatedPlan(plan);
@@ -1596,8 +1411,8 @@ async function resumeFullPlanActivationAfterAuth() {
   if (!readManualPlanAuthIntent({ ignoreTtl: true })) return;
   if (!(savedManualPlan() || pendingManualPlanHandoff())) return;
   setTrialStartDisabled(true);
-  if (aiPreviewStatus) aiPreviewStatus.textContent = "로그인을 확인했어요. 무료 체험을 시작하고 다이어리를 펼칠게요.";
-  showToast("로그인했어요 · 무료 체험을 시작할게요.");
+  if (aiPreviewStatus) aiPreviewStatus.textContent = "방금 만든 계획으로 다이어리를 펼칠게요.";
+  showToast("로그인했어요. 내 계획을 다이어리에서 이어가세요.");
   if (!(await activateManualPlan())) setTrialStartDisabled(false);
 }
 
@@ -1731,7 +1546,6 @@ const myPageDailyProgress = document.querySelector("#myPageDailyProgress");
 const myPageMonthlyUsage = document.querySelector("#myPageMonthlyUsage");
 const myPageMonthlyReset = document.querySelector("#myPageMonthlyReset");
 const myPageMonthlyProgress = document.querySelector("#myPageMonthlyProgress");
-const myPageTrialUsage = document.querySelector("#myPageTrialUsage");
 const navLoginLink = document.querySelector("#navLoginLink");
 const planChoiceSheet = document.querySelector("#planChoiceSheet");
 const planChoiceOverlay = document.querySelector("#planChoiceOverlay");
@@ -1785,37 +1599,7 @@ function syncServerPlanToLocal() {
     console.warn("Unable to remove legacy client credit state", error);
   }
 
-  if (!document.body.classList.contains("execution-page")) return;
-
-  if (user.plan === "pro") {
-    try {
-      localStorage.setItem(
-        TRIAL_ACCESS_KEY,
-        JSON.stringify({ startedAt: user.proSince || Date.now(), expiresAt: Date.now() + 3650 * 24 * 60 * 60 * 1000, plan: "pro" }),
-      );
-    } catch (error) {
-      console.warn("Unable to sync PRO plan", error);
-    }
-    return;
-  }
-
-  if (user.plan === "trial" && user.trialExpiresAt) {
-    try {
-      localStorage.setItem(
-        TRIAL_ACCESS_KEY,
-        JSON.stringify({ startedAt: user.trialStartedAt || Date.now(), expiresAt: Number(user.trialExpiresAt), plan: "trial" }),
-      );
-    } catch (error) {
-      console.warn("Unable to sync trial plan", error);
-    }
-    return;
-  }
-
-  try {
-    localStorage.setItem(TRIAL_ACCESS_KEY, JSON.stringify({ plan: "expired", startedAt: null, expiresAt: null }));
-  } catch (error) {
-    console.warn("Unable to sync Free plan", error);
-  }
+  try { localStorage.removeItem(TRIAL_ACCESS_KEY); } catch { /* 저장소 제한 */ }
 }
 
 function accountInitial(user) {
@@ -1827,25 +1611,9 @@ function formatAccountDate(value) {
   return new Date(Number(value)).toLocaleDateString("ko-KR", { year: "numeric", month: "short", day: "numeric" });
 }
 
-function formatTrialRemaining(value) {
-  const numericValue = Number(value);
-  const timestamp = Number.isFinite(numericValue) ? numericValue : Date.parse(String(value || ""));
-  if (!Number.isFinite(timestamp)) return "확인 중";
-  const remaining = Math.max(0, timestamp - Date.now());
-  const totalMinutes = Math.ceil(remaining / (60 * 1000));
-  if (totalMinutes >= 60) return `${Math.floor(totalMinutes / 60)}시간 ${totalMinutes % 60}분`;
-  return `${totalMinutes}분`;
-}
-
-function getProCtaState(plan, trialEligible) {
+function getProCtaState(plan) {
   if (plan === "pro") return { label: "현재 이용 중", disabled: true };
-  if (plan === "trial") {
-    if (paymentsEnabled) return { label: "지금 Pro로 전환하기", disabled: false };
-    return { label: "웹 결제 준비 중", disabled: true };
-  }
-  if (trialEligible) return { label: "무료 체험 시작", disabled: false };
-  if (paymentsEnabled) return { label: "Pro 시작하기", disabled: false };
-  return { label: "웹 결제 준비 중", disabled: true };
+  return paymentsEnabled ? { label: "Pro 시작하기", disabled: false } : { label: "웹 결제 준비 중", disabled: true };
 }
 
 function renderMyPageSheet() {
@@ -1859,35 +1627,26 @@ function renderMyPageSheet() {
 
   const plan = aiUsageState?.plan || user.plan || "expired";
   const isPro = plan === "pro";
-  const isTrial = plan === "trial";
   const isComplimentary = isPro && user.subscriptionStatus === "complimentary";
-  if (myPagePlanTitle) myPagePlanTitle.textContent = isPro ? "Pro" : isTrial ? "무료 체험 중" : "이용 종료";
+  if (myPagePlanTitle) myPagePlanTitle.textContent = isPro ? "Pro" : "무료";
   if (myPagePlanMeta) {
     if (isPro) {
       const price = pricingPolicy?.PLAN_CONFIG?.pro?.priceKRW;
       myPagePlanMeta.textContent = isComplimentary
         ? `${formatAccountDate(user.proSince)}부터 무료·관리자 제공으로 이용 중 · 결제 없음`
         : `${formatAccountDate(user.proSince)}부터 이용 중${price ? ` · 월 ${formatWon(price)}` : ""}`;
-    } else if (isTrial) {
-      const trialEndsAt = aiUsageState?.trial?.endsAt || user.trialExpiresAt;
-      myPagePlanMeta.textContent = `남은 시간 ${formatTrialRemaining(trialEndsAt)} · ${formatUsageTime(trialEndsAt, aiUsageState?.timeZone)} 종료`;
     } else {
-      myPagePlanMeta.textContent = aiUsageState?.trial?.eligible
-        ? "체험을 시작하면 가입 다음 날 밤까지 이용할 수 있어요"
-        : "무료 체험이 끝났어요 · 기록 열람·내보내기와 탈퇴는 계속 무료";
+      myPagePlanMeta.textContent = "다이어리 쓰기·꾸미기와 할 일 체크를 기간 제한 없이 이용할 수 있어요.";
     }
   }
   if (myPageSubscribeButton) {
-    const eligible = Boolean(aiUsageState?.trial?.eligible);
-    const cta = getProCtaState(plan, eligible);
+    const cta = getProCtaState(plan);
     myPageSubscribeButton.hidden = false;
     myPageSubscribeButton.disabled = cta.disabled;
     myPageSubscribeButton.childNodes[0].textContent = `${cta.label} `;
     const meta = myPageSubscribeButton.querySelector("em");
     if (meta) {
       if (isPro) meta.textContent = "중복 결제 없음";
-      else if (isTrial && !paymentsEnabled) meta.textContent = "무료 체험은 계속 이용 가능";
-      else if (eligible) meta.textContent = "15크레딧 · 자동 결제 없음";
       else meta.textContent = pricingPolicy ? `월 ${formatWon(pricingPolicy.PLAN_CONFIG.pro.priceKRW)}` : "월 요금 확인 중";
     }
   }
@@ -1905,15 +1664,15 @@ function renderAccountUi() {
     if (drawerName) drawerName.textContent = user.name;
     if (drawerPlanBadge) {
       const plan = aiUsageState?.plan || user.plan || "expired";
-      drawerPlanBadge.textContent = plan === "pro" ? "Pro" : plan === "trial" ? "무료 체험 중" : "이용 종료";
-      drawerPlanBadge.classList.toggle("pro", plan === "pro" || plan === "trial");
+      drawerPlanBadge.textContent = plan === "pro" ? "Pro" : "무료";
+      drawerPlanBadge.classList.toggle("pro", plan === "pro");
     }
   }
   if (drawerMyPage) drawerMyPage.hidden = !user;
   if (drawerLogout) drawerLogout.hidden = !user;
   if (drawerUpgrade) {
     const plan = aiUsageState?.plan || user?.plan;
-    const cta = getProCtaState(plan, Boolean(aiUsageState?.trial?.eligible));
+    const cta = getProCtaState(plan);
     drawerUpgrade.hidden = !user;
     drawerUpgrade.disabled = Boolean(user && cta.disabled);
     drawerUpgrade.textContent = `⭐ ${cta.label}`;
@@ -2106,8 +1865,6 @@ function confirmPaidSubscription(environment) {
   if (billingConfirmationPromise) return billingConfirmationPromise;
   const testNotice = billingConfirmDialog.querySelector("#billingTestNotice");
   if (testNotice) testNotice.hidden = environment !== "test";
-  const cancelButton = billingConfirmDialog.querySelector("#billingContinueTrialButton");
-  if (cancelButton) cancelButton.textContent = (aiUsageState?.plan || authUiState.user?.plan) === "trial" ? "체험 계속하기" : "나중에 하기";
 
   let resolveConfirmation;
   const confirmation = new Promise((resolve) => {
@@ -2436,7 +2193,6 @@ async function initAccountExperience() {
     }
   }
   handleAuthQueryParams();
-  if (!accountOnlyRoute) initializeTrialAccess();
   document.documentElement.classList.remove("account-storage-pending");
   return true;
   })();
@@ -2530,10 +2286,6 @@ function hydratePolicyValues() {
       "daily-limit": `${plan.dailyCreditLimit}크레딧`,
       "max-goals": plan.maxGoals === null ? "제한 없음" : `목표 ${plan.maxGoals}개`,
       "max-active-plans": plan.maxActivePlans === null ? "제한 없음" : `활성 계획 ${plan.maxActivePlans}개`,
-      /* 체험 길이는 가입 시각에 따라 24~48시간 사이에서 달라진다(달력 경계로 끝나기 때문).
-         그래서 시간 수가 아니라 끝나는 날로 말한다 — 표시광고법상 종료 시점을 밝혀야 하는 자리다. */
-      "trial-duration": plan.trial ? "가입 다음 날 밤 11시 59분까지" : "—",
-      "trial-credits": plan.trial ? `${plan.trial.credits}개` : "—",
       "daily-price": plan.priceKRW ? `${Math.round(plan.priceKRW / 30).toLocaleString("ko-KR")}원` : "0원",
     };
     if (Object.hasOwn(values, element.dataset.policyField)) element.textContent = values[element.dataset.policyField];
@@ -2546,8 +2298,7 @@ function hydratePolicyValues() {
     const cost = AI_CREDIT_COSTS[element.dataset.aiCreditCost];
     if (Number.isFinite(cost)) element.textContent = String(cost);
   });
-  if (trialPaywallPrice) trialPaywallPrice.textContent = `월 ${formatWon(PLAN_CONFIG.pro.priceKRW)}`;
-  if (pricingPolicyStatus) pricingPolicyStatus.textContent = `무료 체험과 Pro 정책을 확인했어요 · ${pricingPolicy.POLICY_VERSION}`;
+  if (pricingPolicyStatus) pricingPolicyStatus.textContent = `무료와 Pro 이용 안내 · ${pricingPolicy.POLICY_VERSION}`;
 }
 
 function formatUsageTime(value, timeZone = aiUsageState?.timeZone) {
@@ -2565,13 +2316,13 @@ function formatUsageTime(value, timeZone = aiUsageState?.timeZone) {
 
 function setUsageProgress(element, bucket) {
   if (!element || !bucket) return;
-  const limit = Math.max(1, Number(bucket.limit) || 1);
+  const limit = Math.max(0, Number(bucket.limit) || 0);
   const used = Math.max(0, Number(bucket.used) || 0);
-  const percent = Math.max(0, Math.min(100, (used / limit) * 100));
+  const percent = Math.max(0, Math.min(100, (used / Math.max(1, limit)) * 100));
   element.setAttribute("aria-valuemin", "0");
   element.setAttribute("aria-valuemax", String(limit));
   element.setAttribute("aria-valuenow", String(Math.min(used, limit)));
-  element.setAttribute("aria-valuetext", `${limit}크레딧 중 ${used}크레딧 사용, ${Math.max(0, Number(bucket.remaining) || 0)}크레딧 남음`);
+  element.setAttribute("aria-valuetext", limit === 0 ? "AI 크레딧 미제공" : `${limit}크레딧 중 ${used}크레딧 사용, ${Math.max(0, Number(bucket.remaining) || 0)}크레딧 남음`);
   const bar = element.querySelector("span");
   if (bar) bar.style.width = `${percent}%`;
 }
@@ -2596,22 +2347,15 @@ function applyDegradedAiUsage(usage) {
 function applyAiUsage(usage) {
   if (usage?.degraded) return applyDegradedAiUsage(usage);
   if (!usage?.daily || !usage?.monthly) return;
-  const previousUsage = aiUsageState;
   aiUsageState = usage;
   aiUsageError = "";
   if (authUiState.user && usage.plan) authUiState.user.plan = usage.plan;
-  if (previousUsage?.plan === "trial" && usage.plan === "expired") {
-    sendFunnelEvent("trial_completed");
-    if (new Date(previousUsage.trial?.endsAt || 0).getTime() > Date.now()) sendFunnelEvent("trial_credit_exhausted");
-  }
   syncServerPlanToLocal();
   renderOllieEnergy();
   renderMyPageUsage();
   renderPricingExperience();
   renderPlanFeatureAccess();
   renderAccountUi();
-  // 차단 여부는 서버 판정(usage.plan + usage.paywallEnabled)에서만 온다.
-  renderPaywallLock();
 }
 
 async function loadAiUsage({ force = false } = {}) {
@@ -2648,7 +2392,7 @@ async function loadAiUsage({ force = false } = {}) {
 
 function renderOllieEnergy() {
   // 대화 시트의 잔량은 시트가 열려 있는 동안 계속 맞아야 하므로 미터와 별개로 갱신한다.
-  renderChatEnergy();
+  renderChatConsent();
   // 온보딩 페이지에는 에너지 미터 없이 크레딧 안내 시트만 있을 수 있다.
   if (!ollieEnergyMeter && !energyChargeBalance) return;
   const bucket = aiUsageState?.monthly;
@@ -2677,6 +2421,16 @@ function renderOllieEnergy() {
   const limit = Math.max(1, Number(bucket.limit) || 1);
   const remaining = Math.max(0, Number(bucket.remaining) || 0);
   const percent = Math.max(0, Math.min(100, (remaining / limit) * 100));
+  if (aiUsageState?.plan && aiUsageState.plan !== "pro") {
+    if (ollieEnergyBalance) ollieEnergyBalance.textContent = "Pro 전용";
+    if (energyChargeBalance) energyChargeBalance.textContent = "무료 · AI 미포함";
+    if (ollieEnergyBar) ollieEnergyBar.style.width = "0%";
+    if (ollieEnergyWarning) ollieEnergyWarning.hidden = true;
+    ollieEnergyMeter?.setAttribute("aria-busy", "false");
+    ollieEnergyMeter?.setAttribute("aria-label", "AI 기능은 Pro 전용 · 플랜 안내");
+    ollieEnergyMeter?.classList.remove("is-low");
+    return;
+  }
   const isLow = remaining === 0 || percent <= 20;
   if (ollieEnergyBalance) ollieEnergyBalance.textContent = `${remaining} / ${bucket.limit}`;
   if (energyChargeBalance) energyChargeBalance.textContent = `${remaining} / ${bucket.limit}`;
@@ -2708,13 +2462,9 @@ function renderMyPageUsage() {
   if (myPageDailyUsage) myPageDailyUsage.textContent = `${usage.daily.used} / ${usage.daily.limit}크레딧 사용`;
   if (myPageDailyReset) myPageDailyReset.textContent = `다음 초기화 ${formatUsageTime(usage.daily.resetsAt, usage.timeZone)}`;
   if (myPageMonthlyUsage) myPageMonthlyUsage.textContent = `${usage.monthly.used} / ${usage.monthly.limit}크레딧 사용`;
-  if (myPageMonthlyReset) myPageMonthlyReset.textContent = `${usage.plan === "trial" ? "체험 종료" : "다음 제공"} ${formatUsageTime(usage.monthly.resetsAt, usage.timeZone)}`;
+  if (myPageMonthlyReset) myPageMonthlyReset.textContent = `다음 제공 ${formatUsageTime(usage.monthly.resetsAt, usage.timeZone)}`;
   setUsageProgress(myPageDailyProgress, usage.daily);
   setUsageProgress(myPageMonthlyProgress, usage.monthly);
-  if (myPageTrialUsage) {
-    myPageTrialUsage.hidden = !usage.trial?.active;
-    if (usage.trial?.active) myPageTrialUsage.textContent = `무료 체험 중 · ${formatTrialRemaining(usage.trial.endsAt)} 남음 · ${usage.trial.remainingCredits}크레딧 남음`;
-  }
 }
 
 function setPolicyUsageValue(path, value) {
@@ -2744,7 +2494,7 @@ function renderPricingUsage() {
     if (pricingUsageStatus) pricingUsageStatus.textContent = aiUsageError || "사용량을 불러오는 중이에요.";
     return;
   }
-  if (pricingUsageStatus) pricingUsageStatus.textContent = `오늘 ${usage.daily.remaining}크레딧, ${usage.plan === "trial" ? "체험" : "이번 달"} ${usage.monthly.remaining}크레딧 남았어요.`;
+  if (pricingUsageStatus) pricingUsageStatus.textContent = `오늘 ${usage.daily.remaining}크레딧, 이번 달 ${usage.monthly.remaining}크레딧 남았어요.`;
   setPolicyUsageValue("plan", usage.planLabel || usage.plan);
   setPolicyUsageValue("daily.used", usage.daily.used);
   setPolicyUsageValue("daily.limit", usage.daily.limit);
@@ -2752,13 +2502,10 @@ function renderPricingUsage() {
   setPolicyUsageValue("monthly.used", usage.monthly.used);
   setPolicyUsageValue("monthly.limit", usage.monthly.limit);
   setPolicyUsageValue("monthly.resetsAt", formatUsageTime(usage.monthly.resetsAt, usage.timeZone));
-  setPolicyUsageValue("trial.remainingCredits", usage.trial?.remainingCredits ?? 0);
-  setPolicyUsageValue("trial.endsAt", formatTrialRemaining(usage.trial?.endsAt));
   setUsageProgress(pricingDailyProgress, usage.daily);
   setUsageProgress(pricingMonthlyProgress, usage.monthly);
   document.querySelectorAll("[data-policy-usage-bar='daily']").forEach((bar) => { bar.style.width = `${Math.min(100, usage.daily.used / Math.max(1, usage.daily.limit) * 100)}%`; });
   document.querySelectorAll("[data-policy-usage-bar='monthly']").forEach((bar) => { bar.style.width = `${Math.min(100, usage.monthly.used / Math.max(1, usage.monthly.limit) * 100)}%`; });
-  if (pricingTrialUsage) pricingTrialUsage.hidden = !usage.trial?.active;
 }
 
 function renderPricingExperience() {
@@ -2766,26 +2513,22 @@ function renderPricingExperience() {
   const user = authUiState.user;
   const usage = aiUsageState;
   const plan = usage?.plan || user?.plan || null;
-  const usesTrialPlan = plan === "trial";
-  pricingFreeCard?.setAttribute("aria-current", usesTrialPlan ? "true" : "false");
+  const usesFreePlan = Boolean(user) && plan !== "pro";
+  pricingFreeCard?.setAttribute("aria-current", usesFreePlan ? "true" : "false");
   pricingProCard?.setAttribute("aria-current", plan === "pro" ? "true" : "false");
   pricingFreeCard?.querySelectorAll("[data-current-plan-label]").forEach((label) => {
-    label.hidden = !usesTrialPlan;
-    label.textContent = "무료 체험 중";
+    label.hidden = !usesFreePlan;
+    label.textContent = "현재 플랜";
   });
   pricingProCard?.querySelectorAll("[data-current-plan-label]").forEach((label) => {
     label.hidden = plan !== "pro";
     label.textContent = "현재 플랜";
   });
 
-  if (!user) {
-    setPricingCta(pricingProCta, "무료 체험 시작하기");
-    setPricingCta(pricingBottomProCta, "무료 체험 시작하기");
-  } else {
-    const cta = getProCtaState(plan, Boolean(usage?.trial?.eligible));
-    setPricingCta(pricingProCta, cta.label, { disabled: cta.disabled, href: cta.href });
-    setPricingCta(pricingBottomProCta, cta.label, { disabled: cta.disabled, href: cta.href });
-  }
+  const cta = getProCtaState(plan);
+  const label = !user && paymentsEnabled ? "로그인하고 Pro 시작하기" : cta.label;
+  setPricingCta(pricingProCta, label, { disabled: cta.disabled });
+  setPricingCta(pricingBottomProCta, label, { disabled: cta.disabled });
   setPricingCta(pricingFreeCta, "다이어리 펼치기", { href: "app.html?tab=memory" });
   setPricingCta(pricingBottomCta, "다이어리 펼치기", { href: "app.html?tab=memory" });
   if (pricingPaymentState) {
@@ -2793,7 +2536,7 @@ function renderPricingExperience() {
       ? nativeBilling
         ? "앱에서는 Google Play로 구독해요. 같은 계정으로 웹에서도 이용할 수 있어요."
         : "웹에서 카드로 구독하고 PC·모바일에서 같은 계정으로 이용하세요."
-      : "웹 결제를 준비 중이에요. 무료 체험과 기록 열람·내보내기는 웹에서 이용할 수 있어요.";
+      : "웹 결제를 준비 중이에요. 무료 다이어리는 지금 바로 쓸 수 있어요.";
   }
   if (pricingProCtaStatus) {
     pricingProCtaStatus.textContent = paymentsEnabled
@@ -2857,7 +2600,7 @@ async function ensureAiActionAvailable(action) {
     return false;
   }
   if (!authUiState.user) {
-    showToast("로그인하면 AI 크레딧과 기능을 안전하게 사용할 수 있어요.");
+    showToast("올리 AI는 Pro 전용이에요. Pro 계정으로 로그인해 주세요.");
     if (authSheet) openAuthSheet();
     else location.assign("app.html?auth=login&return=%2F");
     return false;
@@ -2868,34 +2611,19 @@ async function ensureAiActionAvailable(action) {
     return false;
   }
   const cost = aiCreditCost(action);
-  /* 여기 features를 보는 것은 맞다 — recoveryPlan·fullReschedule은 체험이 PRO와 같아도 되는
-     것이라 getPlanConfig("trial") === PLAN_CONFIG.pro가 의도된 동작이다.
-     PRO 전용(북)은 이 게이트가 아니라 canCreateDiaryBook()이 막는다. */
-  const requiredFeature = pricingPolicy?.AI_ACTION_REQUIRED_FEATURE?.[action];
-  const plan = pricingPolicy?.getPlanConfig?.(usage.plan);
-  if (requiredFeature && !plan?.features?.[requiredFeature]) {
-    const expiredPlan = authUiState.user?.subscriptionStatus && authUiState.user.subscriptionStatus !== "active" && authUiState.user.proSince;
-    showToast(expiredPlan
-      ? `Pro 이용 기간이 끝났어요. 이 기능에는 ${cost}크레딧과 Pro 플랜이 필요해요.`
-      : `이 기능에는 ${cost}크레딧이 필요하며 Pro 플랜에서 이용할 수 있어요.`);
-    sendFunnelEvent("ai_credit_insufficient");
+  if (!pricingPolicy.allowsProOnlyFeature(usage.plan)) {
+    showToast(pricingPolicy.PRO_AI_MESSAGE);
     openEnergyCharge();
     return false;
   }
   if (Number(usage.daily.remaining) < cost) {
-    const trialEnded = usage.plan === "expired" && authUiState.user?.trialUsedAt;
-    showToast(trialEnded
-      ? `무료 체험이 끝났어요. 계속 이용하려면 Pro를 시작해 주세요. 기록 열람과 내보내기는 그대로 무료예요.`
-      : `이 기능에는 ${cost}크레딧이 필요해요. 오늘 사용할 수 있는 크레딧이 부족하며 ${formatUsageTime(usage.daily.resetsAt, usage.timeZone)}에 다시 제공돼요.`);
+    showToast("오늘 사용할 수 있는 AI 크레딧이 부족해요.");
     sendFunnelEvent("ai_credit_insufficient");
     openEnergyCharge();
     return false;
   }
   if (Number(usage.monthly.remaining) < cost) {
-    const message = usage.plan === "trial"
-      ? `체험 AI 크레딧을 다 썼어요. Pro를 시작하면 이어서 쓸 수 있어요.`
-      : `이번 달 AI 크레딧이 부족해요. ${formatUsageTime(usage.monthly.resetsAt, usage.timeZone)}에 다시 제공돼요.`;
-    showToast(message);
+    showToast("이번 달 AI 크레딧이 부족해요.");
     sendFunnelEvent("ai_credit_insufficient");
     openEnergyCharge();
     return false;
@@ -2914,26 +2642,12 @@ async function handleProPricingCta() {
     showToast("현재 Pro를 이용 중이에요. 중복 결제되지 않습니다.");
     return;
   }
-  if (plan === "trial") {
-    if (paymentsEnabled) {
-      if (nativeBilling && !await confirmPaidSubscription()) return;
-      sendFunnelEvent("pro_cta_clicked");
-      await startSubscription();
-    } else {
-      showToast("웹 결제를 준비 중이에요. 무료 체험은 계속 이용할 수 있어요.");
-    }
-    return;
-  }
-  if (aiUsageState?.trial?.eligible) {
-    await startTrialAccess();
-    return;
-  }
   if (paymentsEnabled) {
     sendFunnelEvent("pro_cta_clicked");
     await startSubscription();
     return;
   }
-  showToast("웹 결제를 준비 중이에요. 기록 열람과 내보내기는 계속 이용할 수 있어요.");
+  showToast("웹 결제를 준비 중이에요. 무료 다이어리는 계속 쓸 수 있어요.");
 }
 
 pricingProCta?.addEventListener("click", handleProPricingCta);
@@ -3615,7 +3329,7 @@ function saveManualPlan() {
   // 되돌려 놓으므로 그 뒤에 덮어쓴다.
   const signedIn = Boolean(authUiState.user);
   if (previewConversionAction) {
-    previewConversionAction.textContent = signedIn ? "이 계획으로 시작하기" : "간편 로그인하고 무료 체험 시작";
+    previewConversionAction.textContent = signedIn ? "이 계획으로 시작하기" : "로그인하고 내 계획 시작";
     trialStartInlineLink?.setAttribute("aria-label", previewConversionAction.textContent);
   }
   const conversionKicker = document.querySelector("#previewConversionKicker");
@@ -3624,12 +3338,12 @@ function saveManualPlan() {
   if (conversionCopy) {
     conversionCopy.textContent = signedIn
       ? "다이어리에서 오늘의 첫 할 일을 시작해요."
-      : "간편 로그인하면 이 계획 그대로 무료 체험이 시작돼요.";
+      : "로그인하면 이 계획이 내 다이어리에 연결돼요.";
   }
   sendFunnelEvent("plan_complete");
   showToast(authUiState.user
     ? "계획 완성! 오늘부터 올리와 함께 시작해요."
-    : "계획 완성! 간편 로그인하면 무료 체험이 시작돼요.");
+    : "계획을 완성했어요. 로그인하면 다이어리에서 이어갈 수 있어요.");
   openFirstStepResult();
 }
 
@@ -4197,6 +3911,7 @@ function readChatRetentionStatus(log = readChatLog(), todayKey = getTodayKey()) 
    대신 서버가 하루 각 1회로 상한을 걸고, 초과분은 CHEER_LIMIT_REACHED로 돌려준다. */
 async function requestCompanionReply(message, { eventType = "chat", history = null, useDiary = false, scope = diaryScope() } = {}) {
   const isCheer = eventType !== "chat";
+  if (isCheer && (aiUsageState?.plan || authUiState.user?.plan) !== "pro") return null;
   if (!isCheer && !(await ensureAiActionAvailable("companion_chat"))) {
     const error = new Error("올리와 대화할 수 있는 AI 크레딧을 확인해 주세요.");
     error.code = "AI_CREDIT_UNAVAILABLE";
@@ -4339,7 +4054,9 @@ async function triggerOllieCheer(eventType, detail = {}) {
   // AI 치어링은 로그인 회원에게만 시도한다 (서버가 401을 반환하므로 게스트는 바로 로컬 문구)
   if (authUiState.user) {
     try {
-      const { reply, headline } = await requestCompanionReply(message, { eventType });
+      const response = await requestCompanionReply(message, { eventType });
+      if (!response) return;
+      const { reply, headline } = response;
       cheer = { reply, headline: headline || fallback.headline };
       source = "ai";
     } catch (error) {
@@ -4718,18 +4435,17 @@ async function loadAdminMembers({ append = false } = {}) {
       .map((user) => {
         const usage = user.aiUsage;
         const effectivePlan = usage?.plan || user.plan || "expired";
-        const planLabel = effectivePlan === "pro" ? "Pro" : effectivePlan === "trial" ? "무료 체험 중" : "Free";
+        const planLabel = effectivePlan === "pro" ? "Pro" : "무료";
         const usageSummary = usage
           ? `오늘 ${usage.daily.used}/${usage.daily.limit} · ${effectivePlan === "trial" ? "체험" : "월"} ${usage.monthly.used}/${usage.monthly.limit}`
           : "사용량 확인 불가";
         const metricsSummary = usage
           ? `호출 ${usage.metrics.apiCalls}회 · 토큰 ${usage.metrics.totalTokens.toLocaleString("ko-KR")} · ${Number(usage.metrics.estimatedCostUsd || 0) > 0 ? `추정 $${Number(usage.metrics.estimatedCostUsd).toFixed(4)}` : "추정 비용 미설정"} · ${usage.policyVersion}`
           : "";
-        const trialSummary = usage?.trial?.active ? `체험 종료 ${formatUsageTime(usage.trial.endsAt, usage.timeZone)}` : "";
         return `<tr data-member-id="${escapeAccountText(user.id)}">
           <td><strong>${escapeAccountText(user.name)}</strong><small>${escapeAccountText(user.email || user.id)}</small></td>
           <td>${escapeAccountText(AUTH_PROVIDER_LABELS[user.provider] || user.provider)}</td>
-          <td><span class="plan-pill ${effectivePlan === "pro" ? "pro" : effectivePlan === "trial" ? "trial" : "expired"}">${planLabel}</span><small>${escapeAccountText(usageSummary)}</small>${trialSummary ? `<small>${escapeAccountText(trialSummary)}</small>` : ""}${metricsSummary ? `<small>${escapeAccountText(metricsSummary)}</small>` : ""}</td>
+          <td><span class="plan-pill ${effectivePlan === "pro" ? "pro" : "free"}">${planLabel}</span><small>${escapeAccountText(usageSummary)}</small>${metricsSummary ? `<small>${escapeAccountText(metricsSummary)}</small>` : ""}</td>
           <td>${formatAdminDate(user.createdAt)}</td><td>${formatAdminDate(user.lastLoginAt)}</td>
           <td>${user.role === "admin" ? "관리자" : "회원"}</td>
           <td><button type="button" data-member-action="plan" data-next-value="${effectivePlan === "pro" ? "expired" : "pro"}">${effectivePlan === "pro" ? "Pro 해제" : "Pro 전환"}</button>
@@ -7147,7 +6863,8 @@ const diaryMonthScenes = {
 };
 
 function setDiaryIllustration(image, date) {
-  const month = date.slice(0, 7);
+  const yearMonth = date.slice(0, 7);
+  const month = Object.hasOwn(diaryMonthScenes, yearMonth) ? yearMonth : "2027-" + yearMonth.slice(5);
   const scene = diaryMonthScenes[month];
   const src = scene ? `assets/diary-months/${month}.webp` : "assets/diary-ollie-rich.webp";
   if (image.getAttribute("src") === src) return;
@@ -7156,7 +6873,19 @@ function setDiaryIllustration(image, date) {
 }
 
 const homeDiaryArt = document.getElementById("homeDiaryArt");
-if (homeDiaryArt) setDiaryIllustration(homeDiaryArt, getTodayKey());
+if (homeDiaryArt) {
+  let coverTimer;
+  function refreshHomeCover() {
+    clearTimeout(coverTimer);
+    const now = new Date();
+    setDiaryIllustration(homeDiaryArt, getLocalDateKey(now));
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    coverTimer = window.setTimeout(refreshHomeCover, midnight - now);
+  }
+  refreshHomeCover();
+  window.addEventListener("pageshow", refreshHomeCover);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshHomeCover(); });
+}
 
 function normalizeDiaryTasks(value) {
   if (!isPlainObject(value)) return {};
@@ -8251,7 +7980,6 @@ function openCompanionChat(event) {
   const entry = event?.currentTarget instanceof HTMLElement ? event.currentTarget.dataset.chatEntry : "";
   applyCompanionChatEntry(entry);
   renderChatConsent();
-  renderChatEnergy();
   renderChatActionChips("");
   setSheetOpen(companionChatSheet, chatOverlay, true);
   trackCompanionEvent("companion_chat_opened", { entry: entry || "talk" });
@@ -8284,11 +8012,10 @@ function renderChatConsent() {
   const agreed = hasChatConsent();
   const toggle = document.querySelector("#chatDiaryContext");
   if (toggle) toggle.checked = hasChatDiaryConsent();
-  if (chatConsent) chatConsent.hidden = agreed;
+  if (chatConsent) chatConsent.hidden = agreed || aiUsageState?.plan !== "pro";
   if (chatBody) chatBody.hidden = !agreed;
   if (chatComposer) chatComposer.hidden = !agreed || chatComposer.dataset.rechargeMode === "true";
-  if (agreed) renderChatEnergy();
-  else if (chatRecharge) chatRecharge.hidden = true;
+  renderChatEnergy();
 }
 
 function agreeToChatConsent() {
@@ -8309,17 +8036,23 @@ function renderChatEnergy() {
   const bucket = aiUsageState?.monthly;
   if (!authUiState.user) {
     chatEnergyBalance.textContent = "로그인 필요";
+    if (chatComposer) chatComposer.hidden = true;
+    if (chatRecharge) chatRecharge.hidden = false;
+    if (chatRechargeMessage) chatRechargeMessage.textContent = "올리와의 AI 대화는 Pro에서 이용할 수 있어요.";
     chatEnergyBadge?.classList.remove("is-low");
     return;
   }
   if (!bucket) {
-    chatEnergyBalance.textContent = "확인 중";
+    chatEnergyBalance.textContent = aiUsageState?.degraded ? "확인 불가" : "확인 중";
+    if (chatComposer) chatComposer.hidden = true;
+    if (chatRecharge) chatRecharge.hidden = true;
     return;
   }
   const remaining = Math.max(0, Number(bucket.remaining) || 0);
   const daily = Math.max(0, Number(aiUsageState?.daily?.remaining) || 0);
-  const available = Math.min(remaining, daily);
-  chatEnergyBalance.textContent = `${remaining}`;
+  const pro = aiUsageState?.plan === "pro";
+  const available = pro ? Math.min(remaining, daily) : 0;
+  chatEnergyBalance.textContent = pro ? String(remaining) : "Pro 전용";
   chatEnergyBadge?.setAttribute("aria-label", `남은 에너지 ${remaining} · 안내 열기`);
   chatEnergyBadge?.classList.toggle("is-low", available <= 0 || remaining <= 3);
 
@@ -8330,9 +8063,9 @@ function renderChatEnergy() {
     chatComposer.dataset.rechargeMode = empty ? "true" : "false";
     chatComposer.hidden = empty || !hasChatConsent();
   }
-  if (chatRecharge) chatRecharge.hidden = !empty || !hasChatConsent();
+  if (chatRecharge) chatRecharge.hidden = !empty || (pro && !hasChatConsent());
   if (empty && chatRechargeMessage) {
-    chatRechargeMessage.textContent = remaining <= 0
+    chatRechargeMessage.textContent = !pro ? "올리와의 AI 대화는 Pro에서 이용할 수 있어요." : remaining <= 0
       ? "이번 기간 에너지를 모두 썼어요. 다음 제공일에 다시 채워져요."
       : "오늘 쓸 수 있는 에너지를 모두 썼어요. 내일 다시 이야기해요.";
   }
@@ -10725,29 +10458,7 @@ function focusDiaryBookMonth(monthKey) {
   window.setTimeout(() => diaryBookCreate?.focus({ preventScroll: true }), 320);
 }
 
-/* 잠금 화면의 세 통로. 결제와 무관하게 항상 동작해야 하므로 플랜을 확인하지 않는다. */
-paywallBrowseRecords?.addEventListener("click", browseRecordsUnderPaywall);
-paywallExportRecords?.addEventListener("click", exportRecordsFile);
-paywallReturnToLock?.addEventListener("click", openPaywallLock);
-
-/* 샘플 북. 두 진입점(잠금 화면 · 기록 탭의 북 카드)이 같은 화면을 연다. AI를 부르지 않는다. */
-paywallSampleOpen?.addEventListener("click", () => openSampleBook(paywallSampleOpen));
-
-/* 셸에서는 **웹 가격 페이지로 가는 모든 링크**가 구글 결제창을 연다. 웹에서는 다리가
-   없어 preventDefault를 하지 않고 링크가 원래대로 동작한다 — 웹은 한 줄도 안 바뀐다.
-
-   특정 id가 아니라 표시로 잡는 이유: "Pro 시작하기"는 한 자리가 아니다. 잠금 화면,
-   다이어리 북 잠금, 샘플 북에 각각 있고 앞으로 더 생긴다. id로 잡으면 새로 추가된
-   버튼이 조용히 빠지고, 셸에서 그 버튼만 웹 결제 페이지로 나간다 —
-   **구글 정책상 앱 안의 디지털 상품은 Play 결제를 거쳐야 하므로 그건 정책 위반이다.**
-   실제로 처음에 잠금 화면 하나만 배선했다가 나머지 둘이 빠진 것을 기기에서 발견했다.
-
-   그렇다고 `href`로 잡으면 이번엔 너무 넓다. 같은 주소로 가는 링크 중에는 "플랜 비교",
-   "제공량이 궁금하다면" 처럼 **보러 가는** 것이 있고, 그걸 눌렀는데 결제창이 뜨는 건
-   버튼이 죽은 것보다 나쁘다. 그래서 목적지가 아니라 **의도**를 표시한다.
-
-   위임으로 다는 이유는 잠금 화면이 열릴 때 생기는 링크까지 같은 규칙을 받게 하기
-   위해서다. */
+document.querySelector("#exportDiaryRecords")?.addEventListener("click", exportRecordsFile);
 const PRO_CTA_SELECTOR = "[data-pro-purchase]";
 
 document.addEventListener("click", (event) => {

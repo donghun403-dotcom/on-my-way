@@ -103,7 +103,7 @@ test("저장한 수동 계획은 스케줄 코덱 왕복 검증을 통과한다"
   diagnostics.expectClean();
 });
 
-test("게스트가 계획을 완성하면 로그인 게이트가 열리고, 로그인 후 체험이 시작돼 다이어리로 간다", async ({ page }) => {
+test("게스트가 계획을 완성하면 로그인 게이트가 열리고, 로그인 후 무료 다이어리로 간다", async ({ page }) => {
   const diagnostics = monitorPage(page);
   const goalAiRequests = trackGoalAiRequests(page);
   const account = await mockAccountExperience(page);
@@ -118,7 +118,7 @@ test("게스트가 계획을 완성하면 로그인 게이트가 열리고, 로�
   });
 
   // 게스트 상태에서는 CTA가 로그인 유도 카피로 바뀐다.
-  await expect(page.locator("#previewConversionAction")).toHaveText("간편 로그인하고 무료 체험 시작");
+  await expect(page.locator("#previewConversionAction")).toHaveText("로그인하고 내 계획 시작");
   await expect(page.locator("body")).toHaveAttribute("data-auth-state", "anonymous");
 
   await page.locator("#trialStartInlineLink").click();
@@ -144,9 +144,8 @@ test("게스트가 계획을 완성하면 로그인 게이트가 열리고, 로�
   await page.waitForURL(/\/app\.html/);
   await waitForAppReady(page);
 
-  // 체험 시작은 서버 권위(/api/ai/trial/start)를 거쳐 활성화된다.
-  expect(account.usage.plan).toBe("trial");
-  expect(account.user.trialStartedAt).toBeTruthy();
+  expect(account.usage.plan).toBe("free");
+  expect(account.user.trialStartedAt).toBeFalsy();
   expect(goalAiRequests).toEqual([]);
   expect(await page.evaluate(() => sessionStorage.getItem("onmyway:pending-auth-intent"))).toBeNull();
 
@@ -234,53 +233,18 @@ test("소셜 로그인을 취소하고 돌아오면 안내와 함께 제공자�
   diagnostics.expectClean();
 });
 
-/* 체험 시작은 서버 왕복이라 실패할 수 있다. 그때 이어가기 토큰까지 함께 날아가면
-   유저는 다 만든 계획을 잃는다 — 온보딩은 저장된 계획으로 결과 화면을 다시 그리지
-   않으므로 다시 누를 버튼이 없고, resumeGoal 파라미터도 이미 URL에서 지워진 뒤다. */
-test("체험 시작이 실패해도 계획은 남고 새로고침으로 다시 시작된다", async ({ page }, testInfo) => {
+test("로그인 뒤 체험 신청 없이 수동 계획으로 다이어리를 연다", async ({ page }, testInfo) => {
   skipRedundantHandoffProject(testInfo);
-  const diagnostics = monitorPage(page, {
-    allowedResponseUrls: ["/api/ai/trial/start"],
-    allowedConsoleMessages: ["status of 503"],
-  });
   const account = await mockAccountExperience(page);
-  await buildPlanAndOpenSignupGate(page, {
-    time: "09:00", text: "잠재 고객 한 명에게 인터뷰 요청", minutes: 15, rule: "메시지를 보내면 완료",
-  });
+  const trialCalls = [];
+  page.on("request", (request) => { if (new URL(request.url()).pathname === "/api/ai/trial/start") trialCalls.push(request.url()); });
+  await buildPlanAndOpenSignupGate(page, { time: "09:00", text: "인터뷰 요청", minutes: 15, rule: "메시지를 보내면 완료" });
   signInAfterGate(account);
-
-  /* 시도 횟수가 아니라 플래그로 끊는다. 로그인 직후 switchAccountStorageScope가
-     익명 데이터를 승계하며 location.reload()를 부를 수 있어서, "첫 번째만 실패"로
-     짜면 그 새로고침이 두 번째 시도를 성공시켜 버린다. */
-  let trialStartAttempts = 0;
-  let trialStartUnavailable = true;
-  await page.route("**/api/ai/trial/start", async (route) => {
-    trialStartAttempts += 1;
-    if (!trialStartUnavailable) return route.fallback();
-    return route.fulfill({
-      status: 503,
-      contentType: "application/json",
-      body: '{"ok":false,"error":"무료 체험을 시작하지 못했어요."}',
-    });
-  });
-
   await page.goto("/?resumeGoal=1&auth=success&provider=kakao");
-  // 실패 토스트는 2.2초 뒤 사라지므로 서버 시도 자체를 기다린다.
-  await expect.poll(() => trialStartAttempts, { timeout: 15_000 }).toBeGreaterThan(0);
-
-  // 앱으로 넘어가지 않았고, 다시 시도할 근거(의도 + 계획 사본)가 그대로 남아 있다.
-  expect(page.url()).not.toContain("/app.html");
-  expect(await page.evaluate(() => sessionStorage.getItem("onmyway:pending-auth-intent"))).toBeTruthy();
-  expect(await page.evaluate(() => sessionStorage.getItem("onmyway:manual-plan-handoff"))).toBeTruthy();
-
-  // handleAuthQueryParams가 resumeGoal을 지운 뒤라 새로고침 URL에는 파라미터가 없다.
-  trialStartUnavailable = false;
-  await page.goto("/");
-  await page.waitForURL(/\/app\.html/, { timeout: 20_000 });
-  expect(account.usage.plan).toBe("trial");
+  await page.waitForURL(/\/app\.html/);
+  expect(trialCalls).toEqual([]);
+  expect(account.usage.plan).toBe("free");
   expect(await page.evaluate(() => sessionStorage.getItem("onmyway:pending-auth-intent"))).toBeNull();
-
-  diagnostics.expectClean();
 });
 
 /* 소셜 계정을 새로 만들면 문자 인증까지 10분을 넘기기 쉽다. 그 시계가 계획의
@@ -303,7 +267,7 @@ test("의도 TTL이 지난 뒤 로그인해도 만든 계획은 그대로 이어
   await page.waitForURL(/\/app\.html/);
   await waitForAppReady(page);
 
-  expect(account.usage.plan).toBe("trial");
+  expect(account.usage.plan).toBe("free");
   await expect(page.locator("#tab-memory")).toHaveAttribute("aria-selected", "true");
   await expect(page.locator("#executionChecklist").getByText("지원 공고 한 곳 정리", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => sessionStorage.getItem("onmyway:pending-auth-intent"))).toBeNull();
@@ -332,7 +296,7 @@ test("로그인 시트를 닫으면 만료된 이어가기 의도까지 거둬�
   diagnostics.expectClean();
 });
 
-test("이미 로그인한 사용자는 게이트 없이 바로 체험을 시작한다", async ({ page }) => {
+test("이미 로그인한 사용자는 게이트 없이 바로 내 계획을 연다", async ({ page }) => {
   const diagnostics = monitorPage(page);
   const goalAiRequests = trackGoalAiRequests(page);
   const account = await mockAccountExperience(page, {
@@ -356,7 +320,7 @@ test("이미 로그인한 사용자는 게이트 없이 바로 체험을 시작�
   await page.waitForURL(/\/app\.html/);
   await waitForAppReady(page);
 
-  expect(account.usage.plan).toBe("trial");
+  expect(account.usage.plan).toBe("free");
   expect(goalAiRequests).toEqual([]);
   await expect(page.locator("#tab-memory")).toHaveAttribute("aria-selected", "true");
   await expect(page.locator("#executionChecklist").getByText("근력 운동 30분", { exact: true })).toBeVisible();

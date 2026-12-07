@@ -16650,7 +16650,6 @@ body.home-page {
 }
 .home-cover-plate .diary-plate { width: 100%; }
 .home-cover-plate .diary-plate:not([src]) { display: none; }
-.home-cover-plate noscript { display: contents; }
 .home-page .site-footer {
   padding-inline: clamp(8px, 2vw, 24px);
   background: transparent;

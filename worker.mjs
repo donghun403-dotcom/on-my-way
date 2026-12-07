@@ -2,21 +2,12 @@ import { describeBindings, paymentsIntended } from "./binding-health.mjs";
 import { createCompanionReply, createCrisisReply, detectCrisisSignal, normalizeCheerEventType } from "./ai-companion-chat.mjs";
 import { createDiaryBookText } from "./ai-diary-book.mjs";
 import { createAiPlanRevision } from "./ai-plan-revision.mjs";
-import { PAYWALL_BLOCKED_PLANS, PERSONALIZED_COMPANION_PLANS, PRO_ONLY_LOCK_REASON, allowsProOnlyFeature, isHardPaywallEnabled } from "./plan-policy.mjs";
+import { PRO_AI_MESSAGE, allowsProOnlyFeature, isHardPaywallEnabled } from "./plan-policy.mjs";
 import {
   safeAiDiagnostics,
   safeAiSuccessDiagnostics,
 } from "./ai-output-contract.mjs";
 import { PLAN_REVISION_MAX_OUTPUT_TOKENS } from "./ai-plan-output-policy.mjs";
-/* 차감·조회는 여기서 가져오지 않는다. reserve/commit/release/getAiCreditUsage는 전부
-   EnergyLedger DO로 갔다 — ai-credits-service의 KV 경로는 아이솔레이트 간 상호배제가
-   없어 이중 차감을 막지 못한다. worker-ledger-only.test.mjs가 이 경계를 고정한다.
-
-   남는 하나(startAiTrial)는 재화 회계가 아니라 회원 레코드의 체험 필드를 세우는 일이다.
-   withAiCreditUserLock은 무료 치어링 상한이 원장으로 옮겨가면서 마지막 호출자를 잃었다 —
-   그 락은 모듈 스코프 Map이라 colo가 다르면 상호배제가 없었고, 상한이 묶는 것이
-   provider 호출이라 실제 AI 비용이 새는 자리였다. */
-import { startAiTrial } from "./ai-credits-service.mjs";
 // 에너지 원장은 유저별 Durable Object가 권위다. KV read-modify-write로는 서로 다른
 // 아이솔레이트의 동시 요청을 직렬화할 수 없어 이중 차감을 막지 못한다.
 import { googlePlayConfig } from "./entitlement-service.mjs";
@@ -216,7 +207,7 @@ const AI_GENERATION_ROUTES = Object.freeze({
   /* 다이어리 북은 한 달치 요약을 싣고 오므로 대화보다 크다. 조판·PDF는 클라이언트가 하고
      여기서는 머리말·편지 텍스트만 만든다(스펙 4장).
      proOnly: 유효 플랜이 정확히 "pro"가 아니면 들어오지 못한다 — 체험도 막힌다. */
-  "/api/ai/diary-book": { action: "diary_book", kind: "diary_book", maxBytes: 12_000, proOnly: true },
+  "/api/ai/diary-book": { action: "diary_book", kind: "diary_book", maxBytes: 12_000 },
 });
 
 // 게스트 온보딩 라우트는 사라졌지만 /api/health의 services.ai가 이 판정을 쓰고,
@@ -375,6 +366,9 @@ async function handleAiGenerationRequest({ request, env, accountContext, route }
   const user = await currentSessionUser(accountContext);
   if (!user) return json({ ok: false, error: "로그인 후 AI 기능을 이용할 수 있어요.", code: "AUTH_REQUIRED" }, 401);
 
+  const userPlan = resolveUserPlan(user);
+  if (!allowsProOnlyFeature(userPlan)) return json({ ok: false, error: PRO_AI_MESSAGE, code: "PRO_ONLY_ACTION", plan: userPlan }, 403);
+
   if (env.AI_RATE_LIMITER) {
     const actor = `${user.id}:${request.headers.get("cf-connecting-ip") || "unknown"}`;
     const { success } = await env.AI_RATE_LIMITER.limit({ key: `ai:${route.action}:${actor}` });
@@ -428,52 +422,8 @@ async function handleAiGenerationRequest({ request, env, accountContext, route }
     }, 503);
   }
 
-  const userPlan = resolveUserPlan(user);
   const userTrial = describeTrial(user);
   const paywallEnabled = isHardPaywallEnabled(env);
-
-  /* 하드 페이월. 체험이 끝나고 결제하지 않은 계정은 AI 라우트에 들어오지 못한다.
-     예약보다 먼저 거르는 이유는 다이어리 북과 같다 — 어차피 거절할 요청이 원장을 건드리거나
-     provider 비용을 만들 이유가 없다.
-
-     플래그가 꺼져 있으면 이 게이트는 통째로 없는 것과 같고, 만료 계정은 폐지 전 Free와 같은
-     한도로 계속 쓴다. 실결제가 검증되기 전에 잠기는 사람이 없어야 하기 때문이다.
-
-     기록 열람·내보내기와 탈퇴·결제는 애초에 AI 라우트가 아니라 여기 오지 않는다. */
-  /* trial_pending도 여기서 막는다. 오늘 이 값을 갖는 계정은 어제까지 expired였으므로
-     막는 것이 동작 유지다. 체험 앵커가 첫 AI 사용으로 옮겨지면 이 게이트는 바뀐다 —
-     그때 trial_pending은 "여기를 통과해 체험을 시작해야 하는 상태"가 되기 때문이다.
-     지금 열어 두면 체험을 시작할 경로도 없이 크레딧 0으로 provider를 부르게 된다. */
-  if (paywallEnabled && PAYWALL_BLOCKED_PLANS.includes(userPlan)) {
-    return json({
-      ok: false,
-      error: "무료 체험이 끝났어요. 계속 이용하려면 Pro를 시작해 주세요.",
-      code: "PLAN_EXPIRED",
-      plan: userPlan,
-    }, 402);
-  }
-
-  /* PRO 전용 라우트(다이어리 북). 유효 플랜이 정확히 "pro"가 아니면 여기서 끝난다 —
-     체험도 만료도 통과하지 못한다.
-
-     이 게이트는 HARD_PAYWALL_ENABLED와 무관하다. 플래그가 막는 것은 "만료 계정의 잠금"이고,
-     그것을 실결제 검증 전에 켜면 나갈 길 없는 유저가 생기기 때문에 꺼 둔다. 북이 PRO 전용인
-     것은 잠금이 아니라 기능 경계다 — 이틀치 기록으로 만든 한 권은 품질이 안 나와서 차별점이어야
-     할 북의 인상을 미리 깎고, 북은 앱에서 가장 비싼 단일 동작이다. 두 사정 모두 플래그와
-     관계가 없으므로 플래그를 보지 않는다.
-
-     판정을 features나 getPlanConfig로 하지 않는 이유: getPlanConfig("trial")은
-     PLAN_CONFIG.pro를 돌려주므로 체험 계정이 전부 통과한다.
-
-     예약보다 먼저 거르므로 provider 호출 0회, 원장 무변경이다. */
-  if (route.proOnly && !allowsProOnlyFeature(userPlan)) {
-    return json({
-      ok: false,
-      error: `다이어리 북은 Pro 전용이에요. ${PRO_ONLY_LOCK_REASON}`,
-      code: "PRO_ONLY_ACTION",
-      plan: userPlan,
-    }, 403);
-  }
 
   /* 위기 신호는 예약보다 먼저 걸러 낸다. 잡았다가 되돌리는 방식이면 되돌리기가 실패했을 때
      힘든 말을 꺼낸 대가로 에너지가 사라진다. 아예 재화 경로에 들어가지 않는 편이 확실하다.
@@ -530,7 +480,7 @@ async function handleAiGenerationRequest({ request, env, accountContext, route }
       result = await createCompanionReply(input, {
         apiKey: env.OPENAI_API_KEY,
         model,
-        allowPersonalization: !isFreeCheer && PERSONALIZED_COMPANION_PLANS.includes(reservation.usage.plan),
+        allowPersonalization: !isFreeCheer && allowsProOnlyFeature(userPlan),
       });
     } else if (route.kind === "diary_book") {
       result = await createDiaryBookText(input, { apiKey: env.OPENAI_API_KEY, model });
@@ -741,60 +691,8 @@ async function handleFetch(request, env) {
       if (request.method !== "POST") return json({ ok: false, error: "POST 요청만 사용할 수 있어요.", code: "METHOD_NOT_ALLOWED" }, 405);
       if (!env.USERS_KV) return json({ ok: false, error: "회원 저장소 설정이 필요합니다.", code: "ACCOUNT_STORAGE_UNAVAILABLE" }, 503);
       const user = await currentSessionUser(accountContext);
-      if (!user) return json({ ok: false, error: "로그인 후 무료 체험을 시작할 수 있어요.", code: "AUTH_REQUIRED" }, 401);
-      try {
-        const result = await startAiTrial({ store: accountContext.store, userId: user.id });
-        const refreshedUser = await accountContext.store.getUser(user.id);
-        /* 실제로 체험이 새로 시작된 건만 센다 — 멱등 재호출까지 세면 provider별 수가 부풀어
-           우회 규모를 과대평가한다. 계측이 실패해도 체험은 이미 시작됐으므로 삼킨다. */
-        if (result?.started && env.USERS_KV) {
-          await recordTrialStartByProvider({ provider: user.provider, kv: env.USERS_KV })
-            .catch((error) => console.error("Trial start counter failed", { errorCategory: error?.code || "TRIAL_COUNTER_FAILED" }));
-        }
-        /* 체험 크레딧 지급. 회차 키(trialStartedAt)를 원장에 남기는 전용 연산을 쓴다 —
-           같은 회차로 몇 번을 불러도 재지급되지 않고, 지급이 실패했으면 같은 회차로 다시
-           불러 안전하게 복구된다. blunt한 reset은 부를 때마다 다시 지급하므로 여기 쓰면
-           안 된다(그래서 /api/ai/trial/start 반복 호출로 크레딧을 무한히 채울 수 있었다).
-
-           지급 자체가 필요한 이유: 가입 직후 만료 플랜으로 당월 지급이 이미 찍혀
-           lastGrantMonthKey가 세팅돼 있으면 lazy grant가 다시 돌지 않는다.
-
-           started 가드는 원장 쪽 멱등성과 별개로 남긴다. 이중 방어다 — 한쪽이 무너져도
-           다른 쪽이 재지급을 막는다. 실패 시 재시도는 원장 멱등성이 안전하게 만든다. */
-        const trialLedger = createEnergyLedgerClient(env);
-        const trialGrantKey = String(refreshedUser?.trialStartedAt || "");
-        if (trialLedger && refreshedUser && result?.started && trialGrantKey) {
-          await trialLedger
-            .trialGrant(user.id, {
-              plan: resolveUserPlan(refreshedUser),
-              trialKey: trialGrantKey,
-              trial: describeTrial(refreshedUser),
-              paywallEnabled: isHardPaywallEnabled(env),
-            })
-            .catch((error) => console.error("Trial ledger grant failed", { errorCategory: error?.code || "TRIAL_GRANT_FAILED" }));
-        }
-        return json({ ...result, user: refreshedUser ? {
-          id: refreshedUser.id,
-          name: refreshedUser.name,
-          email: refreshedUser.email || "",
-          provider: refreshedUser.provider,
-          role: refreshedUser.role || "user",
-          status: refreshedUser.status || "active",
-          plan: refreshedUser.plan || "expired",
-          trialStartedAt: refreshedUser.trialStartedAt || null,
-          trialExpiresAt: refreshedUser.trialExpiresAt || null,
-          trialUsedAt: refreshedUser.trialUsedAt || null,
-          trialEndedAt: refreshedUser.trialEndedAt || null,
-          goalPlanGeneratedAt: refreshedUser.goalPlanGeneratedAt || null,
-        } : null });
-      } catch (error) {
-        const usage = await readLedgerUsage(createEnergyLedgerClient(env), user.id, {
-          plan: resolveUserPlan(user),
-          trial: describeTrial(user),
-          paywallEnabled: isHardPaywallEnabled(env),
-        });
-        return json(aiErrorBody(error, usage), error?.status || 500);
-      }
+      if (!user) return json({ ok: false, error: "로그인이 필요해요.", code: "AUTH_REQUIRED" }, 401);
+      return json({ ok: false, code: "TRIAL_DISCONTINUED", error: PRO_AI_MESSAGE }, 410);
     }
 
     const aiGenerationRoute = AI_GENERATION_ROUTES[url.pathname];

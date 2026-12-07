@@ -1,10 +1,10 @@
 const { test, expect } = require("@playwright/test");
 const { AI_CREDIT_COSTS, CHAT_CONSENT_STORAGE, createUsageResponse, mockAccountExperience, monitorPage, prepareApp, readStored, waitForAppReady, waitForBootstrap } = require("./helpers");
 
-async function prepareMate(page, usage = createUsageResponse({ plan: "expired", dailyUsed: 0, monthlyUsed: 1, trialEligible: false }), storage = CHAT_CONSENT_STORAGE) {
+async function prepareMate(page, usage = createUsageResponse({ plan: "pro", dailyUsed: 0, monthlyUsed: 1, trialEligible: false }), storage = CHAT_CONSENT_STORAGE) {
   await prepareApp(page, storage);
   await mockAccountExperience(page, {
-    user: { id: "usr_mate", provider: "google", name: "메이트 테스트", email: "mate@example.com", plan: "expired", role: "member" },
+    user: { id: "usr_mate", provider: "google", name: "메이트 테스트", email: "mate@example.com", plan: usage.plan, role: "member" },
     usage,
   });
 }
@@ -23,6 +23,19 @@ async function openMateApp(page) {
   await waitForAppReady(page);
 }
 
+test("무료 계정은 대화 동의나 AI 전송 없이 Pro 안내를 본다", async ({ page }) => {
+  await prepareMate(page, createUsageResponse({ plan: "free" }), {});
+  const calls = [];
+  page.on("request", (request) => { if (new URL(request.url()).pathname === "/api/ai/companion-chat") calls.push(request.url()); });
+  await openMateApp(page);
+  await page.locator("#todayTools > summary").click();
+  await page.locator("[data-open-companion-chat]").first().click();
+  await expect(page.locator("#chatRecharge")).toContainText("AI 대화는 Pro");
+  await expect(page.locator("#chatConsent")).toBeHidden();
+  await expect(page.locator("#chatComposer")).toBeHidden();
+  expect(calls).toEqual([]);
+});
+
 test("올리 대화 실패를 안전하게 안내하고 계획을 자동 적용하지 않는다", async ({ page }) => {
   await prepareMate(page);
   const diagnostics = monitorPage(page, {
@@ -39,7 +52,7 @@ test("올리 대화 실패를 안전하게 안내하고 계획을 자동 적용�
         ok: false,
         error: "E2E mock failure",
         code: "UPSTREAM_UNAVAILABLE",
-        usage: createUsageResponse({ plan: "expired", dailyUsed: 0, monthlyUsed: 1, trialEligible: false }),
+        usage: createUsageResponse({ plan: "pro", dailyUsed: 0, monthlyUsed: 1, trialEligible: false }),
       }),
     });
   });
@@ -54,7 +67,7 @@ test("올리 대화 실패를 안전하게 안내하고 계획을 자동 적용�
   await page.locator("[data-energy='tired']").click();
   await expect(page.locator("#companionChatSheet")).toBeVisible();
   const beforePlan = await readStored(page, "omwExecutionPlan");
-  await expect(page.locator("#ollieEnergyBalance")).toHaveText("4 / 5");
+  await expect(page.locator("#ollieEnergyBalance")).toHaveText("249 / 250");
   const beforeCredits = await page.locator("#ollieEnergyBalance").innerText();
 
   // 보낼 것이 없으면 보내기가 잠겨 있다 — 빈 말이 대화에 끼어들지 않는다.
@@ -86,7 +99,7 @@ test("AI 크레딧 안내는 서버 제공량과 기능별 비용만 표시하�
   await prepareMate(page);
   const diagnostics = monitorPage(page);
   await openMateApp(page);
-  await expect(page.locator("#ollieEnergyBalance")).toHaveText("4 / 5");
+  await expect(page.locator("#ollieEnergyBalance")).toHaveText("249 / 250");
   const beforeCredits = await page.locator("#ollieEnergyBalance").innerText();
   await page.getByRole("button", { name: "AI 크레딧 이용 안내" }).click();
   const creditDialog = page.getByRole("dialog", { name: "AI 크레딧 이용 안내" });
@@ -121,8 +134,8 @@ test("전체 성장 여정의 플랜 안내에서 올리 탭으로 돌아올 수
 
 /* 스펙 2장 ⑤: 에너지가 없으면 입력창이 충전 안내로 전환된다. 보낼 수 없는 상태에서
    입력창을 열어 두고 전송 순간에 막으면, 쓴 글이 버려지고 재촉처럼 읽힌다. */
-test("만료 계정이 일일 한도를 모두 쓰면 입력창이 충전 안내로 바뀌고 API를 부르지 않는다", async ({ page }) => {
-  await prepareMate(page, createUsageResponse({ plan: "expired", dailyUsed: 2, monthlyUsed: 2, trialEligible: false }));
+test("Pro 계정이 일일 한도를 모두 쓰면 입력창이 충전 안내로 바뀌고 API를 부르지 않는다", async ({ page }) => {
+  await prepareMate(page, createUsageResponse({ plan: "pro", dailyUsed: 30, monthlyUsed: 30, trialEligible: false }));
   const diagnostics = monitorPage(page);
   let apiCalls = 0;
   await page.route("**/api/ai/companion-chat", (route) => {
@@ -149,8 +162,8 @@ test("만료 계정이 일일 한도를 모두 쓰면 입력창이 충전 안내
   diagnostics.expectClean();
 });
 
-test("만료 계정이 월간 크레딧을 모두 쓰면 다음 제공 시점을 안내하고 API를 부르지 않는다", async ({ page }) => {
-  await prepareMate(page, createUsageResponse({ plan: "expired", dailyUsed: 0, monthlyUsed: 5, trialEligible: false }));
+test("Pro 계정이 월간 크레딧을 모두 쓰면 다음 제공 시점을 안내하고 API를 부르지 않는다", async ({ page }) => {
+  await prepareMate(page, createUsageResponse({ plan: "pro", dailyUsed: 0, monthlyUsed: 250, trialEligible: false }));
   const diagnostics = monitorPage(page);
   let apiCalls = 0;
   await page.route("**/api/ai/companion-chat", (route) => {
@@ -189,7 +202,7 @@ test("대화 시트는 진입점과 무관하게 같은 헤더를 쓰고 답을 
         reply: "오늘 저녁 일정을 30분 안으로 줄여볼게요.",
         headline: "짧게 가요.",
         emotion: "결심",
-        usage: createUsageResponse({ plan: "expired", dailyUsed: 1, monthlyUsed: 2, trialEligible: false }),
+        usage: createUsageResponse({ plan: "pro", dailyUsed: 1, monthlyUsed: 2, trialEligible: false }),
       }),
     });
   });
@@ -209,7 +222,7 @@ test("대화 시트는 진입점과 무관하게 같은 헤더를 쓰고 답을 
   // 진입 맥락은 제목이 아니라 입력 예시로 드러난다.
   await expect(page.locator("#companionChatInput")).toHaveAttribute("placeholder", /줄여줘/);
   // (b) 에너지 잔량이 헤더에 상시 표시된다.
-  await expect(page.locator("#chatEnergyBalance")).toHaveText("4");
+  await expect(page.locator("#chatEnergyBalance")).toHaveText("249");
   // (c) 올리가 시트 안에 있다.
   await expect(page.locator('#chatThread [data-chat-role="ollie"] .chat-turn-face').first()).toBeVisible();
 
@@ -450,11 +463,11 @@ test("위기 신호 응답은 에너지를 쓰지 않고 다음 행동을 권하
       emotion: "슬픔공감",
       safety: "crisis",
       chargedCredits: 0,
-      usage: createUsageResponse({ plan: "expired", dailyUsed: 0, monthlyUsed: 1, trialEligible: false }),
+      usage: createUsageResponse({ plan: "pro", dailyUsed: 0, monthlyUsed: 1, trialEligible: false }),
     }),
   }));
   await openMateApp(page);
-  await expect(page.locator("#ollieEnergyBalance")).toHaveText("4 / 5");
+  await expect(page.locator("#ollieEnergyBalance")).toHaveText("249 / 250");
 
   await page.locator("#todayTools > summary").click();
   await page.locator("[data-open-companion-chat]").first().click();
@@ -463,8 +476,8 @@ test("위기 신호 응답은 에너지를 쓰지 않고 다음 행동을 권하
 
   await expect(lastOllieBubble(page)).toContainText("109");
   // 잔량이 그대로다 — 서버가 차감하지 않았고 화면도 그대로 표시한다.
-  await expect(page.locator("#ollieEnergyBalance")).toHaveText("4 / 5");
-  await expect(page.locator("#chatEnergyBalance")).toHaveText("4");
+  await expect(page.locator("#ollieEnergyBalance")).toHaveText("249 / 250");
+  await expect(page.locator("#chatEnergyBalance")).toHaveText("249");
   // 위기 응답 뒤에는 실행을 권하는 액션 칩을 띄우지 않는다.
   await expect(page.locator("#chatActionChips")).toBeHidden();
   diagnostics.expectClean();

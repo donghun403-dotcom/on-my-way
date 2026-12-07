@@ -32,32 +32,22 @@ const AI_ACTION_LABELS = {
 const PRO_ONLY_LOCK_REASON = "PRO로 전환하면 내 기록으로 만들 수 있어요.";
 
 function createUsageResponse({
-  plan = "expired",
+  plan = "free",
   dailyUsed = 0,
   monthlyUsed = 0,
-  trialEligible = false,
-  trialActive = plan === "trial",
-  // 차단 여부는 배포 설정이라 서버가 알려 준다. 기본값은 꺼짐 — 실제 기본 배포와 같다.
   paywallEnabled = false,
 } = {}) {
-  const dailyLimit = plan === "expired" ? 2 : 30;
-  const monthlyLimit = plan === "expired" ? 5 : plan === "trial" ? 15 : 250;
-  const trialStartedAt = trialActive ? new Date(Date.now() - 60 * 1000).toISOString() : null;
-  const trialEndsAt = trialActive ? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() : null;
+  plan = plan === "pro" ? "pro" : "free";
+  const dailyLimit = plan === "pro" ? 30 : 0;
+  const monthlyLimit = plan === "pro" ? 250 : 0;
   return {
     ok: true,
     schemaVersion: 1,
     policyVersion: "2026-07-15.v1",
     timeZone: "Asia/Seoul",
     plan,
-    planLabel: plan === "trial" ? "무료 체험 중" : plan === "pro" ? "Pro" : "이용 종료",
-    trial: {
-      eligible: trialEligible,
-      active: trialActive,
-      startedAt: trialStartedAt,
-      endsAt: trialEndsAt,
-      remainingCredits: trialActive ? Math.max(0, monthlyLimit - monthlyUsed) : 0,
-    },
+    planLabel: plan === "pro" ? "Pro" : "무료",
+    trial: { eligible: false, active: false, startedAt: null, endsAt: null, remainingCredits: 0 },
     daily: {
       used: dailyUsed,
       reserved: 0,
@@ -70,7 +60,7 @@ function createUsageResponse({
       reserved: 0,
       limit: monthlyLimit,
       remaining: Math.max(0, monthlyLimit - monthlyUsed),
-      resetsAt: trialEndsAt || "2026-07-31T15:00:00.000Z",
+      resetsAt: "2026-07-31T15:00:00.000Z",
     },
     creditCosts: { ...AI_CREDIT_COSTS },
     actionLabels: { ...AI_ACTION_LABELS },
@@ -286,22 +276,7 @@ async function mockAccountExperience(page, {
     if (!state.user || !state.usage) {
       return route.fulfill({ status: 401, contentType: "application/json", body: '{"ok":false,"error":"로그인이 필요합니다."}' });
     }
-    if (state.usage.plan === "trial" && state.usage.trial?.active) {
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ ok: true, started: false, idempotent: true, user: state.user, usage: state.usage }),
-      });
-    }
-    const startedAt = Date.now();
-    const expiresAt = startedAt + 24 * 60 * 60 * 1000;
-    state.user = { ...state.user, plan: "trial", trialStartedAt: startedAt, trialExpiresAt: expiresAt };
-    state.usage = createUsageResponse({ plan: "trial", trialEligible: false, trialActive: true });
-    return route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ ok: true, started: true, idempotent: false, user: state.user, usage: state.usage }),
-    });
+    return route.fulfill({ status: 410, json: { ok: false, code: "TRIAL_DISCONTINUED" } });
   });
   await page.route("**/api/account/state", (route) => {
     if (!state.user) {

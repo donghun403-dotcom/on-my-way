@@ -7,6 +7,7 @@ const host = "127.0.0.1";
 const root = path.resolve(__dirname);
 const aiCompanionChatModule = import("./ai-companion-chat.mjs");
 const aiPlanRevisionModule = import("./ai-plan-revision.mjs");
+const planPolicyModule = import("./plan-policy.mjs");
 const aiCreditsServiceModule = import("./ai-credits-service.mjs");
 const authServiceModule = import("./auth-service.mjs");
 const workerModule = import("./worker.mjs");
@@ -179,6 +180,7 @@ const contentTypes = {
 const AI_GENERATION_ROUTES = Object.freeze({
   // 계획은 유저가 수동 빌더로 직접 만든다. AI는 이미 있는 계획을 다듬고 대화하는 데만 쓴다.
   "/api/ai/companion-chat": { action: "companion_chat", kind: "companion", maxBytes: 16_384 },
+  "/api/ai/diary-book": { action: "diary_book", kind: "diary_book", maxBytes: 12_000 },
   "/api/ai/plan-revision": { action: "revise_plan", kind: "revision", maxBytes: 20_000 },
   "/api/ai/recovery-plan": { action: "recovery_plan", kind: "revision", maxBytes: 20_000 },
   "/api/ai/reschedule-plan": { action: "reschedule_plan", kind: "revision", maxBytes: 20_000 },
@@ -242,6 +244,12 @@ async function handleLocalAiGenerationRequest({ request, response, route }) {
     return;
   }
 
+  const { resolveEffectivePlan, allowsProOnlyFeature, PRO_AI_MESSAGE } = await planPolicyModule;
+  if (!allowsProOnlyFeature(resolveEffectivePlan(user))) {
+    sendJson(response, 403, { ok: false, code: "PRO_ONLY_ACTION", error: PRO_AI_MESSAGE });
+    return;
+  }
+
   const requestId = String(request.headers["x-request-id"] || "").trim();
   if (!requestId) {
     sendJson(response, 400, { ok: false, error: "X-Request-ID 헤더가 필요해요.", code: "INVALID_REQUEST_ID" });
@@ -300,8 +308,11 @@ async function handleLocalAiGenerationRequest({ request, response, route }) {
       result = await createCompanionReply(input, {
         apiKey: localEnv.OPENAI_API_KEY,
         model,
-        allowPersonalization: !isFreeCheer && ["pro", "trial"].includes(reservation.usage.plan),
+        allowPersonalization: !isFreeCheer && allowsProOnlyFeature(resolveEffectivePlan(user)),
       });
+    } else if (route.kind === "diary_book") {
+      const { createDiaryBookText } = await import("./ai-diary-book.mjs");
+      result = await createDiaryBookText(input, { apiKey: localEnv.OPENAI_API_KEY, model });
     } else {
       const { createAiPlanRevision } = await aiPlanRevisionModule;
       result = await createAiPlanRevision(input, {
@@ -537,35 +548,11 @@ const server = http.createServer(async (request, response) => {
     }
     const user = await currentLocalUser(request).catch(() => null);
     if (!user) {
-      sendJson(response, 401, { ok: false, error: "로그인 후 무료 체험을 시작할 수 있어요.", code: "AUTH_REQUIRED" });
+      sendJson(response, 401, { ok: false, error: "로그인이 필요해요.", code: "AUTH_REQUIRED" });
       return;
     }
-    try {
-      const { startAiTrial } = await aiCreditsServiceModule;
-      const result = await startAiTrial({ store: localUserStore, userId: user.id });
-      const refreshedUser = await localUserStore.getUser(user.id);
-      sendJson(response, 200, {
-        ...result,
-        user: refreshedUser ? {
-          id: refreshedUser.id,
-          name: refreshedUser.name,
-          email: refreshedUser.email || "",
-          provider: refreshedUser.provider,
-          role: refreshedUser.role || "user",
-          status: refreshedUser.status || "active",
-          plan: refreshedUser.plan || "expired",
-          trialStartedAt: refreshedUser.trialStartedAt || null,
-          trialExpiresAt: refreshedUser.trialExpiresAt || null,
-          trialUsedAt: refreshedUser.trialUsedAt || null,
-          trialEndedAt: refreshedUser.trialEndedAt || null,
-          goalPlanGeneratedAt: refreshedUser.goalPlanGeneratedAt || null,
-        } : null,
-      });
-    } catch (error) {
-      const { getAiCreditUsage } = await aiCreditsServiceModule;
-      const usage = await getAiCreditUsage({ store: localUserStore, userId: user.id }).catch(() => null);
-      sendJson(response, error?.status || 500, aiErrorBody(error, usage));
-    }
+    const { PRO_AI_MESSAGE } = await planPolicyModule;
+    sendJson(response, 410, { ok: false, code: "TRIAL_DISCONTINUED", error: PRO_AI_MESSAGE });
     return;
   }
 

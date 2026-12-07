@@ -31,7 +31,7 @@ async function expectWebPaymentStateCopy(page) {
 // 화면에 보이는 금액 표기. 정책과 어긋나면 여기서 잡힌다.
 const VISIBLE_PRICE = /₩\s*\d{1,3},\d{3}|\d{1,3},\d{3}\s*원/g;
 
-test("비로그인 가격표는 확정 정책과 체험 조건을 표시하고 결제로 오인시키지 않는다", async ({ page }) => {
+test("비로그인 가격표는 무료·Pro 이용 조건을 표시하고 결제로 오인시키지 않는다", async ({ page }) => {
   const diagnostics = monitorPage(page);
   await page.setViewportSize({ width: 320, height: 800 });
   await mockAccountExperience(page);
@@ -42,19 +42,15 @@ test("비로그인 가격표는 확정 정책과 체험 조건을 표시하고 �
   const freeCard = page.locator("#pricingFreeCard");
   const proCard = page.locator("#pricingProCard");
   await expect(pricing).toBeVisible();
-  await expect(page.locator("#pricingPolicyStatus")).toContainText("무료 체험과 Pro 정책을 확인했어요");
+  await expect(page.locator("#pricingPolicyStatus")).toContainText("무료와 Pro 이용 안내");
   const proPrice = await readProPriceKRW(page);
   await expect(page.locator("#pricingFreePrice")).toHaveText("₩0");
   await expect(page.locator("#pricingProPrice")).toHaveText(formatPriceSymbol(proPrice));
-  // 체험 카드는 종료 시점과 체험 크레딧을 말한다. 폐지된 Free의 월 한도는 더 이상 없다.
-  await expect(freeCard.locator('[data-policy-field="trial-duration"]').first()).toHaveText("가입 다음 날 밤 11시 59분까지");
-  await expect(freeCard.locator('[data-policy-field="trial-credits"]')).toHaveText("15개");
-  await expect(freeCard).toContainText("결제 수단을 받지 않으니");
-  await expect(freeCard).toContainText("Pro를 결제해야 AI 기능을 이어서 쓸 수 있어요");
+  await expect(freeCard).toContainText("기간 제한 없음");
+  await expect(freeCard).toContainText("글·손글씨·사진·스티커");
+  await expect(freeCard).toContainText("미포함");
   await expect(proCard.locator('[data-policy-field="monthly-credits"]')).toHaveText("250개");
   await expect(proCard.locator('[data-policy-field="daily-limit"]')).toHaveText("30크레딧");
-  await expect(proCard.locator('[data-policy-field="trial-duration"]')).toHaveText("가입 다음 날 밤 11시 59분까지");
-  await expect(proCard.locator('[data-policy-field="trial-credits"]')).toHaveText("15개");
 
   /* 가격표가 광고하는 행동만 값을 싣는다. 값 목록을 통째로 비교하지 않고 화면이 고른 행동의
      값이 정책과 같은지 본다 — 표에 무엇을 싣느냐는 화면의 결정이다. */
@@ -64,20 +60,10 @@ test("비로그인 가격표는 확정 정책과 체험 조건을 표시하고 �
   await expect(creditCosts).toHaveText(advertised.map((action) => `${AI_CREDIT_COSTS[action]}크레딧`));
   await expect(pricing.getByText("매일 축하·위로")).toBeVisible();
 
-  /* 북 만들기와 열람은 PRO 전용이다. 비교표의 체험 칸에 "제공"이나 "무료"가 남아 있으면
-     표시광고법 문제가 되므로 두 줄을 문자열로 고정한다. */
-  const bookRow = pricing.locator(".pricing-comparison-row", { hasText: "올리의 북 만들기" });
-  await expect(bookRow).toContainText("Pro 전용");
-  await expect(bookRow).toContainText(`에너지 ${AI_CREDIT_COSTS.diary_book}`);
-  await expect(pricing.locator(".pricing-comparison-row", { hasText: "만든 북 다시 보기" })).toContainText("Pro 전용");
-  /* 인쇄·PDF는 2026-08-04에 기능째 지웠다(Android WebView가 window.print()를 구현하지
-     않는다 — docs/native-print-bridge.md 실측). 되지 않는 것을 유료 혜택으로 적으면
-     표시광고법 문제라, 가격 화면에 그 약속이 되살아나지 않는지 함께 검사한다. */
-  expect(await pricing.innerText()).not.toMatch(/인쇄|PDF/);
-  // 무료 쪽은 .md 텍스트 하나뿐이다.
-  await expect(pricing.locator(".pricing-comparison-row", { hasText: "원본 내보내기" })).toContainText("종료 후에도 무료");
-  // 폐지한 약속이 남아 있으면 여기서 걸린다.
-  expect(await pricing.innerText()).not.toMatch(/월 1권 무료|체험 종료 편지|올리의 편지가 도착/);
+  const aiRow = pricing.locator(".pricing-comparison-row", { hasText: "올리 AI 대화" });
+  await expect(aiRow.locator("dd")).toHaveText(["미포함", "제공"]);
+  await expect(pricing.locator(".pricing-comparison-row", { hasText: "원본 내보내기" }).locator("dd")).toHaveText(["제공", "제공"]);
+  expect(await pricing.innerText()).not.toMatch(/무료 체험|체험 종료|AI 무제한|인쇄|PDF/);
 
   const pricingCopy = await pricing.innerText();
   // 라우트가 사라진 기능을 가격표가 계속 광고하지 않는지 함께 고정한다.
@@ -85,22 +71,19 @@ test("비로그인 가격표는 확정 정책과 체험 조건을 표시하고 �
   // 가격표에 보이는 금액은 전부 정책 값이어야 한다. 다른 숫자가 남아 있으면 여기서 걸린다.
   expect(pricingCopy.match(VISIBLE_PRICE) || []).toEqual([formatPriceSymbol(proPrice)]);
   await expectWebPaymentStateCopy(page);
-  await expect(page.locator("#pricingProCta")).toHaveText("무료 체험 시작하기");
+  await expectWebProCtaLocked(page, page.locator("#pricingProCta"));
   await expectNoHorizontalOverflow(page);
-
-  await page.locator("#pricingProCta").click();
-  await expect(page).toHaveURL(/app\.html/);
+  await page.locator("#pricingFreeCta").click();
   await waitForAppReady(page);
-  await expect(page.locator("#authSheet")).toBeVisible();
-  await expect(page).not.toHaveURL(/[?&]auth=/);
+  await expect(page.locator("#memoryNote")).toBeVisible();
   diagnostics.expectClean();
 });
 
-test("체험이 끝난 사용자는 서버 사용량 progress와 결제 비활성 CTA를 본다", async ({ page }) => {
+test("무료 사용자는 AI 한도 0와 결제 비활성 CTA를 본다", async ({ page }) => {
   const diagnostics = monitorPage(page);
   await mockAccountExperience(page, {
     user: { id: "usr_pricing", provider: "google", name: "가격표 테스트", email: "pricing@example.com", plan: "expired", role: "member" },
-    usage: createUsageResponse({ plan: "expired", dailyUsed: 1, monthlyUsed: 3, trialEligible: false }),
+    usage: createUsageResponse({ plan: "free" }),
     paymentsEnabled: false,
   });
   const paymentRequests = [];
@@ -115,27 +98,11 @@ test("체험이 끝난 사용자는 서버 사용량 progress와 결제 비활�
 
   const usagePanel = page.locator("#pricingUsagePanel");
   await expect(usagePanel).toBeVisible();
-  await expect(page.locator("#pricingUsagePlan")).toHaveText("이용 종료");
-  /* AI 체험이 끝나도 기본 다이어리는 계속 열 수 있다. Pro 결제 정책은 그대로 유지한다. */
-  await expect(page.locator("#pricingFreeCard")).toHaveAttribute("aria-current", "false");
-  await expect(page.locator("#pricingFreeCard [data-current-plan-label]")).toBeHidden();
-  await expect(page.locator("#pricingFreeCta")).toHaveText("다이어리 펼치기");
-  await expect(page.locator("#pricingFreeCta")).not.toHaveAttribute("aria-disabled", "true");
+  await expect(page.locator("#pricingUsagePlan")).toHaveText("무료");
+  await expect(page.locator("#pricingFreeCard")).toHaveAttribute("aria-current", "true");
   await expect(page.locator("#pricingFreeCta")).toHaveAttribute("href", "app.html?tab=memory");
-  await expect(page.locator('[data-policy-usage="daily.used"]')).toHaveText("1");
-  await expect(page.locator('[data-policy-usage="daily.limit"]')).toHaveText("2");
-  await expect(page.locator('[data-policy-usage="monthly.used"]')).toHaveText("3");
-  await expect(page.locator('[data-policy-usage="monthly.limit"]')).toHaveText("5");
-
-  const dailyProgress = page.locator("#pricingDailyProgress");
-  const monthlyProgress = page.locator("#pricingMonthlyProgress");
-  await expect(dailyProgress).toHaveAttribute("role", "progressbar");
-  await expect(dailyProgress).toHaveAttribute("aria-valuenow", "1");
-  await expect(dailyProgress).toHaveAttribute("aria-valuemax", "2");
-  await expect(dailyProgress).toHaveAttribute("aria-valuetext", /2크레딧 중 1크레딧 사용, 1크레딧 남음/);
-  await expect(monthlyProgress).toHaveAttribute("aria-valuenow", "3");
-  await expect(monthlyProgress).toHaveAttribute("aria-valuemax", "5");
-  await expect(monthlyProgress).toHaveAttribute("aria-valuetext", /5크레딧 중 3크레딧 사용, 2크레딧 남음/);
+  await expect(page.locator('[data-policy-usage="daily.limit"]')).toHaveText("0");
+  await expect(page.locator('[data-policy-usage="monthly.limit"]')).toHaveText("0");
 
   const proCta = page.locator("#pricingProCta");
   await expectWebProCtaLocked(page, proCta);
@@ -146,7 +113,7 @@ test("체험이 끝난 사용자는 서버 사용량 progress와 결제 비활�
   diagnostics.expectClean();
 });
 
-test("체험 자격이 남은 회원은 무료 체험을 한 번 시작한 뒤 같은 CTA로 Pro 결제에 진입한다", async ({ page }) => {
+test("무료 회원은 별도 체험 신청 없이 Pro 결제에 진입한다", async ({ page }) => {
   const diagnostics = monitorPage(page);
   await page.addInitScript(() => {
     window.__billingAuthCalls = [];
@@ -190,16 +157,8 @@ test("체험 자격이 남은 회원은 무료 체험을 한 번 시작한 뒤 �
   await waitForBootstrap(page);
 
   const proCta = page.locator("#pricingProCta");
-  await expect(page.locator("#pricingUsagePlan")).toHaveText("이용 종료");
-  await expect(proCta).toHaveText("무료 체험 시작");
-  await proCta.click();
-
-  await expect(page.locator("#pricingUsagePlan")).toHaveText("무료 체험 중");
-  await expect(page.locator("#pricingFreeCard")).toHaveAttribute("aria-current", "true");
-  await expect(page.locator("#pricingProCard")).toHaveAttribute("aria-current", "false");
-  await expect(page.locator("#pricingFreeCard [data-current-plan-label]")).toHaveText("무료 체험 중");
-  await expect(page.locator("#pricingTrialUsage")).toContainText("남은 시간");
-  await expect(proCta).toHaveText("지금 Pro로 전환하기");
+  await expect(page.locator("#pricingUsagePlan")).toHaveText("무료");
+  await expect(proCta).toHaveText("Pro 시작하기");
   await expect(proCta).toBeEnabled();
   await proCta.click();
 
@@ -214,7 +173,7 @@ test("체험 자격이 남은 회원은 무료 체험을 한 번 시작한 뒤 �
     formatPriceWon(proPrice),
     formatPriceWon(proPrice),
   ]);
-  await expect(page.locator("#billingContinueTrialButton")).toHaveText("체험 계속하기");
+  await expect(page.locator("#billingContinueTrialButton")).toHaveText("나중에 하기");
   await page.locator("#billingContinueTrialButton").click();
   await expect(billingDialog).not.toBeVisible();
   expect(await page.evaluate(() => window.__billingAuthCalls)).toEqual([]);
@@ -229,7 +188,7 @@ test("체험 자격이 남은 회원은 무료 체험을 한 번 시작한 뒤 �
   await expect.poll(() => page.evaluate(() => window.__billingAuthCalls.length)).toBe(1);
 
   const billingCalls = await page.evaluate(() => window.__billingAuthCalls);
-  expect(trialStartRequests).toBe(1);
+  expect(trialStartRequests).toBe(0);
   expect(billingCalls).toHaveLength(1);
   expect(billingCalls[0]).toMatchObject({ method: "CARD" });
   expect(new URL(billingCalls[0].successUrl).searchParams.get("billing")).toBe("success");
@@ -297,7 +256,7 @@ test("외부 브라우저로 넘어간 뒤 앱으로 돌아오면 결제 CTA 잠
   diagnostics.expectClean();
 });
 
-test("무료 체험 중 결제가 비활성이면 체험은 유지하고 Pro 결제 CTA를 비활성화한다", async ({ page }) => {
+test("기존 체험 계정도 무료로 표시하며 웹 결제가 비활성이면 Pro 결제 CTA를 비활성화한다", async ({ page }) => {
   const diagnostics = monitorPage(page);
   await mockAccountExperience(page, {
     user: { id: "usr_trial_disabled", provider: "google", name: "체험 유지 회원", email: "trial-disabled@example.com", plan: "trial", role: "member" },
@@ -314,16 +273,15 @@ test("무료 체험 중 결제가 비활성이면 체험은 유지하고 Pro 결
   await waitForBootstrap(page);
 
   const proCta = page.locator("#pricingProCta");
-  await expect(page.locator("#pricingUsagePlan")).toHaveText("무료 체험 중");
-  await expect(page.locator("#pricingTrialUsage")).toBeVisible();
-  await expect(page.locator("#pricingTrialUsage")).toContainText(/남은 시간\s+\d+(?:시간|분)/);
+  await expect(page.locator("#pricingUsagePlan")).toHaveText("무료");
+  await expect(page.locator("#pricingTrialUsage")).toHaveCount(0);
   await expectWebProCtaLocked(page, proCta);
   await clickProCtaWhereInert(page, proCta);
   expect(accountRequests).toEqual([]);
   diagnostics.expectClean();
 });
 
-test("무료 체험 중 결제 인증을 취소하면 체험 상태를 유지하고 승인 API를 호출하지 않는다", async ({ page }) => {
+test("무료 회원이 결제 인증을 취소하면 무료 상태를 유지하고 승인 API를 호출하지 않는다", async ({ page }) => {
   const diagnostics = monitorPage(page);
   const usage = createUsageResponse({ plan: "trial", trialEligible: false, trialActive: true });
   await mockAccountExperience(page, {
@@ -334,8 +292,6 @@ test("무료 체험 중 결제 인증을 취소하면 체험 상태를 유지하
       email: "trial-cancel@example.com",
       plan: "trial",
       role: "member",
-      trialStartedAt: Date.parse(usage.trial.startedAt),
-      trialExpiresAt: Date.parse(usage.trial.endsAt),
     },
     usage,
     paymentsEnabled: true,
@@ -348,15 +304,14 @@ test("무료 체험 중 결제 인증을 취소하면 체험 상태를 유지하
   await page.goto("/app.html?billing=fail");
   await waitForBootstrap(page);
 
-  await expect(page.locator("#drawerPlanBadge")).toHaveText("무료 체험 중");
-  await expect(page.locator("#trialStatusBanner")).toBeVisible();
-  await expect(page.locator("#trialTimeRemaining")).toContainText("남음");
+  await expect(page.locator("#drawerPlanBadge")).toHaveText("무료");
+  await expect(page.locator("#trialStatusBanner")).toHaveCount(0);
   await expect(page).not.toHaveURL(/[?&]billing=/);
   expect(activationRequests).toEqual([]);
   diagnostics.expectClean();
 });
 
-test("무료 체험 중 결제가 성공하면 최신 서버 사용량을 읽고 즉시 Pro 상태로 전환한다", async ({ page }) => {
+test("무료 회원의 결제가 성공하면 최신 서버 사용량을 읽고 즉시 Pro 상태로 전환한다", async ({ page }) => {
   const diagnostics = monitorPage(page);
   const trialUsage = createUsageResponse({ plan: "trial", trialEligible: false, trialActive: true });
   const account = await mockAccountExperience(page, {
@@ -367,8 +322,6 @@ test("무료 체험 중 결제가 성공하면 최신 서버 사용량을 읽고
       email: "trial-success@example.com",
       plan: "trial",
       role: "member",
-      trialStartedAt: Date.parse(trialUsage.trial.startedAt),
-      trialExpiresAt: Date.parse(trialUsage.trial.endsAt),
     },
     usage: trialUsage,
     paymentsEnabled: true,

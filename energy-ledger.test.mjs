@@ -16,7 +16,7 @@ import {
   reserveEnergy,
   resetLedgerForPlan,
 } from "./energy-ledger.mjs";
-import { AI_CREDIT_COSTS, PAYWALL_OFF_EXPIRED_GRANT, PLAN_CONFIG, PRO_ONLY_LOCK_REASON } from "./plan-policy.mjs";
+import { AI_CREDIT_COSTS, PLAN_CONFIG, PRO_ONLY_LOCK_REASON } from "./plan-policy.mjs";
 
 // DO storage.transaction을 흉내 내는 최소 저장소. 순서 보장을 위해 연산을 직렬화한다.
 function memoryStorage() {
@@ -162,16 +162,16 @@ test("동시 예약이 잔액을 넘어서지 못한다 (이중 차감 방지)",
   // DO는 단일 실행이므로 직렬화는 보장된다. 여기서 검증하는 것은 그 직렬화 위에서
   // 원장 로직이 실제로 잔액을 넘기지 않는가 — 즉 마지막 한 칸을 두 요청이 나눠 갖지 못하는가.
   const storage = memoryStorage();
-  await getEnergyUsage(storage, { plan: "expired", paywallEnabled: false, now: MARCH });
-  const balance = PAYWALL_OFF_EXPIRED_GRANT.monthlyCredits;
+  await getEnergyUsage(storage, { plan: "pro", paywallEnabled: false, now: MARCH });
+  const balance = PLAN_CONFIG.pro.monthlyCredits;
   const cost = AI_CREDIT_COSTS.companion_chat;
-  const capacity = Math.floor(balance / cost);
+  const capacity = PLAN_CONFIG.pro.dailyCreditLimit / cost + 1;
 
   let granted = 0;
   let refused = 0;
   for (let index = 0; index < capacity + 5; index += 1) {
     try {
-      const result = await reserveEnergy(storage, { plan: "expired", paywallEnabled: false, action: "companion_chat", requestId: `c${index}`, now: MARCH });
+      const result = await reserveEnergy(storage, { plan: "pro", paywallEnabled: false, action: "companion_chat", requestId: `c${index}`, now: MARCH });
       if (result.shouldExecute) granted += 1;
     } catch (error) {
       assert.ok(error instanceof EnergyLedgerError);
@@ -179,7 +179,7 @@ test("동시 예약이 잔액을 넘어서지 못한다 (이중 차감 방지)",
     }
   }
 
-  const usage = await getEnergyUsage(storage, { plan: "expired", paywallEnabled: false, now: MARCH });
+  const usage = await getEnergyUsage(storage, { plan: "pro", paywallEnabled: false, now: MARCH });
   assert.ok(refused > 0, "잔액을 넘는 요청은 거절되어야 한다");
   assert.equal(granted * cost, balance - usage.available, "예약된 총량이 줄어든 가용량과 정확히 일치해야 한다");
   assert.ok(usage.available >= 0, "가용 잔량이 음수가 되면 안 된다");
@@ -233,16 +233,16 @@ test("구매분은 월이 바뀌어도 소멸하지 않는다", async () => {
   const april = await getEnergyUsage(storage, { plan: "expired", paywallEnabled: false, now: startOfApril });
 
   assert.equal(april.purchasedBalance, 50, "구매분은 그대로 남아야 한다");
-  assert.equal(april.balance, PAYWALL_OFF_EXPIRED_GRANT.monthlyCredits + 50, "당월 지급액 + 구매분");
+  assert.equal(april.balance, PLAN_CONFIG.free.monthlyCredits + 50, "당월 지급액 + 구매분");
 });
 
 test("정기 지급분을 먼저 쓰고 구매분은 나중에 쓴다", async () => {
   const storage = memoryStorage();
-  await getEnergyUsage(storage, { plan: "expired", paywallEnabled: false, now: MARCH });
-  await purchaseEnergy(storage, { plan: "expired", paywallEnabled: false, orderId: "pack-2", amount: 20, now: MARCH });
+  await getEnergyUsage(storage, { plan: "pro", paywallEnabled: false, now: MARCH });
+  await purchaseEnergy(storage, { plan: "pro", paywallEnabled: false, orderId: "pack-2", amount: 20, now: MARCH });
 
-  await reserveEnergy(storage, { plan: "expired", paywallEnabled: false, action: "companion_chat", requestId: "p1", now: MARCH });
-  const committed = await commitEnergy(storage, { plan: "expired", paywallEnabled: false, requestId: "p1", now: MARCH });
+  await reserveEnergy(storage, { plan: "pro", paywallEnabled: false, action: "companion_chat", requestId: "p1", now: MARCH });
+  const committed = await commitEnergy(storage, { plan: "pro", paywallEnabled: false, requestId: "p1", now: MARCH });
   assert.equal(committed.usage.purchasedBalance, 20, "정기 지급분이 남아 있는 동안 구매분은 줄지 않아야 한다");
 });
 
@@ -260,11 +260,11 @@ test("마이그레이션 재부여는 플랜 기준으로 다시 세우고 구�
   assert.equal(reset.daily.used, 0);
 });
 
-test("체험 플랜은 체험 지급액을 받는다", async () => {
+test("과거 체험 플랜의 신규 지급은 0이다", async () => {
   const storage = memoryStorage();
   const usage = await getEnergyUsage(storage, { plan: "trial", now: MARCH });
-  assert.equal(usage.balance, PLAN_CONFIG.pro.trial.credits);
-  assert.equal(usage.monthly.limit, PLAN_CONFIG.pro.trial.credits);
+  assert.equal(usage.balance, 0);
+  assert.equal(usage.monthly.limit, 0);
 });
 
 test("거래 기록은 append-only로 누적된다", async () => {
@@ -361,7 +361,7 @@ test("북 생성이 실패해 예약이 풀리면 에너지 10이 소비되지 �
 test("체험 계정은 북 예약이 거절되고 에너지 15가 그대로 남는다", async () => {
   const storage = memoryStorage();
   const before = await getEnergyUsage(storage, { plan: "trial", now: MARCH });
-  assert.equal(before.balance, PLAN_CONFIG.pro.trial.credits, "체험 지급은 15다");
+  assert.equal(before.balance, 0, "체험 지급은 15다");
   assert.equal(before.diaryBook.allowed, false);
   assert.equal(before.diaryBook.lockReason, PRO_ONLY_LOCK_REASON);
 
@@ -371,8 +371,8 @@ test("체험 계정은 북 예약이 거절되고 에너지 15가 그대로 남�
   );
 
   const after = await getEnergyUsage(storage, { plan: "trial", now: MARCH });
-  assert.equal(after.balance, PLAN_CONFIG.pro.trial.credits, "거절된 요청이 체험 크레딧을 건드리면 안 된다");
-  assert.equal(after.available, PLAN_CONFIG.pro.trial.credits);
+  assert.equal(after.balance, 0, "거절된 요청이 체험 크레딧을 건드리면 안 된다");
+  assert.equal(after.available, 0);
   assert.equal(after.reserved, 0);
 });
 
@@ -387,36 +387,20 @@ test("만료 계정은 차단이 꺼져 있어도 북을 만들지 못한다", a
     (error) => error instanceof EnergyLedgerError && error.code === "PRO_ONLY_ACTION",
   );
   const after = await getEnergyUsage(storage, { plan: "expired", paywallEnabled: false, now: MARCH });
-  assert.equal(after.balance, PAYWALL_OFF_EXPIRED_GRANT.monthlyCredits, "원장은 무변경이어야 한다");
+  assert.equal(after.balance, PLAN_CONFIG.free.monthlyCredits, "원장은 무변경이어야 한다");
 });
 
-/* 체험은 북 외의 AI 기능에서는 PRO와 똑같이 쓴다. 게이트가 넓게 잡히지 않았는지 확인한다. */
-test("체험 계정의 북 이외 동작은 막히지 않는다", async () => {
-  const storage = memoryStorage();
-  for (const action of ["companion_chat", "revise_plan", "recovery_plan"]) {
-    const reserved = await reserveEnergy(storage, { plan: "trial", action, requestId: `trial-${action}`, now: MARCH });
-    assert.equal(reserved.cost, AI_CREDIT_COSTS[action]);
-    await commitEnergy(storage, { plan: "trial", requestId: `trial-${action}`, now: MARCH });
+test("무료·구 체험 계정은 기존 구매 잔량이 있어도 모든 AI 예약이 막힌다", async () => {
+  for (const plan of ["free", "trial", "trial_pending", "expired"]) {
+    const storage = memoryStorage();
+    await purchaseEnergy(storage, { plan, orderId: "preexisting", amount: 10, now: MARCH });
+    for (const action of Object.keys(AI_CREDIT_COSTS)) await assert.rejects(reserveEnergy(storage, { plan, action, requestId: "denied-"+action, now: MARCH }), {code:"PRO_ONLY_ACTION"});
+    const after = await getEnergyUsage(storage, {plan, now:MARCH});
+    assert.equal(after.purchasedBalance, 10);
+    assert.equal(after.monthly.remaining, 0);
   }
 });
 
-/* ---------- 하드 페이월 지급 (P1) ---------- */
-
-test("만료 계정의 월 지급은 차단 여부로 갈린다", async () => {
-  const off = memoryStorage();
-  const offUsage = await getEnergyUsage(off, { plan: "expired", paywallEnabled: false, now: MARCH });
-  assert.equal(offUsage.balance, PAYWALL_OFF_EXPIRED_GRANT.monthlyCredits);
-  assert.equal(offUsage.daily.limit, PAYWALL_OFF_EXPIRED_GRANT.dailyCreditLimit);
-  assert.equal(offUsage.paywallEnabled, false);
-
-  const on = memoryStorage();
-  const onUsage = await getEnergyUsage(on, { plan: "expired", paywallEnabled: true, now: MARCH });
-  assert.equal(onUsage.balance, 0, "차단이 켜지면 월 지급이 없다");
-  assert.equal(onUsage.daily.limit, 0);
-  assert.equal(onUsage.paywallEnabled, true);
-});
-
-/* 값이 빠진 호출은 안전한 쪽으로 판단해야 한다 — 지급하지 않는 쪽이다. */
 test("차단 여부를 넘기지 않으면 만료 계정에 지급하지 않는다", async () => {
   const storage = memoryStorage();
   const usage = await getEnergyUsage(storage, { plan: "expired", now: MARCH });
@@ -443,99 +427,19 @@ test("원장에는 어떤 무료 자격도 남아 있지 않다", async () => {
   assert.equal(usage.diaryBook.freeAvailable, undefined);
 });
 
-/* ---------- 체험 회차별 지급 ----------
-
-   회계 불변식과 부수효과 불변식을 짝으로 본다(CONTRIBUTING.md).
-   부수효과는 잔량이 아니라 grant 거래 수로 센다 — 재지급과 소비가 같은 양으로 겹치면
-   잔량은 그대로여서 "지급이 없었다"와 구분되지 않는다. */
-
-const TRIAL_KEY = "1774000000000";
-const trialPlan = { plan: "trial", paywallEnabled: true };
-
-async function grantCount(storage) {
-  return (await listTransactions(storage, { limit: 200 })).filter((txn) => txn.type === TXN_TYPES.GRANT).length;
-}
-
-test("같은 체험 회차로 다시 지급하면 아무 일도 하지 않는다 (회계)", async () => {
+test("구버전의 체험 지급 요청은 잔액을 변경하지 않는다", async () => {
   const storage = memoryStorage();
-  const first = await grantTrialCredits(storage, { ...trialPlan, trialKey: TRIAL_KEY });
-  assert.equal(first.granted, true);
-  assert.equal(first.balance, PLAN_CONFIG.pro.trial.credits);
-
-  // 좀 쓴 뒤에 다시 부른다 — 리필이 일어나면 여기서 드러난다.
-  await reserveEnergy(storage, { ...trialPlan, action: "companion_chat", requestId: "trial-spend" });
-  await commitEnergy(storage, { ...trialPlan, requestId: "trial-spend" });
-  const spent = (await getEnergyUsage(storage, trialPlan)).balance;
-  assert.equal(spent, PLAN_CONFIG.pro.trial.credits - AI_CREDIT_COSTS.companion_chat);
-
-  const again = await grantTrialCredits(storage, { ...trialPlan, trialKey: TRIAL_KEY });
-  assert.equal(again.granted, false);
-  assert.equal(again.idempotent, true);
-  assert.equal(again.balance, spent, "같은 회차로 다시 불렀는데 잔량이 늘었다");
+  await assert.rejects(grantTrialCredits(storage, {plan:"trial", trialKey:"legacy", now:MARCH}), {code:"TRIAL_DISCONTINUED"});
+  assert.equal(await storage.get(STATE_KEY), undefined);
 });
 
-test("같은 체험 회차 재호출은 지급 거래를 만들지 않는다 (부수효과)", async () => {
-  const storage = memoryStorage();
-  await grantTrialCredits(storage, { ...trialPlan, trialKey: TRIAL_KEY });
-  const after = await grantCount(storage);
-  assert.equal(after, 1);
-
-  await grantTrialCredits(storage, { ...trialPlan, trialKey: TRIAL_KEY });
-  await grantTrialCredits(storage, { ...trialPlan, trialKey: TRIAL_KEY });
-  assert.equal(await grantCount(storage), after, "재호출이 지급 거래를 더 만들었다");
-});
-
-/* 지급이 실패했던 계정을 같은 회차로 다시 부르면 복구된다. blunt reset을 조건부로
-   막기만 해서는 얻을 수 없던 성질이다 — 막으면 복구도 함께 막혔다. */
-test("지급이 없던 회차는 같은 키로 다시 불러 복구된다", async () => {
-  const storage = memoryStorage();
-  // 가입 직후 만료 플랜으로 당월 지급이 이미 찍힌 상태를 만든다.
-  await getEnergyUsage(storage, { plan: "expired", paywallEnabled: true });
-  const before = await getEnergyUsage(storage, { plan: "expired", paywallEnabled: true });
-  assert.equal(before.balance, 0, "차단이 켜진 만료 계정에는 지급이 없다");
-
-  const repaired = await grantTrialCredits(storage, { ...trialPlan, trialKey: TRIAL_KEY });
-  assert.equal(repaired.granted, true, "지급 이력이 없으면 지급해야 한다");
-  assert.equal(repaired.balance, PLAN_CONFIG.pro.trial.credits);
-});
-
-test("회차 키가 다르면 새로 지급한다", async () => {
-  const storage = memoryStorage();
-  await grantTrialCredits(storage, { ...trialPlan, trialKey: TRIAL_KEY });
-  const second = await grantTrialCredits(storage, { ...trialPlan, trialKey: "1775000000000" });
-  assert.equal(second.granted, true);
-  assert.equal(await grantCount(storage), 2);
-});
-
-test("회차 키가 없으면 지급을 거절한다", async () => {
-  const storage = memoryStorage();
-  await assert.rejects(
-    () => grantTrialCredits(storage, { ...trialPlan, trialKey: "" }),
-    (error) => error instanceof EnergyLedgerError && error.code === "TRIAL_KEY_REQUIRED",
-  );
-});
-
-/* 구매분은 돈을 낸 재화다. 체험 지급이 그것을 쓸어 가면 안 된다. */
-test("체험 지급은 구매한 잔량을 건드리지 않는다", async () => {
-  const storage = memoryStorage();
-  await purchaseEnergy(storage, { plan: "expired", orderId: "order-trial-guard", amount: 100, paywallEnabled: true });
-  const purchased = (await getEnergyUsage(storage, { plan: "expired", paywallEnabled: true })).purchasedBalance;
-  assert.equal(purchased, 100);
-
-  const granted = await grantTrialCredits(storage, { ...trialPlan, trialKey: TRIAL_KEY });
-  assert.equal(granted.purchasedBalance, 100, "구매분이 사라졌다");
-  assert.equal(granted.balance, 100 + PLAN_CONFIG.pro.trial.credits);
-});
-
-/* 달 중간에 구독하면 그 달 정기 지급 자리는 이미 체험·만료 지급이 쓰고 있다. 월 키만 보면
-   새 구독자는 다음 달 1일까지 체험 잔량으로 버틴다 — 돈을 내고 크레딧을 못 받는다. */
 const MARCH_20 = Date.UTC(2026, 2, 20, 3, 0, 0);
 const APRIL_2 = Date.UTC(2026, 3, 2, 3, 0, 0);
 const PRO_CREDITS = PLAN_CONFIG.pro.monthlyCredits;
 
 test("달 중간에 Pro가 되면 그 달 정기 잔량을 Pro 지급액으로 바꿔 채운다", async () => {
   const storage = memoryStorage();
-  await grantTrialCredits(storage, { plan: "trial", trialKey: "trial-mid-month", now: MARCH });
+  await getEnergyUsage(storage, { plan: "free", now: MARCH });
 
   const pro = await getEnergyUsage(storage, { plan: "pro", now: MARCH_20 });
   assert.equal(pro.balance, PRO_CREDITS, "체험 잔량에 더하지 않고 Pro 지급액으로 바꾼다");
@@ -545,7 +449,7 @@ test("달 중간에 Pro가 되면 그 달 정기 잔량을 Pro 지급액으로 �
    다시 채우면 체험 무한 리필(#40)과 같은 모양이 된다. */
 test("같은 달에 Pro를 벗어났다 돌아와도 다시 채우지 않는다", async () => {
   const storage = memoryStorage();
-  await grantTrialCredits(storage, { plan: "trial", trialKey: "trial-refund", now: MARCH });
+  await getEnergyUsage(storage, { plan: "free", now: MARCH });
   await getEnergyUsage(storage, { plan: "pro", now: MARCH_20 });
   await reserveEnergy(storage, { plan: "pro", action: "companion_chat", requestId: "req-before-refund", now: MARCH_20 });
   await commitEnergy(storage, { plan: "pro", requestId: "req-before-refund", now: MARCH_20 });
@@ -562,7 +466,7 @@ test("같은 달에 Pro를 벗어났다 돌아와도 다시 채우지 않는다"
 
 test("다음 달에는 평소처럼 1일 정기 지급 한 번만 받는다", async () => {
   const storage = memoryStorage();
-  await grantTrialCredits(storage, { plan: "trial", trialKey: "trial-next-month", now: MARCH });
+  await getEnergyUsage(storage, { plan: "free", now: MARCH });
   await getEnergyUsage(storage, { plan: "pro", now: MARCH_20 });
 
   await getEnergyUsage(storage, { plan: "pro", now: APRIL_2 });

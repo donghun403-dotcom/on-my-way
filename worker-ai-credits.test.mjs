@@ -193,31 +193,13 @@ async function withMockFetch(mock, operation) {
   }
 }
 
-test("인증된 사용자는 usage를 조회하고 무료 체험을 명시적으로 한 번만 시작한다", { concurrency: false }, async () => {
-  const context = await authenticatedWorker({ plan: "expired", userId: "usage-trial-user" });
-
-  const initial = await callApi(context, "/api/ai/usage");
-  assert.equal(initial.response.status, 200);
-  assert.equal(initial.body.ok, true);
-  // 체험을 시작한 적이 없는 계정이므로 "끝난 것"이 아니라 "아직 시작 전"이다.
-  assert.equal(initial.body.plan, "trial_pending");
-  assert.equal(initial.body.daily.limit, 4);
-  assert.equal(initial.body.monthly.limit, 10);
-  assert.equal(initial.body.trial.eligible, true);
-
-  const first = await callApi(context, "/api/ai/trial/start", { method: "POST" });
-  assert.equal(first.response.status, 200);
-  assert.equal(first.body.started, true);
-  assert.equal(first.body.user.plan, "trial");
-  assert.equal(first.body.usage.trial.remainingCredits, 15);
-  assert.equal(first.body.user.trialExpiresAt, resolveTrialEndsAt(first.body.user.trialStartedAt));
-
-  const second = await callApi(context, "/api/ai/trial/start", { method: "POST" });
-  assert.equal(second.response.status, 200);
-  assert.equal(second.body.started, false);
-  assert.equal(second.body.idempotent, true);
-  assert.equal(second.body.user.trialExpiresAt, first.body.user.trialExpiresAt);
-  assert.equal((await storedUser(context)).aiCredits.trial.creditsGranted, 15);
+test("무료 계정은 사용량이 0이고 종료된 체험을 시작할 수 없다", async () => {
+  const ctx = await authenticatedWorker({plan:"free", userId:"free-diary"});
+  const usage = await callApi(ctx, "/api/ai/usage");
+  assert.equal(usage.body.plan, "free");
+  assert.equal(usage.body.monthly.remaining, 0);
+  const reply = await callApi(ctx, "/api/ai/trial/start", { method: "POST", body: {} });
+  assert.equal(reply.response.status, 410);
 });
 
 test("AI 경로는 고정 비용을 사용하고 클라이언트 plan·creditCost 위조를 무시한다", { concurrency: false }, async () => {
@@ -244,34 +226,12 @@ test("AI 경로는 고정 비용을 사용하고 클라이언트 plan·creditCos
       assert.equal(Object.hasOwn(result.body, "diagnostics"), false, path);
     }
 
-    // Free 하루 한도는 4. 위조한 plan이 통했다면 3번째(누적 6크레딧)도 통과했을 것이다.
-    const freeContext = await authenticatedWorker({ plan: "expired", userId: "spoofed-expired-user" });
-    for (const attempt of [1, 2]) {
-      const charged = await callApi(freeContext, "/api/ai/plan-revision", {
-        method: "POST",
-        requestId: `spoofed-plan-and-cost-${attempt}`,
-        body: { ...revisionInput, plan: "pro", creditCost: 0, cost: 0 },
-      });
-      assert.equal(charged.response.status, 200);
-      assert.equal(charged.body.chargedCredits, 2);
-    }
-
-    const originalConsoleError = console.error;
-    console.error = () => {};
-    try {
-      const blocked = await callApi(freeContext, "/api/ai/plan-revision", {
-        method: "POST",
-        requestId: "spoofed-plan-and-cost-retry",
-        body: { ...revisionInput, plan: "pro", creditCost: 0, cost: 0 },
-      });
-      assert.equal(blocked.response.status, 429);
-      assert.equal(blocked.body.code, "DAILY_AI_CREDIT_LIMIT_EXCEEDED");
-    } finally {
-      console.error = originalConsoleError;
-    }
+    const free = await authenticatedWorker({ plan: "expired", userId: "spoofed-free" });
+    const blocked = await callApi(free, "/api/ai/plan-revision", { method: "POST", requestId: "spoofed-plan", body: { ...revisionInput, plan: "pro", creditCost: 0 } });
+    assert.equal(blocked.response.status, 403);
   });
 
-  assert.equal(calls.length, routeCases.length + 2);
+  assert.equal(calls.length, routeCases.length);
   const usage = await callApi(context, "/api/ai/usage");
   assert.equal(usage.body.plan, "pro");
   assert.equal(usage.body.daily.used, 10);
@@ -300,7 +260,7 @@ test("AI 요청 제한은 클라이언트 userId가 아니라 인증된 세션 �
   assert.deepEqual(keys, ["ai:companion_chat:authenticated-user:unknown"]);
 });
 
-test("올리 개인화 문맥은 실제 Pro·체험 사용자에게만 공급자로 전달한다", { concurrency: false }, async () => {
+test("올리 개인화 문맥은 실제 Pro 사용자에게만 공급자로 전달한다", { concurrency: false }, async () => {
   const proContext = await authenticatedWorker({ plan: "pro", userId: "personalized-pro-user" });
   const freeContext = await authenticatedWorker({ plan: "expired", userId: "personalization-spoof-user" });
   const calls = [];
@@ -327,11 +287,11 @@ test("올리 개인화 문맥은 실제 Pro·체험 사용자에게만 공급자
       body: input,
     });
     assert.equal(pro.response.status, 200);
-    assert.equal(free.response.status, 200);
+    assert.equal(free.response.status, 403);
   });
 
   assert.match(calls[0].requestBody.input, /저녁 집중형/);
-  assert.doesNotMatch(calls[1].requestBody.input, /저녁 집중형/);
+  assert.equal(calls.length, 1);
 });
 
 test("성공 응답은 chargedCredits를 반환하고 같은 X-Request-ID를 다시 차감하지 않는다", { concurrency: false }, async () => {

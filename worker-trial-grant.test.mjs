@@ -109,48 +109,12 @@ async function withProvider(operation) {
 
 /* ---------- ① 체험 크레딧 리필 ---------- */
 
-test("체험 시작 재호출은 크레딧을 다시 채우지 않는다 (회계)", async () => {
-  const ctx = await trialContext({ userId: "refill-accounting" });
-
-  const started = await call(ctx, "/api/ai/trial/start", { method: "POST" });
-  assert.equal(started.body.started, true);
-  assert.equal((await usage(ctx)).balance, PLAN_CONFIG.pro.trial.credits);
-
-  await withProvider(async () => {
-    for (let i = 1; i <= 3; i += 1) {
-      const response = await chatCall(ctx, `refill-chat-${i}`);
-      assert.equal(response.status, 200, `${i}번째 대화가 실패했다`);
-    }
-  });
-  const spent = (await usage(ctx)).balance;
-  assert.equal(spent, PLAN_CONFIG.pro.trial.credits - 3);
-
-  const again = await call(ctx, "/api/ai/trial/start", { method: "POST" });
-  assert.equal(again.body.started, false, "이미 체험 중이면 다시 시작되지 않는다");
-  assert.equal(again.body.idempotent, true);
-
-  assert.equal(
-    (await usage(ctx)).balance,
-    spent,
-    "재호출로 잔량이 늘었다 — 체험 크레딧을 무한히 리필할 수 있다",
-  );
-});
-
-test("체험 시작 재호출은 원장 재지급을 일으키지 않는다 (부수효과)", async () => {
-  const ctx = await trialContext({ userId: "refill-side-effect" });
-
-  await call(ctx, "/api/ai/trial/start", { method: "POST" });
-  const grantsAfterStart = await grantTransactionCount(ctx);
-  assert.ok(grantsAfterStart >= 1, "체험 시작은 지급을 한 번 일으켜야 한다");
-
-  await call(ctx, "/api/ai/trial/start", { method: "POST" });
-  await call(ctx, "/api/ai/trial/start", { method: "POST" });
-
-  assert.equal(
-    await grantTransactionCount(ctx),
-    grantsAfterStart,
-    "재호출이 지급 거래를 더 만들었다 — reset이 돌았다는 뜻이다",
-  );
+test("체험을 반복 요청해도 원장과 사용 가능 크레딧은 변하지 않는다", async () => {
+  const ctx = await trialContext();
+  const before = await grantTransactionCount(ctx);
+  for(let i=0; i<3; i++) assert.equal((await call(ctx, "/api/ai/trial/start", {method:"POST"})).status, 410);
+  assert.equal(await grantTransactionCount(ctx), before);
+  assert.equal((await usage(ctx)).monthly.remaining, 0);
 });
 
 /* ---------- ② 멱등성 레코드 소멸 ---------- */
@@ -159,8 +123,7 @@ test("체험 시작 재호출은 원장 재지급을 일으키지 않는다 (부
    state.requests를 통째로 비워서, 정당한 전환 한 번에 그때까지 쓴 모든 requestId가
    다시 통했다. */
 test("정당한 플랜 전환 뒤에도 이미 쓴 requestId는 409로 막힌다", async () => {
-  const ctx = await trialContext({ userId: "identity-after-switch" });
-  await call(ctx, "/api/ai/trial/start", { method: "POST" });
+  const ctx = await trialContext({ userId: "identity-after-switch", plan: "pro" });
 
   const first = await withProvider(() => chatCall(ctx, "switch-replay-1"));
   assert.equal(first.result.status, 200);
@@ -177,8 +140,7 @@ test("정당한 플랜 전환 뒤에도 이미 쓴 requestId는 409로 막힌다
 });
 
 test("전환은 진행 중이던 예약을 해제로 남기고 레코드를 지우지 않는다", async () => {
-  const ctx = await trialContext({ userId: "identity-reserved" });
-  await call(ctx, "/api/ai/trial/start", { method: "POST" });
+  const ctx = await trialContext({ userId: "identity-reserved", plan: "pro" });
 
   // provider가 실패하면 예약이 잡혔다가 해제된다 — 레코드는 남는다.
   const realFetch = globalThis.fetch;
@@ -207,27 +169,3 @@ test("전환은 진행 중이던 예약을 해제로 남기고 레코드를 지�
 /* blunt한 reset은 부를 때마다 다시 지급한다. 체험 시작이 그것을 쓰면 started 가드
    하나에만 기대게 되고, 그 가드가 없던 동안 무한 리필이었다. 이제 원장 쪽에도
    회차 키 멱등성이 있고, 둘을 모두 유지해 이중 방어로 둔다. */
-test("체험 시작은 reset이 아니라 회차별 지급 연산을 쓴다", () => {
-  const source = readFileSync(new URL("./worker.mjs", import.meta.url), "utf8");
-  assert.match(source, /trialLedger\s*\n?\s*\.trialGrant\(/, "trialGrant를 쓰지 않는다");
-  assert.equal(
-    /trialLedger[\s\S]{0,80}\.reset\(/.test(source),
-    false,
-    "체험 시작이 다시 reset을 쓴다 — 부를 때마다 재지급된다",
-  );
-});
-
-/* #40에서 넣은 가드다. 원장 멱등성이 생겼다고 지우면 방어가 한 겹으로 줄어든다. */
-test("started 가드가 이중 방어로 남아 있다", () => {
-  const source = readFileSync(new URL("./worker.mjs", import.meta.url), "utf8");
-  assert.match(source, /result\?\.started\s*&&\s*trialGrantKey/, "started 가드가 사라졌다");
-});
-
-/* 회차 키가 없으면 지급을 시도하지 않는다 — 원장이 400으로 거절하므로 부르나 마나지만,
-   부르지 않는 편이 로그를 더럽히지 않는다. */
-test("체험 시작을 네 번 불러도 지급 거래는 하나뿐이다", async () => {
-  const ctx = await trialContext({ userId: "quadruple-start" });
-  for (let i = 0; i < 4; i += 1) await call(ctx, "/api/ai/trial/start", { method: "POST" });
-  assert.equal(await grantTransactionCount(ctx), 1);
-  assert.equal((await usage(ctx)).balance, PLAN_CONFIG.pro.trial.credits);
-});

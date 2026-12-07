@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { createSessionToken } from "./auth-service.mjs";
 import worker from "./worker.mjs";
 import { EnergyLedgerObject } from "./energy-ledger-object.mjs";
-import { AI_CREDIT_COSTS, PAYMENT_FAILURE_GRACE_MS, PAYWALL_OFF_EXPIRED_GRANT, PLAN_CONFIG } from "./plan-policy.mjs";
+import { AI_CREDIT_COSTS, PAYMENT_FAILURE_GRACE_MS, PLAN_CONFIG } from "./plan-policy.mjs";
 
 const TEST_SECRET = "worker-energy-ledger-test-secret-that-is-long-enough";
 
@@ -309,7 +309,7 @@ test("같은 requestId를 동시에 던져도 한 번만 차감된다", async ()
 test("잔량이 바닥나면 AI를 부르지 않고 거절한다", async () => {
   let providerCalls = 0;
   const app = await harness({
-    plan: "expired",
+    plan: "pro",
     aiHandler: async () => {
       providerCalls += 1;
       return new Response(JSON.stringify({
@@ -319,7 +319,7 @@ test("잔량이 바닥나면 AI를 부르지 않고 거절한다", async () => {
     },
   });
   try {
-    const limit = PAYWALL_OFF_EXPIRED_GRANT.dailyCreditLimit;
+    const limit = PLAN_CONFIG.pro.dailyCreditLimit;
     const attempts = limit + 4;
     for (let index = 0; index < attempts; index += 1) {
       await app.chat(`drain-${index}`);
@@ -384,7 +384,7 @@ test("북 생성이 실패하면 에너지 10이 소비되지 않는다", async 
    trial과 expired 모두 서버에서 거절되고, provider 호출 0회·원장 무변경이어야 한다.
    이 게이트는 HARD_PAYWALL_ENABLED와 무관하다 — 아래 harness는 플래그를 켜지 않는다. */
 
-test("체험 계정은 북 라우트에서 403이고 에너지 15가 그대로다", async () => {
+test("기존 체험 계정은 무료로 처리되어 북 생성과 크레딧 지급이 차단된다", async () => {
   const handler = bookAiHandler();
   // 판정은 저장된 라벨이 아니라 살아 있는 trialExpiresAt을 본다.
   const startedAt = Date.now();
@@ -396,7 +396,7 @@ test("체험 계정은 북 라우트에서 403이고 에너지 15가 그대로�
   });
   try {
     const before = await (await app.usage()).json();
-    assert.equal(before.balance, PLAN_CONFIG.pro.trial.credits, "체험 지급은 15다");
+    assert.equal(before.balance, 0, "기존 체험에도 새 크레딧을 지급하지 않는다");
     assert.equal(before.diaryBook.allowed, false);
     assert.equal(before.diaryBook.proOnly, true);
 
@@ -404,12 +404,12 @@ test("체험 계정은 북 라우트에서 403이고 에너지 15가 그대로�
     assert.equal(response.status, 403);
     const body = await response.json();
     assert.equal(body.code, "PRO_ONLY_ACTION");
-    assert.equal(body.plan, "trial");
+    assert.equal(body.plan, "free");
     assert.equal(handler.callCount(), 0, "provider를 부르면 안 된다");
 
     const after = await (await app.usage()).json();
-    assert.equal(after.balance, PLAN_CONFIG.pro.trial.credits, "에너지 15가 그대로여야 한다");
-    assert.equal(after.available, PLAN_CONFIG.pro.trial.credits);
+    assert.equal(after.balance, 0, "에너지 15가 그대로여야 한다");
+    assert.equal(after.available, 0);
     assert.equal(after.reserved, 0);
     assert.equal(after.daily.used, 0);
   } finally {
@@ -427,7 +427,7 @@ test("만료 계정은 차단이 꺼져 있어도 북 라우트에서 403이고 
     assert.equal(handler.callCount(), 0, "provider 비용을 만들지 않는다");
 
     const after = await (await app.usage()).json();
-    assert.equal(after.balance, PAYWALL_OFF_EXPIRED_GRANT.monthlyCredits, "원장이 움직이면 안 된다");
+    assert.equal(after.balance, PLAN_CONFIG.free.monthlyCredits, "원장이 움직이면 안 된다");
     assert.equal(after.reserved, 0);
   } finally {
     app.restore();
@@ -464,117 +464,27 @@ const AI_ROUTES = [
   ["/api/ai/diary-book", { monthKey: "2026-07", goal: "목표", summary: { entryCount: 3 } }],
 ];
 
-test("차단이 켜지면 만료 계정은 모든 AI 라우트에서 402로 막히고 provider를 부르지 않는다", async () => {
-  let providerCalls = 0;
-  const app = await harness({
-    plan: "expired",
-    userId: "paywall-expired-user",
-    /* 진짜 만료 계정은 체험을 겪은 흔적이 있다. 흔적 없이 plan만 expired인 레코드는
-       resolveEffectivePlan이 trial_pending으로 읽는다 — 그것도 402로 막히지만
-       이 테스트가 말하는 상태는 아니다. 아래에 따로 있다. */
-    user: { trialStartedAt: Date.now() - 300_000_000, trialUsedAt: Date.now() - 300_000_000, trialExpiresAt: Date.now() - 200_000_000 },
-    paywall: true,
-    aiHandler: async () => {
-      providerCalls += 1;
-      return new Response(JSON.stringify({ output_text: "{}", usage: {} }), { status: 200, headers: { "content-type": "application/json" } });
-    },
-  });
-  try {
-    for (const [path, body] of AI_ROUTES) {
-      const response = await app.call(path, { body, requestId: `blocked-${path.split("/").at(-1)}` });
-      const payload = await response.json();
-      assert.equal(response.status, 402, `${path}는 402로 막혀야 한다`);
-      assert.equal(payload.code, "PLAN_EXPIRED", `${path}의 거절 사유가 만료여야 한다`);
-      assert.equal(payload.plan, "expired");
-    }
-    assert.equal(providerCalls, 0, "거절할 요청이 provider 비용을 만들면 안 된다");
-
-    // 원장도 건드리지 않는다 — 잔량과 예약이 그대로여야 재시도가 안전하다.
-    const usage = await (await app.usage()).json();
-    assert.equal(usage.plan, "expired");
-    assert.equal(usage.balance, 0, "차단이 켜지면 만료 계정에는 월 지급이 없다");
-    assert.equal(usage.reserved, 0);
-    assert.equal(usage.paywallEnabled, true);
-  } finally {
-    app.restore();
-  }
-});
-
-/* 체험을 시작한 적 없는 계정(trial_pending)도 차단 대상이다. 오늘 이 값을 갖는 계정은
-   어제까지 expired였으므로 막는 것이 동작 유지다. 새 플랜 값을 402 게이트에서 빠뜨리면
-   크레딧 0인 계정이 게이트를 통과해 provider를 부르게 된다 — 조용히, 우리 비용으로. */
-test("차단이 켜지면 체험 시작 전 계정도 402로 막히고 provider를 부르지 않는다", async () => {
-  let providerCalls = 0;
-  const app = await harness({
-    plan: "expired",
-    userId: "paywall-pending-user",
-    user: { trialStartedAt: null, trialUsedAt: null, trialExpiresAt: null },
-    paywall: true,
-    aiHandler: async () => {
-      providerCalls += 1;
-      return new Response(JSON.stringify({ output_text: "{}", usage: {} }), { status: 200, headers: { "content-type": "application/json" } });
-    },
-  });
-  try {
-    for (const [path, body] of AI_ROUTES) {
-      const response = await app.call(path, { body, requestId: `pending-${path.split("/").at(-1)}` });
-      const payload = await response.json();
-      assert.equal(response.status, 402, `${path}는 402로 막혀야 한다`);
-      assert.equal(payload.plan, "trial_pending", "만료가 아니라 시작 전으로 보고돼야 퍼널에서 구분된다");
-    }
-    assert.equal(providerCalls, 0, "막힌 요청이 provider를 불렀다");
-  } finally {
-    app.restore();
-  }
-});
-
-test("차단이 꺼져 있으면 만료 계정은 폐지 전 Free와 같은 한도로 그대로 쓴다", async () => {
-  const app = await harness({ plan: "expired", userId: "paywall-off-user", paywall: false });
-  try {
-    const usage = await (await app.usage()).json();
-    assert.equal(usage.paywallEnabled, false);
-    assert.equal(usage.balance, PAYWALL_OFF_EXPIRED_GRANT.monthlyCredits);
-    assert.equal(usage.daily.limit, PAYWALL_OFF_EXPIRED_GRANT.dailyCreditLimit);
-
-    // 실제로 대화가 되고 차감된다 — 즉 아무도 잠기지 않는다.
-    const response = await app.chat("paywall-off-chat");
-    const body = await response.json();
-    assert.equal(response.status, 200);
-    assert.equal(body.chargedCredits, AI_CREDIT_COSTS.companion_chat);
-    assert.equal(body.usage.balance, PAYWALL_OFF_EXPIRED_GRANT.monthlyCredits - AI_CREDIT_COSTS.companion_chat);
-  } finally {
-    app.restore();
-  }
-});
-
-test("차단이 켜져도 체험 중·PRO 계정은 그대로 통과한다", async () => {
-  /* 체험 계정에는 살아 있는 trialExpiresAt이 있어야 한다. plan 문자열만 "trial"이고 기간이
-     없으면 판정은 만료다 — 저장된 라벨이 아니라 사실을 본다는 뜻이다. */
-  const cases = [
-    { plan: "pro", user: {} },
-    { plan: "trial", user: { trialStartedAt: Date.now(), trialUsedAt: Date.now(), trialExpiresAt: Date.now() + 60 * 60 * 1_000 } },
-  ];
-  for (const { plan, user } of cases) {
-    const app = await harness({ plan, userId: `paywall-${plan}-user`, paywall: true, user });
-    try {
-      const response = await app.chat(`paywall-${plan}-chat`);
-      assert.equal(response.status, 200, `${plan}은 차단 대상이 아니다`);
-    } finally {
-      app.restore();
+test("모든 비구독 계정은 플래그와 무관하게 AI 호출·자동 응원 전에 거절된다", async () => {
+  for (const plan of ["free", "expired", "trial", "trial_pending"]) {
+    for (const paywall of [true, false]) {
+      let calls = 0;
+      const app = await harness({ plan, paywall, user: {trialExpiresAt: Date.now() + 86400000}, aiHandler: async () => { calls++; throw Error("unexpected provider call"); } });
+      try {
+        for (const [path, body] of [...AI_ROUTES, ["/api/ai/companion-chat", { eventType:"celebrate" }]]) {
+          const response = await app.call(path, { body, requestId: "free-denied" });
+          assert.equal(response.status, 403);
+          assert.equal((await response.json()).code, "PRO_ONLY_ACTION");
+        }
+        assert.equal(calls, 0);
+        const usage = await (await app.usage()).json();
+        assert.equal(usage.plan, "free");
+        assert.equal(usage.monthly.remaining, 0);
+        assert.equal(usage.reserved, 0);
+      } finally { app.restore(); }
     }
   }
-
-  // 라벨만 남고 기간이 없는 계정은 막힌다.
-  const stale = await harness({ plan: "trial", userId: "paywall-stale-trial", paywall: true });
-  try {
-    assert.equal((await stale.chat("stale-trial-chat")).status, 402);
-  } finally {
-    stale.restore();
-  }
 });
 
-/* 해지·결제 실패는 저장된 plan이 아니라 판정으로 막혀야 한다. 크론이 늦게 돌아도
-   PRO 권한이 남지 않는지를 라우트 수준에서 확인한다. */
 test("해지된 PRO는 기간이 끝나면 크론을 기다리지 않고 라우트에서 막힌다", async () => {
   const app = await harness({
     plan: "pro",
@@ -584,8 +494,8 @@ test("해지된 PRO는 기간이 끝나면 크론을 기다리지 않고 라우�
   });
   try {
     const response = await app.chat("canceled-chat");
-    assert.equal(response.status, 402);
-    assert.equal((await response.json()).code, "PLAN_EXPIRED");
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).code, "PRO_ONLY_ACTION");
   } finally {
     app.restore();
   }
@@ -613,8 +523,8 @@ test("결제 실패는 3일 유예 동안 통과하고 유예가 끝나면 막�
   });
   try {
     const response = await afterGrace.chat("after-grace-chat");
-    assert.equal(response.status, 402);
-    assert.equal((await response.json()).code, "PLAN_EXPIRED");
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).code, "PRO_ONLY_ACTION");
   } finally {
     afterGrace.restore();
   }

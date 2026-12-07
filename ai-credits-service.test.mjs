@@ -62,34 +62,18 @@ async function expectCode(promise, code) {
   );
 }
 
-test("만료 계정은 월 10 · 일 4를 받고 체험 자격은 한 번뿐이다", async () => {
-  const store = memoryStore(expiredUser());
-  const usage = await getAiCreditUsage({ store, userId: "expired-user", now: SEOUL_JAN_15_NOON });
-
-  assert.equal(usage.plan, "expired");
-  assert.deepEqual(usage.daily, {
-    used: 0,
-    reserved: 0,
-    limit: 4,
-    remaining: 4,
-    resetsAt: "2026-01-15T15:00:00.000Z",
-  });
-  assert.equal(usage.monthly.limit, 10);
-  assert.equal(usage.monthly.remaining, 10);
-  assert.equal(usage.monthly.resetsAt, "2026-01-31T15:00:00.000Z");
-  assert.deepEqual(usage.trial, {
-    eligible: true,
-    active: false,
-    startedAt: null,
-    endsAt: null,
-    remainingCredits: 0,
-  });
-
-  const stored = store.records.get("expired-user");
-  assert.equal(stored.timezone, "Asia/Seoul");
-  assert.equal(stored.aiCredits.policyVersion, usage.policyVersion);
-  assert.equal(stored.aiCredits.usage.day.key, "2026-01-15");
-  assert.ok(stored.aiCredits.freeSignupCreditsGrantedAt);
+test("이전 무료·체험 계정은 남은 기간과 무관하게 모든 AI 작업에서 차감 전에 거절된다", async () => {
+  for (const plan of ["free", "trial", "trial_pending", "expired"]) {
+    const store = memoryStore({ ...expiredUser(), plan, trialExpiresAt: SEOUL_JAN_15_NOON + HOUR });
+    const args = { store, userId: "expired-user", now: SEOUL_JAN_15_NOON };
+    const usage = await getAiCreditUsage(args);
+    assert.equal(usage.plan, "free");
+    assert.equal(usage.monthly.remaining, 0);
+    assert.equal(usage.daily.limit, 0);
+    assert.equal(usage.trial.eligible, false);
+    for (const action of Object.keys(usage.creditCosts)) await expectCode(reserveAiCredits({ ...args, action, requestId: "blocked-"+action }), "PRO_ONLY_ACTION");
+    await expectCode(startAiTrial(args), "TRIAL_DISCONTINUED");
+  }
 });
 
 test("Asia/Seoul day and calendar month boundaries are server-derived", () => {
@@ -118,125 +102,6 @@ test("an existing valid user timezone controls day and month resets, with Seoul 
   const usage = await getAiCreditUsage({ store, userId: "ny-user", now });
   assert.equal(usage.timeZone, "America/New_York");
   assert.equal(usage.daily.resetsAt, period.dailyResetsAt);
-});
-
-test("만료 계정의 예약은 정확한 비용과 일·월 회계를 지킨다", async () => {
-  const store = memoryStore(expiredUser());
-  const first = await reserveAiCredits({
-    store,
-    userId: "expired-user",
-    action: "companion_chat",
-    requestId: "chat-1",
-    now: SEOUL_JAN_15_NOON,
-    plan: "pro",
-    cost: 0,
-  });
-  assert.equal(first.cost, 1);
-  assert.equal(first.usage.plan, "expired");
-  assert.equal(first.usage.dailyRemaining, 3);
-
-  await commitAiCredits({
-    store,
-    userId: "expired-user",
-    requestId: "chat-1",
-    providerUsage: { input_tokens: 10, output_tokens: 4, total_tokens: 14, estimated_cost_usd: 0.001 },
-    providerRequestId: "openai-1",
-    model: "test-model",
-    now: SEOUL_JAN_15_NOON + 1,
-  });
-  for (const [index, requestId] of ["chat-2", "chat-3", "chat-4"].entries()) {
-    await reserveAiCredits({
-      store,
-      userId: "expired-user",
-      action: "companion_chat",
-      requestId,
-      now: SEOUL_JAN_15_NOON + 2 + index * 2,
-    });
-    await commitAiCredits({
-      store,
-      userId: "expired-user",
-      requestId,
-      now: SEOUL_JAN_15_NOON + 3 + index * 2,
-    });
-  }
-
-  await expectCode(
-    reserveAiCredits({
-      store,
-      userId: "expired-user",
-      action: "companion_chat",
-      requestId: "chat-5",
-      now: SEOUL_JAN_15_NOON + 10,
-    }),
-    "DAILY_AI_CREDIT_LIMIT_EXCEEDED",
-  );
-  const usage = await getAiCreditUsage({ store, userId: "expired-user", now: SEOUL_JAN_15_NOON + 11 });
-  assert.equal(usage.daily.used, 4);
-  assert.equal(usage.monthly.used, 4);
-  assert.equal(usage.metrics.apiCalls, 4);
-  assert.equal(usage.metrics.successfulCalls, 4);
-  assert.equal(usage.metrics.inputTokens, 10);
-  assert.equal(usage.actionUsage.companion_chat.lifetimeChargedCredits, 4);
-});
-
-// Free가 도달할 수 있는 유료 행동은 대화(1)와 계획 다듬기(2)뿐이다.
-// 하루 한도 4는 "계획 다듬기 2회"로 잡혀 있고, 세 번째는 막혀야 한다.
-test("a Free user can afford exactly two plan revisions per day", async () => {
-  const store = memoryStore(expiredUser());
-  for (const [index, requestId] of ["daily-revision-1", "daily-revision-2"].entries()) {
-    const reserved = await reserveAiCredits({
-      store,
-      userId: "expired-user",
-      action: "revise_plan",
-      requestId,
-      now: SEOUL_JAN_15_NOON + index * 2,
-      plan: "pro",
-      creditCost: 0,
-    });
-    assert.equal(reserved.cost, 2);
-    assert.equal(reserved.usage.dailyRemaining, 2 - index * 2);
-    await commitAiCredits({ store, userId: "expired-user", requestId, now: SEOUL_JAN_15_NOON + index * 2 + 1 });
-  }
-
-  await expectCode(
-    reserveAiCredits({
-      store,
-      userId: "expired-user",
-      action: "revise_plan",
-      requestId: "third-daily-revision",
-      now: SEOUL_JAN_15_NOON + 4,
-    }),
-    "DAILY_AI_CREDIT_LIMIT_EXCEEDED",
-  );
-  const usage = await getAiCreditUsage({ store, userId: "expired-user", now: SEOUL_JAN_15_NOON + 5 });
-  assert.equal(usage.daily.used, 4);
-  assert.equal(usage.daily.reserved, 0);
-  assert.equal(usage.monthly.remaining, 6);
-});
-
-test("Free monthly exhaustion is enforced even when a new Seoul day restores the daily allowance", async () => {
-  const store = memoryStore(expiredUser());
-  let sequence = 0;
-  for (const [dayOffset, count] of [[0, 4], [24 * HOUR, 4], [48 * HOUR, 2]]) {
-    for (let index = 0; index < count; index += 1) {
-      sequence += 1;
-      const now = SEOUL_JAN_15_NOON + dayOffset + index;
-      const requestId = `monthly-${sequence}`;
-      await reserveAiCredits({ store, userId: "expired-user", action: "companion_chat", requestId, now });
-      await commitAiCredits({ store, userId: "expired-user", requestId, now: now + 10 });
-    }
-  }
-
-  await expectCode(
-    reserveAiCredits({
-      store,
-      userId: "expired-user",
-      action: "companion_chat",
-      requestId: "monthly-overflow",
-      now: SEOUL_JAN_15_NOON + 48 * HOUR + 100,
-    }),
-    "MONTHLY_AI_CREDITS_EXHAUSTED",
-  );
 });
 
 test("Pro reservations can use exactly 30 daily credits but not the thirty-first", async () => {
@@ -269,36 +134,6 @@ test("Pro reservations can use exactly 30 daily credits but not the thirty-first
     }),
     "DAILY_AI_CREDIT_LIMIT_EXCEEDED",
   );
-});
-
-test("existing Pro and a valid legacy trial are preserved during schema-on-read migration", async () => {
-  const trialStartedAt = SEOUL_JAN_15_NOON - 2 * HOUR;
-  const store = memoryStore(
-    { id: "pro-user", status: "active", plan: "pro", createdAt: SEOUL_JAN_15_NOON - HOUR },
-    {
-      id: "trial-user",
-      status: "active",
-      plan: "trial",
-      trialStartedAt,
-      trialExpiresAt: trialStartedAt + 24 * HOUR,
-      trialCreditUsed: 3,
-      createdAt: trialStartedAt - HOUR,
-    },
-  );
-
-  const pro = await getAiCreditUsage({ store, userId: "pro-user", now: SEOUL_JAN_15_NOON });
-  assert.equal(pro.plan, "pro");
-  assert.equal(pro.daily.limit, 30);
-  assert.equal(pro.monthly.limit, 250);
-  assert.equal(store.records.get("pro-user").plan, "pro");
-
-  const trial = await getAiCreditUsage({ store, userId: "trial-user", now: SEOUL_JAN_15_NOON });
-  assert.equal(trial.plan, "trial");
-  assert.equal(trial.daily.limit, 30);
-  assert.equal(trial.monthly.limit, 15);
-  assert.equal(trial.monthly.used, 3);
-  assert.equal(trial.trial.remainingCredits, 12);
-  assert.equal(trial.trial.endsAt, new Date(trialStartedAt + 24 * HOUR).toISOString());
 });
 
 test("만료·해지·결제실패 구독은 요청 시점에 만료로 판정된다", async () => {
@@ -337,96 +172,10 @@ test("만료·해지·결제실패 구독은 요청 시점에 만료로 판정�
     },
   );
 
-  assert.equal((await getAiCreditUsage({ store, userId: "expired-active-pro", now: SEOUL_JAN_15_NOON })).plan, "expired");
-  assert.equal((await getAiCreditUsage({ store, userId: "canceled-pro", now: SEOUL_JAN_15_NOON })).plan, "expired");
-  assert.equal((await getAiCreditUsage({ store, userId: "failed-pro", now: SEOUL_JAN_15_NOON })).plan, "expired");
+  assert.equal((await getAiCreditUsage({ store, userId: "expired-active-pro", now: SEOUL_JAN_15_NOON })).plan, "free");
+  assert.equal((await getAiCreditUsage({ store, userId: "canceled-pro", now: SEOUL_JAN_15_NOON })).plan, "free");
+  assert.equal((await getAiCreditUsage({ store, userId: "failed-pro", now: SEOUL_JAN_15_NOON })).plan, "free");
   assert.equal((await getAiCreditUsage({ store, userId: "canceling-pro", now: SEOUL_JAN_15_NOON })).plan, "pro");
-});
-
-test("체험은 한 번만 시작되고 진행 중에는 멱등이며 끝나면 만료로 돌아간다", async () => {
-  const store = memoryStore(expiredUser());
-  const started = await startAiTrial({ store, userId: "expired-user", now: SEOUL_JAN_15_NOON });
-  assert.equal(started.started, true);
-  assert.equal(started.usage.plan, "trial");
-  assert.equal(started.usage.trial.remainingCredits, 15);
-  /* 1월 15일 정오(KST)에 시작하면 1월 16일 23:59:59.999 KST에 끝난다 — "가입 + 24시간"이 아니라
-     달력 경계다. 여기서는 그 경계가 정책 함수와 같은지만 확인한다. */
-  const trialEndsAt = resolveTrialEndsAt(SEOUL_JAN_15_NOON);
-  assert.equal(started.usage.trial.endsAt, new Date(trialEndsAt).toISOString());
-  assert.equal(new Date(trialEndsAt).toISOString(), "2026-01-16T14:59:59.999Z");
-  assert.equal(
-    store.settingOptions.get("ai-trial-used:expired-user").expiresAt,
-    SEOUL_JAN_15_NOON + 365 * 24 * HOUR,
-  );
-
-  const repeated = await startAiTrial({ store, userId: "expired-user", now: SEOUL_JAN_15_NOON + HOUR });
-  assert.equal(repeated.started, false);
-  assert.equal(repeated.idempotent, true);
-  assert.equal(repeated.usage.trial.endsAt, started.usage.trial.endsAt);
-
-  // 경계 직전은 아직 체험이다.
-  const lastMoment = await getAiCreditUsage({ store, userId: "expired-user", now: trialEndsAt - 1 });
-  assert.equal(lastMoment.plan, "trial");
-
-  const expired = await getAiCreditUsage({ store, userId: "expired-user", now: trialEndsAt });
-  assert.equal(expired.plan, "expired");
-  assert.equal(expired.trial.active, false);
-  assert.equal(expired.trial.eligible, false);
-  assert.equal(expired.trial.remainingCredits, 0);
-  assert.equal(store.records.get("expired-user").plan, "expired");
-  await expectCode(
-    startAiTrial({ store, userId: "expired-user", now: trialEndsAt + 1 }),
-    "TRIAL_ALREADY_USED",
-  );
-});
-
-test("a retained pseudonymous trial marker blocks immediate trial reissue after account deletion", async () => {
-  const store = memoryStore(expiredUser("stable-provider-user"));
-  await startAiTrial({ store, userId: "stable-provider-user", now: SEOUL_JAN_15_NOON });
-  store.records.delete("stable-provider-user");
-  store.records.set("stable-provider-user", expiredUser("stable-provider-user"));
-
-  const retainedUsage = await getAiCreditUsage({
-    store,
-    userId: "stable-provider-user",
-    now: SEOUL_JAN_15_NOON + 30 * 24 * HOUR,
-  });
-  assert.equal(retainedUsage.trial.eligible, false);
-
-  await expectCode(
-    startAiTrial({ store, userId: "stable-provider-user", now: SEOUL_JAN_15_NOON + 30 * 24 * HOUR }),
-    "TRIAL_ALREADY_USED",
-  );
-
-  const afterRetention = SEOUL_JAN_15_NOON + 365 * 24 * HOUR + 1;
-  const restarted = await startAiTrial({ store, userId: "stable-provider-user", now: afterRetention });
-  assert.equal(restarted.started, true);
-});
-
-test("체험 크레딧 15를 다 쓰면 체험이 즉시 끝나고 청구 기록은 남는다", async () => {
-  const store = memoryStore(expiredUser());
-  await startAiTrial({ store, userId: "expired-user", now: SEOUL_JAN_15_NOON });
-  const actions = ["reschedule_plan", "reschedule_plan", "reschedule_plan", "recovery_plan"];
-  let finalCommit;
-  for (const [index, action] of actions.entries()) {
-    const requestId = `trial-exhaust-${index}`;
-    await reserveAiCredits({ store, userId: "expired-user", action, requestId, now: SEOUL_JAN_15_NOON + index * 2 + 1 });
-    finalCommit = await commitAiCredits({
-      store,
-      userId: "expired-user",
-      requestId,
-      now: SEOUL_JAN_15_NOON + index * 2 + 2,
-    });
-  }
-
-  assert.equal(finalCommit.chargedCredits, 3);
-  assert.equal(finalCommit.usage.plan, "expired");
-  const usage = await getAiCreditUsage({ store, userId: "expired-user", now: SEOUL_JAN_15_NOON + 20 });
-  assert.equal(usage.plan, "expired");
-  assert.equal(usage.trial.eligible, false);
-  assert.equal(usage.trial.remainingCredits, 0);
-  assert.equal(usage.metrics.chargedCredits, 15);
-  assert.equal(store.records.get("expired-user").aiCredits.trial.endedReason, "credits_exhausted");
 });
 
 test("duplicate requestId reservation and commit never reserve or charge twice", async () => {
@@ -483,7 +232,7 @@ test("duplicate requestId reservation and commit never reserve or charge twice",
 });
 
 test("different requests for one user are serialized inside the same worker isolate", async () => {
-  const store = memoryStore(expiredUser());
+  const store = memoryStore({ ...expiredUser(), plan: "pro" });
   const [first, second] = await Promise.all([
     reserveAiCredits({
       store,
@@ -506,11 +255,11 @@ test("different requests for one user are serialized inside the same worker isol
   const usage = await getAiCreditUsage({ store, userId: "expired-user", now: SEOUL_JAN_15_NOON + 1 });
   assert.equal(usage.daily.reserved, 2);
   assert.equal(usage.monthly.reserved, 2);
-  assert.equal(usage.daily.remaining, 2);
+  assert.equal(usage.daily.remaining, 28);
 });
 
 test("failed AI calls release the reservation and restore availability exactly once", async () => {
-  const store = memoryStore(expiredUser());
+  const store = memoryStore({ ...expiredUser(), plan: "pro" });
   await reserveAiCredits({
     store,
     userId: "expired-user",
@@ -527,7 +276,7 @@ test("failed AI calls release the reservation and restore availability exactly o
     now: SEOUL_JAN_15_NOON + 1,
   });
   assert.equal(released.refundedCredits, 2);
-  assert.equal(released.usage.dailyRemaining, 4);
+  assert.equal(released.usage.dailyRemaining, 30);
 
   const duplicateRelease = await releaseAiCredits({
     store,
@@ -548,7 +297,7 @@ test("failed AI calls release the reservation and restore availability exactly o
 });
 
 test("an abandoned reservation is automatically released after the server safety window", async () => {
-  const store = memoryStore(expiredUser());
+  const store = memoryStore({ ...expiredUser(), plan: "pro" });
   await reserveAiCredits({
     store,
     userId: "expired-user",
@@ -586,7 +335,7 @@ test("an abandoned reservation is automatically released after the server safety
 });
 
 test("a reservation keeps its server-stored cost across later policy normalization", async () => {
-  const store = memoryStore(expiredUser());
+  const store = memoryStore({ ...expiredUser(), plan: "pro" });
   await reserveAiCredits({
     store,
     userId: "expired-user",
