@@ -314,8 +314,8 @@ for (const cancellation of [
       await page.goto("/");
       await waitForBootstrap(page);
       await expect(page.locator("html")).not.toHaveClass(/account-storage-pending/, { timeout: 15_000 });
-      await page.getByRole("button", { name: "메뉴 열기" }).click();
       const loginLink = page.getByRole("link", { name: "로그인" });
+      if (!(await loginLink.isVisible())) await page.getByRole("button", { name: "메뉴 열기" }).click();
       await expect(loginLink).toBeVisible();
       // 온보딩 페이지의 로그인 링크는 이제 페이지 이동 없이 같은 화면에서 시트를 연다.
       await loginLink.click();
