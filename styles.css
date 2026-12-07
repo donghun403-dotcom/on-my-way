@@ -16636,7 +16636,7 @@ body.home-page {
   background: #fffdf6;
   color: #43593f;
   font: inherit;
-  font-weight: 650;
+  font-weight: 600;
   cursor: pointer;
 }
 .home-install-button:hover, .pwa-install-guide button:hover { background: #edf1e5; }

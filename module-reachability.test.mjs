@@ -15,6 +15,8 @@ const ENTRIES = [
   "worker.mjs",        // wrangler main
   "serve-local.cjs",   // 로컬 개발 서버
   "script.js",         // 클라이언트
+  "pwa-install.js",    // 홈과 다이어리의 웹 설치 버튼
+  "sw.js",             // 브라우저가 독립적으로 실행하는 서비스 워커
   "core-loop-v2.js",
   "sample-diary-book.js",
   "account-delete.js",
