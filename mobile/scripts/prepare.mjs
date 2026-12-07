@@ -214,6 +214,8 @@ const BUNDLE_ENTRIES = [
   "support.html",
   "delete-account.html",
   "script.js",
+  "pwa-install.js",
+  "manifest.webmanifest",
   "diary-ink.js",
   "styles.css",
   "legal.css",

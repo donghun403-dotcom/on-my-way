@@ -16626,6 +16626,42 @@ body.home-page {
   word-break: keep-all;
 }
 .home-cover-copy .hero-cta { gap: 6px; margin-top: 24px; }
+.home-diary-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+[data-pwa-install][hidden] { display: none !important; }
+.home-install-button, .pwa-install-guide button {
+  min-height: 48px;
+  padding: 9px 17px;
+  border: 1px solid #a9b49f;
+  border-radius: 7px;
+  background: #fffdf6;
+  color: #43593f;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.home-install-button:hover, .pwa-install-guide button:hover { background: #edf1e5; }
+[data-pwa-install]:focus-visible, .pwa-install-guide button:focus-visible { outline: 2px solid #4b6246; outline-offset: 3px; }
+.drawer-nav [data-pwa-install] { gap: .35em; }
+.pwa-install-guide {
+  box-sizing: border-box;
+  width: min(25rem, calc(100% - 32px));
+  max-height: 85vh;
+  margin: auto;
+  padding: 24px;
+  overflow: auto;
+  border: 1px solid #d8cdb9;
+  border-radius: 14px;
+  background: #fffcf4;
+  color: #373d32;
+  box-shadow: 0 14px 48px #313b3430;
+  text-align: left;
+}
+.pwa-install-guide::backdrop { background: rgb(34 41 33 / 48%); }
+.pwa-install-guide h2 { margin: 0 0 14px; color: #364c33; font-size: 20px; }
+.pwa-install-guide ol { display: grid; gap: 8px; margin: 0 0 20px; padding-inline-start: 1.5em; list-style: decimal; line-height: 1.6; }
+.pwa-install-guide li { padding-inline-start: .15em; }
+.pwa-install-guide button { width: 100%; min-height: 44px; }
+
 .home-cover-copy .hero-trial-button {
   gap: 16px;
   min-height: 50px;

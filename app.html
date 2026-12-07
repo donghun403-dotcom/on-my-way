@@ -29,6 +29,12 @@
     <meta name="twitter:image" content="https://onmyway.olivenrich.com/assets/og-ollie-share-v2.jpg" />
     <meta name="twitter:image:alt" content="작은 별을 들고 목표를 향해 한 걸음 나아가는 올리" />
     <link rel="icon" href="assets/logo-ollie-symbol.png" type="image/png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/assets/pwa/apple-touch-icon.png" />
+    <meta name="theme-color" content="#4b6246" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <script src="/pwa-install.js" defer></script>
     <!-- Pretendard dynamic subset 92개 중 이 화면이 실제로 내려받는 것은 12개고, 그중
          가장 먼저 요청되는 둘만 미리 받는다(실측: docs/artifacts/typography-foundation-measurements.md).
          추측으로 늘리면 쓰지도 않는 subset을 받게 된다. -->
@@ -81,6 +87,7 @@
              출시된 지금 잠깐이라도 거짓말이 보인다. -->
         <button type="button" id="drawerUpgrade" hidden>⭐ Pro</button>
         <a href="app.html?tab=memory">📔 다이어리로 돌아가기</a>
+        <button type="button" data-pwa-install hidden><span aria-hidden="true">📲</span> 앱 설치</button>
         <a href="index.html#appTour">👀 앱 구경하기</a>
         <a href="index.html#designFlow">🛠 목표 설계 수정</a>
         <a href="admin.html" id="drawerAdminLink" hidden>🔐 관리자 대시보드</a>

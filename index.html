@@ -32,6 +32,12 @@
     <meta name="twitter:image" content="https://onmyway.olivenrich.com/assets/og-ollie-share-v2.jpg" />
     <meta name="twitter:image:alt" content="작은 별을 들고 목표를 향해 한 걸음 나아가는 올리" />
     <link rel="icon" href="assets/logo-ollie-symbol.png" type="image/png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/assets/pwa/apple-touch-icon.png" />
+    <meta name="theme-color" content="#4b6246" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <script src="/pwa-install.js" defer></script>
     <!-- Pretendard dynamic subset 92개 중 이 화면이 실제로 내려받는 것은 10개고, 그중
          가장 먼저 요청되는 둘만 미리 받는다(실측: docs/artifacts/typography-foundation-measurements.md).
          추측으로 늘리면 쓰지도 않는 subset을 받게 된다. -->
@@ -66,7 +72,10 @@
             <h1><span>새 다이어리를 펼치듯,</span><strong>오늘 한 줄부터.</strong></h1>
             <p>오늘의 생각을 적고, 기억하고 싶은 순간을 남겨요.<br />할 일과 목표는 쓰다가 하나씩 더해요.</p>
             <div class="hero-cta">
-              <a class="hero-trial-button" id="heroPrimaryCta" href="app.html?tab=memory">내 다이어리 펼치기</a>
+              <div class="home-diary-actions">
+                <a class="hero-trial-button" id="heroPrimaryCta" href="app.html?tab=memory">내 다이어리 펼치기</a>
+                <button type="button" class="home-install-button" data-pwa-install hidden>앱 설치</button>
+              </div>
               <span class="hero-cta-note">로그인 전 기록은 이 브라우저에 저장돼요.</span>
               <a class="hero-store-link" id="heroStoreCta" href="https://play.google.com/store/apps/details?id=com.olivenrich.onmyway&amp;referrer=utm_source%3Dwebsite%26utm_medium%3Dorganic%26utm_campaign%3Dlaunch_202609">Android 앱으로도 이용할 수 있어요</a>
             </div>
