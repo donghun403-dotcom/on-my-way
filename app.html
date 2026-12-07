@@ -236,7 +236,7 @@
       <div class="app-view" id="view-plan" data-view="plan" role="tabpanel" aria-labelledby="tab-plan" hidden>
         <header class="plan-hub-header">
           <h1 id="planHubTitle">내 계획</h1>
-          <nav class="plan-page-nav" aria-label="계획 메뉴">
+          <nav class="plan-page-nav paper-tabs" aria-label="계획 메뉴">
             <button type="button" id="planOpenGoal" data-plan-page="goal" aria-controls="diaryGoalDetails" aria-pressed="true">내 목표</button>
             <button type="button" id="planOpenSchedule" data-plan-page="schedule" aria-controls="planSchedulePanel" aria-pressed="false">실천 계획</button>
             <button type="button" id="planOpenRecords" data-plan-page="records" aria-controls="recordsPanel" aria-pressed="false">지난 기록</button>
@@ -295,7 +295,7 @@
           </section>
         <section class="execution-card plan-upcoming-card" data-plan-screen="home" aria-label="다가오는 일정">
           <div class="plan-week-preview-head">
-            <strong>다가오는 일정</strong>
+            <h2>다가오는 일정</h2>
             <span>먼저 할 핵심 3개만 보여드려요</span>
           </div>
           <ol class="weekly-plan" id="weeklyPlanList">
@@ -347,7 +347,7 @@
 
         <header class="plan-subview-header" data-plan-screen="detail" tabindex="-1" hidden>
           <button type="button" data-plan-back aria-label="실천 계획으로 돌아가기">‹ <span>실천 계획</span></button>
-          <div><span>ALL SCHEDULE</span><h1>전체 일정</h1><p>일정을 누르면 바로 수정할 수 있어요.</p></div>
+          <div><h2>전체 일정</h2><p>일정을 누르면 바로 수정할 수 있어요.</p></div>
         </header>
 
         <section class="execution-card plan-schedule-card" data-plan-screen="detail" hidden aria-label="전체 일정 목록">
@@ -360,7 +360,7 @@
 
         <header class="plan-subview-header" data-plan-screen="editor" tabindex="-1" hidden>
           <button type="button" data-plan-back aria-label="실천 계획으로 돌아가기">‹ <span>실천 계획</span></button>
-          <div><span>계획 조정</span><h1>계획 수정</h1><p>바꾸고 싶은 부분만 선택해서 알려주세요.</p></div>
+          <div><h2>계획 수정</h2><p>바꾸고 싶은 부분만 선택해서 알려주세요.</p></div>
         </header>
 
         <section class="execution-card plan-editor-card" id="journeyPlanEditor" data-plan-screen="editor" hidden>
@@ -727,7 +727,7 @@
             <h1>나의 다이어리</h1>
             <button type="button" id="diaryJumpToday" aria-controls="calendarDayDetail">오늘 할 일</button>
           </div>
-          <nav class="diary-page-nav" aria-label="다이어리 책갈피">
+          <nav class="diary-page-nav paper-tabs" aria-label="다이어리 책갈피">
             <button type="button" id="diaryOpenWriting" data-diary-page="day" aria-controls="diaryWriteCard" aria-pressed="true">하루</button>
             <button type="button" id="diaryOpenCalendar" data-diary-page="calendar" aria-controls="diaryCalendarPanel" aria-pressed="false">달력</button>
           </nav>

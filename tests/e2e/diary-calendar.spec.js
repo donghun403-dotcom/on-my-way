@@ -69,6 +69,7 @@ test("달마다 다른 삽화를 펼치고 하루 페이지에는 선택한 날�
   const firstWinter = "assets/diary-months/2026-12.webp";
   const picnic = "assets/diary-ollie-rich.webp";
   await expect(daily).toHaveAttribute("src", firstWinter);
+  await expect(daily).toHaveAttribute("alt", /트리에 별을 다는 올리/);
   await page.locator("#diaryOpenCalendar").click();
   await expect(monthly).toHaveAttribute("src", firstWinter);
   await page.locator("#previousCalendarMonth").click();
@@ -86,6 +87,7 @@ test("달마다 다른 삽화를 펼치고 하루 페이지에는 선택한 날�
   await page.locator("#scheduleCalendar [data-date='2027-12-01']").click();
   await page.locator("#diaryWriteSelected").click();
   await expect(daily).toHaveAttribute("src", "assets/diary-months/2027-12.webp");
+  await expect(daily).toHaveAttribute("alt", /산타 올리.*루돌프 리치/);
   await page.getByRole("button", { name: "이전 날짜", exact: true }).click();
   await expect(daily).toHaveAttribute("src", "assets/diary-months/2027-11.webp");
 });

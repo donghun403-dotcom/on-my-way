@@ -12733,11 +12733,6 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   margin: 22px 0 10px;
 }
 
-.execution-page .plan-week-preview-head strong {
-  color: var(--app-ink);
-  font-size: 13px;
-}
-
 .execution-page .plan-week-preview-head span {
   color: var(--blue-700);
   font-size: var(--text-2xs);
@@ -12863,21 +12858,6 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 .execution-page .plan-subview-header > button span {
   font-size: var(--text-2xs);
   vertical-align: 2px;
-}
-
-.execution-page .plan-subview-header > div > span {
-  color: var(--lilac-600);
-  font-size: var(--text-2xs);
-  font-weight: var(--weight-emphasis);
-  letter-spacing: 0.1em;
-}
-
-.execution-page .plan-subview-header h1 {
-  margin: 4px 0;
-  color: var(--app-ink);
-  font-family: var(--font-brand-display);
-  font-synthesis: none;
-  font-size: clamp(25px, 4vw, 34px);
 }
 
 .execution-page .plan-subview-header p {
@@ -13949,8 +13929,6 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   .execution-page #view-plan .plan-home-actions { margin-top: 10px; gap: 5px; }
   .execution-page #view-plan .plan-home-actions button { min-height: 50px; padding-block: 8px; }
   .execution-page #view-plan .plan-home-actions small { display: none; }
-  .execution-page #view-plan .plan-home-actions button:first-child { color: var(--blue-800); background: rgba(83, 127, 183, 0.12); border-color: transparent; }
-  .execution-page #view-plan .plan-home-actions button:last-child { background: transparent; box-shadow: none; }
 
   .execution-page #view-plan[data-active-plan-screen="editor"] .plan-editor-card { padding: 16px; }
   .execution-page #view-plan[data-active-plan-screen="editor"] .edit-step:nth-of-type(2) {
@@ -15758,39 +15736,107 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 
 /* 내 목표와 지난 기록은 계획을 만들기 전에도 열 수 있다. */
 .execution-page #view-plan.is-active {
-  --diary-ink: #3f443a;
+  --diary-ink: #403d32;
+  --plan-muted: #665f50;
+  --plan-olive: #4b6246;
+  --plan-tint: #edf0e3;
   --diary-line: #d8cebc;
-  --diary-cover: #594f3c;
+  --diary-cover: var(--plan-olive);
+  --diary-grain: url("assets/diary-paper-grain.webp");
+  --plan-inset: clamp(16px, 3vw, 30px);
+  --blue-50: var(--plan-tint);
+  --blue-100: #e5dfd1;
+  --blue-700: var(--plan-muted);
+  --blue-800: var(--diary-ink);
+  --n-600: var(--plan-muted);
+  --app-ink: var(--diary-ink);
+  --app-text: var(--diary-ink);
+  --app-muted: var(--plan-muted);
+  --soft-text: var(--diary-ink);
+  --soft-primary: var(--plan-olive);
+  --soft-primary-dark: #384e37;
+  --soft-primary-soft: var(--plan-tint);
+  --soft-border: var(--diary-line);
   width: min(100%, 880px);
   margin-inline: auto;
   grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  color: var(--diary-ink);
 }
-.plan-hub-header { display: grid; gap: 12px; }
-.plan-hub-header h1 { margin: 0; color: var(--diary-ink); font-size: clamp(23px, 3vw, 30px); letter-spacing: -.04em; }
-.plan-page-nav { display: flex; gap: 4px; border-bottom: 1px solid var(--diary-line); }
-.plan-page-nav button {
-  min-height: 44px;
-  padding: 8px clamp(12px, 3vw, 22px);
+.plan-hub-header {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 14px;
+  padding-inline: 6px;
+}
+.plan-hub-header h1 { margin: 0 0 6px; color: var(--diary-ink); font-size: clamp(22px, 3vw, 28px); line-height: 1.3; letter-spacing: -.04em; }
+.execution-page #view-plan [data-plan-panel] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 0;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  margin: 0;
+  padding: 0 var(--plan-inset);
+  color: var(--diary-ink);
+  border: 1px solid var(--diary-line);
+  border-radius: 5px 12px 12px 5px;
+  background: linear-gradient(#fffdf5bd, #fffdf5bd), var(--diary-grain) 0 0 / 220px 220px, #fffbf0;
+  box-shadow: 0 2px #f2ecdd, 0 3px #d9cfbb, 0 8px 22px #69573714;
+  backdrop-filter: none;
+}
+#view-plan [data-plan-panel] > :is(.execution-card, .day-page, .memory-conversation-summary, .memory-history-disclosure, .plan-subview-header) {
+  width: 100%;
+  max-width: none;
+  min-height: 0;
+  margin: 0;
+  padding: var(--plan-inset) 0;
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-radius: 0;
   background: transparent;
-  color: #5d6157;
-  font: inherit;
-  font-size: 14px;
-  cursor: pointer;
+  box-shadow: none;
+  backdrop-filter: none;
 }
-.plan-page-nav button[aria-pressed="true"] { border-bottom-color: #7c7057; color: #463e30; font-weight: 700; }
-.plan-page-nav button:focus-visible, #view-plan .plan-section-link:focus-visible { outline: 2px solid #795f3a; outline-offset: -2px; }
-#view-plan [data-plan-panel] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
-#view-plan .plan-goal-panel .execution-card, #view-plan .diary-plan-empty {
-  padding: clamp(18px, 3vw, 28px);
-  border: 1px solid #e3dac8;
-  border-radius: 12px;
-  background: linear-gradient(#fffdf8bd, #fffdf8bd), url("assets/diary-paper-grain.webp") 0 0 / 220px 220px, #fbf5e9;
-  box-shadow: 0 4px 14px #6e59490d;
+#view-plan [data-plan-panel] > :is(.plan-current-goal, .plan-upcoming-card, .day-page, .memory-conversation-summary, .plan-subview-header, .diary-book-disclosure) {
+  border-bottom: 1px solid var(--diary-line);
 }
-#view-plan .plan-current-goal > p { margin: 0 0 5px; color: #75674e; font-size: 13px; }
-#view-plan .plan-goal-panel h2, #view-plan .diary-plan-empty h2 { margin: 0; color: #443e33; font-size: 20px; overflow-wrap: anywhere; }
+#view-plan .plan-current-goal > p { margin: 0 0 5px; color: var(--plan-muted); font-size: 13px; }
+#view-plan .plan-week-preview-head { margin-top: 0; }
+#view-plan :is(.plan-detail-disclosure, .plan-home-actions, .plan-overview-metrics > div, .plan-editor-card .edit-step) {
+  border-color: var(--diary-line);
+  border-radius: 8px;
+  background: #fffdf7;
+}
+#view-plan :is(.plan-home-actions strong, .plan-detail-disclosure summary strong, .day-page-empty strong) { color: var(--diary-ink); font-size: 15px; }
+#view-plan :is(.plan-overview-head p, .day-page-heading span, .day-page-empty p, .day-page-storage-note, .weekly-plan p) { color: var(--plan-muted); font-size: 13px; font-weight: 500; }
+#view-plan .weekly-plan strong { color: var(--diary-ink); }
+.execution-page #view-plan .plan-home-actions button:hover:not(:disabled) { background: var(--plan-tint); }
+#view-plan :is(.day-page-empty, .plan-range-switch, .plan-schedule-week section, .memory-pattern-panel, .revision-detail-intro) { background: var(--plan-tint); }
+#view-plan :is(.day-page-empty-actions button:not(.is-quiet), .diary-book-locked-actions a, .diary-book-create, .memory-conversation-summary button, .revision-quick-actions button[aria-pressed="true"]) {
+  color: #fff;
+  background: var(--plan-olive);
+  border-radius: 8px;
+  box-shadow: none;
+}
+#view-plan :is(.day-page-step, .day-page-empty-actions .is-quiet, .diary-book-locked-actions .is-quiet) {
+  border: 1px solid var(--diary-line);
+  border-radius: 8px;
+  color: var(--plan-olive);
+  background: #fffdf7;
+}
+#view-plan .day-page-nav { max-width: 325px; }
+#view-plan :is(button, a, input, select, textarea, summary):focus-visible { outline: 2px solid var(--diary-cover); outline-offset: 2px; }
+#view-plan [data-plan-panel] h2 {
+  margin: 0;
+  color: var(--diary-ink);
+  font: 700 clamp(18px, 2.5vw, 22px)/1.35 var(--font-brand-display);
+  letter-spacing: -.035em;
+  overflow-wrap: anywhere;
+}
 #view-plan .plan-section-link {
   display: inline-flex;
   width: fit-content;
@@ -15800,15 +15846,15 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   border: 0;
   background: transparent;
   font: inherit;
-  color: #5c523d;
+  color: var(--plan-olive);
   font-size: 14px;
   font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 4px;
   cursor: pointer;
 }
-#view-plan .plan-current-goal .plan-section-link, #diaryPlanBuildLink { margin-top: 7px; }
-#view-plan .diary-plan-link { width: min(100%, 780px); justify-self: center; }
+#view-plan .plan-current-goal .plan-section-link { margin-top: 7px; }
+#view-plan :is(.diary-plan-link, #diaryPlanBuildLink) { margin: 0 0 10px; justify-self: start; }
 .diary-plan-empty { display: none; }
 .execution-page[data-has-plan="false"] :is(#planSchedulePanel > [data-plan-screen], .plan-needs-goal) { display: none; }
 .execution-page[data-has-plan="false"] .diary-plan-empty { display: block; }
@@ -15816,11 +15862,11 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 .execution-page[data-manual-goal="false"] #plannedGoalTaskCard:has(.goal-task-list:empty) { display: none; }
 
 /* 다이어리의 종이 면과 책갈피 */
-.execution-page:is([data-active-view="memory"], [data-active-view="mate"]) {
+.execution-page:is([data-active-view="memory"], [data-active-view="mate"], [data-active-view="plan"]) {
   background: radial-gradient(ellipse at top left, #fcfcf5, transparent 65%), linear-gradient(120deg, #e8efe9, #e9edf5);
 }
-.execution-page:is([data-active-view="memory"], [data-active-view="mate"])::before,
-.execution-page:is([data-active-view="memory"], [data-active-view="mate"])::after { display: none; }
+.execution-page:is([data-active-view="memory"], [data-active-view="mate"], [data-active-view="plan"])::before,
+.execution-page:is([data-active-view="memory"], [data-active-view="mate"], [data-active-view="plan"])::after { display: none; }
 .execution-page[data-has-plan="false"][data-active-view="memory"] #ollieEnergyMeter { display: none; }
 .execution-page #view-memory.is-active {
   --diary-ink: #34413d;
@@ -15844,8 +15890,8 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   padding: 0 8px;
 }
 .execution-page #view-memory .diary-header h1 { margin: 0; color: var(--diary-ink); font-size: 26px; line-height: 1.3; letter-spacing: -.04em; }
-.diary-page-nav { display: flex; gap: 5px; align-items: flex-end; padding-inline: 3px; }
-.diary-page-nav button {
+.paper-tabs { display: flex; gap: 5px; align-items: flex-end; padding-inline: 3px; }
+.paper-tabs button {
   --tab-paper: #eee5d4;
   --tab-ink: #5a4b38;
   --tab-angle: -1.6deg;
@@ -15863,8 +15909,9 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   white-space: nowrap;
   cursor: pointer;
 }
-.diary-page-nav button[data-diary-page="calendar"] { --tab-paper: #dce8d9; --tab-ink: #425741; --tab-angle: 1deg; }
-.diary-page-nav button::before {
+.paper-tabs button:is([data-diary-page="calendar"], [data-plan-page="schedule"]) { --tab-paper: #dce8d9; --tab-ink: #425741; --tab-angle: 1deg; }
+.paper-tabs button[data-plan-page="records"] { --tab-paper: #eadcda; --tab-ink: #614d4d; --tab-angle: -.7deg; }
+.paper-tabs button::before {
   content: "";
   position: absolute;
   z-index: -1;
@@ -15878,15 +15925,15 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   background-blend-mode: normal, multiply;
   box-shadow: inset 0 1px 1px #fff9, 0 -1px 2px #564b3026;
 }
-.diary-page-nav button[aria-pressed="true"] {
+.paper-tabs button[aria-pressed="true"] {
   padding-top: 2px;
   font-weight: 700;
 }
-.diary-page-nav button[aria-pressed="true"]::before {
+.paper-tabs button[aria-pressed="true"]::before {
   inset-block-start: 2px;
   box-shadow: inset 0 1px 1px #fffc, 0 -1px 3px #564b3033;
 }
-.diary-page-nav button[aria-pressed="true"]::after {
+.paper-tabs button[aria-pressed="true"]::after {
   content: "";
   position: absolute;
   inset: auto 26% 7px;
@@ -15896,13 +15943,13 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   opacity: .65;
   transform: rotate(-2deg);
 }
-.diary-page-nav button:focus-visible {
+.paper-tabs button:focus-visible {
   outline: 2px solid var(--diary-cover);
   outline-offset: 1px;
   border-radius: 9px 9px 2px 2px;
 }
 @media (hover: hover) {
-  .diary-page-nav button:hover::before { inset-block-start: 3px; }
+  .paper-tabs button:hover::before { inset-block-start: 3px; }
 }
 .diary-notebook {
   display: grid;
@@ -15980,8 +16027,20 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 .execution-page #view-memory .calendar-day.done .diary-calendar-preview,
 .execution-page #view-memory .calendar-day.done > .diary-calendar-progress,
 .execution-page #view-memory .calendar-day.done > small { color: #2c5c53; }
-#view-plan #recordsPanel { width: 100%; padding: 0; background: transparent; }
-#view-plan #recordsPanel .diary-book-card { border: 0; border-radius: 0; }
+#view-plan #recordsPanel > .memory-history-disclosure { padding: 0; }
+#view-plan #recordsPanel .diary-book-card { margin: 0; padding: 0 0 16px; border: 0; border-radius: 0; background: transparent; }
+#view-plan #recordsPanel .memory-history-disclosure > summary { padding: 12px 2px; justify-content: start; }
+#view-plan #recordsPanel .memory-history-disclosure > summary > :first-child { margin-right: auto; }
+#view-plan #recordsPanel .memory-history-disclosure > summary strong { color: var(--diary-ink); font-size: 16px; }
+#view-plan #recordsPanel .memory-history-disclosure > summary::after {
+  content: "";
+  width: 8px; height: 8px;
+  margin: 0 4px 4px 0;
+  border: solid var(--plan-olive);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+#view-plan #recordsPanel .memory-history-disclosure[open] > summary::after { transform: rotate(225deg); margin-block: 4px 0; }
 .diary-date-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px 8px; }
 .diary-date-head h2 { margin: 3px 0 0; font-size: clamp(23px, 3.1vw, 38px); line-height: 1.15; letter-spacing: -.055em; }
 #diaryComposeYear { display: block; color: var(--diary-muted); font-size: 13px; font-weight: 600; }
@@ -16176,8 +16235,11 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 .goal-task-list strong { color: #443e33; overflow-wrap: anywhere; }
 .goal-task-list small { color: #695e50; }
 .goal-task-list input:checked + span strong { color: #655f55; text-decoration: line-through; }
-#view-plan .plan-goal-panel :is(button,input):focus-visible { outline: 2px solid #685a40; outline-offset: 2px; }
 @media (max-width: 680px) {
+  .plan-hub-header { flex-direction: column; align-items: stretch; }
+  .plan-hub-header h1 { margin-bottom: 0; }
+  .plan-page-nav.paper-tabs button { flex: 1 1 0; padding-inline: 7px; }
+  #view-plan .day-page-nav { max-width: none; }
   .goal-task-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .goal-task-form label:first-child, .goal-task-form button { grid-column: 1 / -1; }
 }
