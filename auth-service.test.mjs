@@ -1588,6 +1588,35 @@ test("계정 탈퇴는 인증과 정확한 확인 문구를 요구한다", async
   assert.equal((await store.getUser(login.json.user.id)).status, "active");
 });
 
+test("Pro 속지는 신규 적용만 구독이 필요하고 기존 날짜의 글과 무늬는 보존한다", async () => {
+  const store = memoryStore();
+  const env = testEnv({ ALLOW_DEV_LOGIN: "true" });
+  const login = await handleAccountApi(context({ path: "/api/auth/dev-login", method: "POST", env, store,
+    body: { provider: "google", name: "속지 테스트", email: "stationery@example.com" } }));
+  const cookie = login.cookies[0].split(";")[0];
+  const user = await store.getUser(login.json.user.id);
+  let revision = 0;
+  async function save(data) {
+    const result = await handleAccountApi(context({ path: "/api/account/state", method: "PUT", env, store, cookie,
+      body: { userId: user.id, baseRevision: revision, state: { omwExecutionState: JSON.stringify(data) } } }));
+    assert.equal(result.status, 200);
+    revision = result.json.revision;
+    return JSON.parse((await store.getAppState(user.id)).state.omwExecutionState);
+  }
+  const first = { id: "2027-04-12", diaryDate: "2027-04-12", note: "꽃잎", paper: "rose", stationery: "grid" };
+  const free = await save({ dailyMemories: [first] });
+  assert.equal(free.dailyMemories[0].stationery, undefined);
+  assert.equal(free.dailyMemories[0].paper, "rose");
+  await store.putUser({ ...user, plan: "pro", subscriptionStatus: "complimentary" });
+  assert.equal((await save({ dailyMemories: [first] })).dailyMemories[0].stationery, "grid");
+  await store.putUser({ ...user, plan: "free" });
+  const second = { ...first, id: "2027-04-13", diaryDate: "2027-04-13" };
+  const downgraded = await save({ completionLedger: { m: [{ ...first, note: "다시 쓴 글", stationery: "dots" }, second] } });
+  assert.equal(downgraded.completionLedger.m[0].stationery, "grid");
+  assert.equal(downgraded.completionLedger.m[0].note, "다시 쓴 글");
+  assert.equal(downgraded.completionLedger.m[1].stationery, undefined);
+});
+
 test("회원 앱 상태는 허용된 키만 동기화하고 revision 충돌과 탈퇴 삭제를 처리한다", async () => {
   const store = memoryStore();
   const env = testEnv({ ALLOW_DEV_LOGIN: "true" });

@@ -123,6 +123,32 @@ function normalizeSyncedAppState(input) {
   return state;
 }
 
+// A downgrade keeps the print already saved on each day's page. Both diary formats are still in use.
+function keepSavedStationery(snapshot, previous) {
+  const raw = snapshot.omwExecutionState;
+  if (!raw || !raw.includes("stationery")) return;
+  let next;
+  let prior;
+  try { next = JSON.parse(raw); } catch { return; }
+  try { prior = JSON.parse(previous?.omwExecutionState || "{}"); } catch { prior = {}; }
+  function pages(state) {
+    return [state?.dailyMemories, state?.completionLedger?.m].filter(Array.isArray).flat();
+  }
+  const key = (page) => JSON.stringify([page.id, page.diaryDate || page.id]);
+  const saved = new Map(pages(prior).filter((page) => page?.id && typeof page.stationery === "string")
+    .map((page) => [key(page), page.stationery]));
+  let changed = false;
+  for (const page of pages(next)) {
+    if (!page || typeof page !== "object" || !Object.hasOwn(page, "stationery")) continue;
+    const existing = saved.get(key(page));
+    if (existing === page.stationery) continue;
+    if (existing) page.stationery = existing;
+    else delete page.stationery;
+    changed = true;
+  }
+  if (changed) snapshot.omwExecutionState = JSON.stringify(next);
+}
+
 function constantTimeEqual(left, right) {
   const leftBytes = textEncoder.encode(String(left || ""));
   const rightBytes = textEncoder.encode(String(right || ""));
@@ -1091,6 +1117,7 @@ export async function handleAccountApi(ctx) {
         },
       };
     }
+    if (!PLAN_CONFIG[resolveEffectivePlan(user)].features.diaryStationery) keepSavedStationery(state, existing?.state);
     const record = {
       userId: user.id,
       state,

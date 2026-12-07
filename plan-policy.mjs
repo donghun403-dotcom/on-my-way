@@ -17,7 +17,7 @@ export const PLAN_CONFIG = deepFreeze({
     maxGoals: 1,
     maxActivePlans: 1,
     creditsRollover: false,
-    features: { basicRecords: true, fullReschedule: false, recoveryPlan: false, detailedInsights: false },
+    features: { basicRecords: true, diaryStationery: false, fullReschedule: false, recoveryPlan: false, detailedInsights: false },
   },
   pro: {
     displayName: "Pro",
@@ -29,6 +29,7 @@ export const PLAN_CONFIG = deepFreeze({
     creditsRollover: false,
     features: {
       basicRecords: true,
+      diaryStationery: true,
       fullReschedule: true,
       recoveryPlan: true,
       detailedInsights: true,

@@ -30,7 +30,7 @@
     <meta name="twitter:image:alt" content="작은 별을 들고 목표를 향해 한 걸음 나아가는 올리" />
     <link rel="icon" href="assets/logo-ollie-symbol.png" type="image/png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="apple-touch-icon" href="/assets/pwa/apple-touch-icon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/pwa/apple-touch-icon.png?v=2" />
     <meta name="theme-color" content="#4b6246" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -786,6 +786,17 @@
               <div class="diary-decoration">
                 <label for="memoryPaper">종이 색<select id="memoryPaper"><option value="cream">크림</option><option value="mint">민트</option><option value="rose">로즈</option><option value="lavender">라벤더</option></select></label>
               </div>
+              <details class="diary-extra-group stationery-picker" id="diaryStationery">
+                <summary>속지 무늬 <small>Pro</small></summary>
+                <fieldset class="stationery-choices">
+                  <legend class="sr-only">이 날짜의 속지 선택</legend>
+                  <label><input type="radio" name="stationery" value="ruled" checked /><span class="stationery-chip" data-stationery="ruled">줄 노트</span></label>
+                  <label><input type="radio" name="stationery" value="grid" disabled /><span class="stationery-chip" data-stationery="grid">작은 모눈</span></label>
+                  <label><input type="radio" name="stationery" value="dots" disabled /><span class="stationery-chip" data-stationery="dots">별점 노트</span></label>
+                  <label><input type="radio" name="stationery" value="plain" disabled /><span class="stationery-chip" data-stationery="plain">그림 엽서</span></label>
+                </fieldset>
+                <p id="diaryStationeryHint">계절 삽화와 종이 색은 무료예요. Pro에서는 날짜마다 속지 무늬도 고를 수 있어요.</p>
+              </details>
               <details class="diary-extra-group" id="diaryMoodOptions">
                 <summary>기분 적기</summary>
               <fieldset class="memory-mood-picker">

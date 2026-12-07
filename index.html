@@ -33,7 +33,7 @@
     <meta name="twitter:image:alt" content="작은 별을 들고 목표를 향해 한 걸음 나아가는 올리" />
     <link rel="icon" href="assets/logo-ollie-symbol.png" type="image/png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="apple-touch-icon" href="/assets/pwa/apple-touch-icon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/pwa/apple-touch-icon.png?v=2" />
     <meta name="theme-color" content="#4b6246" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -84,6 +84,40 @@
             <img class="diary-plate" id="homeDiaryArt" width="1080" height="608" fetchpriority="high" alt="" />
             <noscript><img class="diary-plate" src="assets/diary-ollie-rich.webp" width="1080" height="608" alt="풀밭에서 일기를 쓰는 올리와 그 곁의 리치" /></noscript>
           </div>
+        </div>
+      </section>
+
+      <section class="section-band diary-examples" data-page-view="home" aria-labelledby="diaryExamplesTitle">
+        <h2 id="diaryExamplesTitle">사계절 기록 예시</h2>
+        <div class="season-example-sheets">
+          <article class="season-example" data-season="spring" data-stationery="ruled">
+            <header><time datetime="2027-04-12">04.12</time><img src="assets/diary-months/2027-04.webp" width="1080" height="608" loading="lazy" alt="" /></header>
+            <h3>꽃잎이 책갈피가 된 날</h3>
+            <p>점심시간에 골목을 한 바퀴 돌았다. 벤치에 앉으니 책 사이로 꽃잎 한 장이 들어왔다.</p>
+            <ul><li class="is-done"><span class="sr-only">완료한 일 </span>점심 산책 10분</li><li><span class="sr-only">남은 일 </span>책 다섯 쪽 읽기</li></ul>
+            <div class="example-keepsakes"><img class="example-sticker" src="assets/diary-stickers/joy.webp" width="240" height="240" loading="lazy" alt="" /></div>
+          </article>
+          <article class="season-example" data-season="summer" data-stationery="grid">
+            <header><time datetime="2027-07-08">07.08</time><img src="assets/diary-months/2027-07.webp" width="1080" height="608" loading="lazy" alt="" /></header>
+            <h3>파도 소리를 주머니에</h3>
+            <p>맨발로 걸었더니 모래가 제법 따뜻했다. 리치가 좋아할 것 같은 조개를 하나 주웠다.</p>
+            <ul><li class="is-done"><span class="sr-only">완료한 일 </span>아침 바닷가 걷기</li><li><span class="sr-only">남은 일 </span>조개 모양 그리기</li></ul>
+            <div class="example-keepsakes"><img class="example-sticker" src="assets/diary-stickers/cuddle.webp" width="240" height="240" loading="lazy" alt="" /></div>
+          </article>
+          <article class="season-example" data-season="autumn" data-stationery="dots">
+            <header><time datetime="2027-10-16">10.16</time><img src="assets/diary-months/2027-10.webp" width="1080" height="608" loading="lazy" alt="" /></header>
+            <h3>주머니 속 도토리</h3>
+            <p>산책길에서 도토리 세 개를 주웠다. 집에 와서 따뜻한 차를 마시며 오늘의 색을 적었다.</p>
+            <ul><li class="is-done"><span class="sr-only">완료한 일 </span>숲길 산책하기</li><li><span class="sr-only">남은 일 </span>친구에게 안부 쓰기</li></ul>
+            <div class="example-keepsakes"><img class="example-sticker" src="assets/diary-stickers/calm.webp" width="240" height="240" loading="lazy" alt="" /></div>
+          </article>
+          <article class="season-example" data-season="winter" data-stationery="plain">
+            <header><time datetime="2027-01-09">01.09</time><img src="assets/diary-months/2027-01.webp" width="1080" height="608" loading="lazy" alt="" /></header>
+            <h3>해 뜨는 시간을 기억하기</h3>
+            <p>창가에 앉아 손을 녹였다. 내일도 이 시간에 잠깐 멈춰 하늘을 보고 싶다.</p>
+            <ul><li class="is-done"><span class="sr-only">완료한 일 </span>보온병에 차 담기</li><li><span class="sr-only">남은 일 </span>내일의 나에게 메모</li></ul>
+            <div class="example-keepsakes"><img class="example-sticker" src="assets/diary-stickers/hug.webp" width="240" height="240" loading="lazy" alt="" /></div>
+          </article>
         </div>
       </section>
 
@@ -494,7 +528,7 @@
                 <span>/월</span>
                 <small>하루 약 <b id="pricingProDailyPrice" data-policy-plan="pro" data-policy-field="daily-price">—</b></small>
               </p>
-              <p class="pricing-plan-summary">무료 다이어리의 모든 기능에 올리의 AI 대화, 계획 조정, 다이어리 북이 더해져요.</p>
+              <p class="pricing-plan-summary">날짜별 속지 꾸미기와 올리의 AI 대화, 계획 조정, 다이어리 북을 함께 이용해요.</p>
               <ul class="pricing-plan-benefits">
                 <li><span>매월 AI 크레딧</span><strong data-policy-plan="pro" data-policy-field="monthly-credits">—</strong></li>
                 <li><span>하루 사용 한도</span><strong data-policy-plan="pro" data-policy-field="daily-limit">—</strong></li>
@@ -539,6 +573,7 @@
               <article class="pricing-comparison-row" role="listitem"><h4>다이어리 쓰기·꾸미기</h4><dl><div><dt>무료</dt><dd>제공</dd></div><div><dt>Pro</dt><dd>제공</dd></div></dl></article>
               <article class="pricing-comparison-row" role="listitem"><h4>할 일·일정 직접 관리</h4><dl><div><dt>무료</dt><dd>제공</dd></div><div><dt>Pro</dt><dd>제공</dd></div></dl></article>
               <article class="pricing-comparison-row" role="listitem"><h4>기록 원본 내보내기 (.md 텍스트)</h4><dl><div><dt>무료</dt><dd>제공</dd></div><div><dt>Pro</dt><dd>제공</dd></div></dl></article>
+              <article class="pricing-comparison-row" role="listitem"><h4>다이어리 속지</h4><dl><div><dt>무료</dt><dd>계절 삽화·종이 색</dd></div><div><dt>Pro</dt><dd>모눈·별점·엽서 무늬 추가</dd></div></dl></article>
               <article class="pricing-comparison-row" role="listitem"><h4>올리 AI 대화·계획 조정</h4><dl><div><dt>무료</dt><dd>미포함</dd></div><div><dt>Pro</dt><dd>제공</dd></div></dl></article>
               <article class="pricing-comparison-row" role="listitem"><h4>월 AI 크레딧</h4><dl><div><dt>무료</dt><dd>미제공</dd></div><div><dt>Pro</dt><dd><b data-policy-plan="pro" data-policy-field="monthly-credits">—</b></dd></div></dl></article>
               <article class="pricing-comparison-row" role="listitem"><h4>AI 일일 사용 한도</h4><dl><div><dt>무료</dt><dd>미제공</dd></div><div><dt>Pro</dt><dd><b data-policy-plan="pro" data-policy-field="daily-limit">—</b></dd></div></dl></article>

@@ -64,6 +64,12 @@ test("홈과 다이어리의 설치 정보가 같고 설치된 앱에서는 버�
   const manifest = await response.json();
   expect(manifest.start_url).toBe("/app.html?tab=memory");
   expect(manifest.display).toBe("standalone");
+  expect(manifest.icons.filter((icon) => icon.purpose === "maskable").map((icon) => icon.sizes)).toEqual(["192x192", "512x512"]);
+  const apple = page.locator('link[rel="apple-touch-icon"]');
+  await expect(apple).toHaveAttribute("sizes", "180x180");
+  const appleImage = await request.get(await apple.getAttribute("href"));
+  const appleBytes = await appleImage.body();
+  expect([appleBytes.readUInt32BE(16), appleBytes.readUInt32BE(20)]).toEqual([180, 180]);
   for (const icon of manifest.icons) {
     const image = await request.get(icon.src);
     expect(image.headers()["content-type"]).toContain("image/png");

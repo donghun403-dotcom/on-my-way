@@ -2583,6 +2583,7 @@ function planHasFeature(feature) {
 }
 
 function renderPlanFeatureAccess() {
+  renderStationeryAccess();
   const detailedInsights = planHasFeature("detailedInsights");
   if (memoryPatternPanel) memoryPatternPanel.classList.toggle("is-plan-locked", !detailedInsights);
   if (memoryPatternLock) memoryPatternLock.hidden = detailedInsights;
@@ -6818,6 +6819,19 @@ let diaryPhotoDates = new Set();
 let diaryPhotoScope = "";
 const memoryPaper = document.querySelector("#memoryPaper");
 const diaryPapers = ["cream", "mint", "rose", "lavender"];
+const stationeryChoices = document.querySelectorAll('#diaryStationery input[name="stationery"]');
+const diaryPatterns = ["grid", "dots", "plain"];
+function stationeryChoice() {
+  return document.querySelector('#diaryStationery input:checked')?.value || "ruled";
+}
+function renderStationeryAccess() {
+  const hint = document.getElementById("diaryStationeryHint");
+  if (!hint) return;
+  const pro = Boolean(authUiState.user && planHasFeature("diaryStationery"));
+  for (const radio of stationeryChoices) radio.disabled = radio.value !== "ruled" && !pro;
+  hint.textContent = pro ? "이 날짜에 쓸 무늬를 고르고 기록을 저장하세요." :
+    "계절 삽화와 종이 색은 무료예요. Pro에서는 날짜마다 속지 무늬도 고를 수 있어요.";
+}
 const diaryView = document.querySelector("#view-memory");
 const diaryExtras = document.querySelector("#diaryExtras");
 const diaryStickerPreview = document.querySelector("#diaryStickerPreview");
@@ -6908,9 +6922,12 @@ function getDiaryContext(bundle = getPlanBundle()) {
   const day = bundle.plan.goal ? resolvePlanDayForDate(bundle.plan, bundle.state, date, bundle.schedule.length) : 0;
   return { bundle, date, dayPlan: day ? bundle.schedule[day - 1] : null };
 }
-function decorateDiary(element, memory) {
+function decorateDiary(element, memory, date = memoryDateKey(memory)) {
   if (!element) return;
   element.dataset.paper = diaryPapers.includes(memory?.paper) ? memory.paper : "cream";
+  const month = Number(date.slice(5, 7));
+  element.dataset.season = ["winter", "spring", "summer", "autumn"][Math.floor((month % 12) / 3)] || "winter";
+  element.dataset.stationery = diaryPatterns.includes(memory?.stationery) ? memory.stationery : "ruled";
 }
 function diaryStickerLabel(value) {
   if (typeof value !== "string") return "";
@@ -7096,9 +7113,9 @@ function captureDiaryDraft() {
     mood: memoryCustomMood?.value.trim() ? "custom" : document.querySelector("[data-memory-mood].selected")?.dataset.memoryMood || "none",
     customMood: memoryCustomMood?.value || "", title: memoryTitle?.value || "",
     note: memoryNote?.value || "", obstacle: memoryObstacle?.value || "none", nextStep: memoryNextStep?.value || "",
-    paper: memoryPaper.value, decorations: diaryLayout, ink: window.DiaryInk?.get(),
+    paper: memoryPaper.value, stationery: stationeryChoice(), decorations: diaryLayout, ink: window.DiaryInk?.get(),
   });
-  decorateDiary(document.querySelector("#diaryWriteCard"), { paper: memoryPaper.value });
+  decorateDiary(document.querySelector("#diaryWriteCard"), { paper: memoryPaper.value, stationery: stationeryChoice() }, getDiaryDate());
   renderDiaryLayout();
   if (memorySaveHint) {
     memorySaveHint.textContent = "저장하지 않은 변경이 있어요.";
@@ -9641,7 +9658,7 @@ function createDayPageEntry({ dateKey, memory, turns, todayKey }) {
   const entry = document.createElement("div");
   entry.className = "day-page-entry";
   entry.dataset.dayPageDate = dateKey;
-  decorateDiary(entry, memory);
+  decorateDiary(entry, memory, dateKey);
 
   const mood = memory ? getMemoryMoodDisplay(memory) : null;
   const stats = document.createElement("div");
@@ -10567,8 +10584,11 @@ function renderMemoryCards({ selectedCompletion }) {
   if (memoryObstacle) memoryObstacle.value = formMemory?.obstacle || "none";
   if (memoryNextStep) memoryNextStep.value = formMemory?.nextStep || "";
   memoryPaper.value = diaryPapers.includes(formMemory?.paper) ? formMemory.paper : "cream";
+  const pattern = diaryPatterns.includes(formMemory?.stationery) ? formMemory.stationery : "ruled";
+  for (const radio of stationeryChoices) radio.checked = radio.value === pattern;
+  renderStationeryAccess();
   diaryLayout = normalizeDiaryLayout(formMemory);
-  decorateDiary(document.querySelector("#diaryWriteCard"), { paper: memoryPaper.value });
+  decorateDiary(document.querySelector("#diaryWriteCard"), { paper: memoryPaper.value, stationery: stationeryChoice() }, getDiaryDate());
   if (!draft && memoryOptionalDetails) memoryOptionalDetails.open = Boolean(
     (formMemory?.title && formMemory.title !== "오늘의 한 장") || (formMemory?.obstacle && formMemory.obstacle !== "none") || formMemory?.nextStep,
   );
@@ -10761,6 +10781,7 @@ memoryCustomMood?.addEventListener("input", () => {
 });
 
 function openDiaryExtras() {
+  renderStationeryAccess();
   if (diaryExtras && !diaryExtras.open) diaryExtras.showModal();
 }
 if (diaryExtras) {
@@ -10959,6 +10980,10 @@ memoryForm?.addEventListener("submit", (event) => {
     suggestion: buildMemorySuggestion({ mood, obstacle, completion, nextStep }),
     createdAt: existing?.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString(),
   };
+  // A saved design remains editable after a downgrade. Only Pro can apply a new one.
+  const choice = stationeryChoice();
+  if (choice === "ruled") delete memory.stationery;
+  else if (diaryPatterns.includes(choice) && authUiState.user && planHasFeature("diaryStationery")) memory.stationery = choice;
   delete memory.sticker;
   if (window.DiaryInk) {
     const ink = window.DiaryInk.get();
