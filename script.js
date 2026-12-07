@@ -6860,7 +6860,9 @@ const diaryMonthScenes = {
 
 function setDiaryIllustration(image, date) {
   const yearMonth = date.slice(0, 7);
-  const month = Object.hasOwn(diaryMonthScenes, yearMonth) ? yearMonth : "2027-" + yearMonth.slice(5);
+  const month = yearMonth > "2027-12" && !Object.hasOwn(diaryMonthScenes, yearMonth)
+    ? "2027-" + yearMonth.slice(5)
+    : yearMonth;
   const scene = diaryMonthScenes[month];
   const src = scene ? `assets/diary-months/${month}.webp` : "assets/diary-ollie-rich.webp";
   if (image.getAttribute("src") === src) return;
