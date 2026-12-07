@@ -7155,6 +7155,9 @@ function setDiaryIllustration(image, date) {
   image.src = src;
 }
 
+const homeDiaryArt = document.getElementById("homeDiaryArt");
+if (homeDiaryArt) setDiaryIllustration(homeDiaryArt, getTodayKey());
+
 function normalizeDiaryTasks(value) {
   if (!isPlainObject(value)) return {};
   return Object.fromEntries(Object.entries(value)

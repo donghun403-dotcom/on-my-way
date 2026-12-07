@@ -20,8 +20,11 @@ test("홈페이지 일반 로그인은 웹 실행 화면으로 돌아온다", as
 
 test("첫 화면의 주 행동은 설치 없이 웹에서 시작한다", async ({ page }) => {
   await mockAccountExperience(page);
+  await page.clock.setFixedTime(new Date("2026-12-15T12:00:00+09:00"));
   await page.goto("/index.html");
   await waitForBootstrap(page);
+  const decemberArt = "assets/diary-months/2026-12.webp";
+  await expect(page.locator("#homeDiaryArt")).toHaveAttribute("src", decemberArt);
   const cta = page.locator("#heroPrimaryCta");
   await expect(cta).toHaveText("내 다이어리 펼치기");
   await expect(cta).toHaveClass("hero-trial-button");
@@ -29,6 +32,7 @@ test("첫 화면의 주 행동은 설치 없이 웹에서 시작한다", async (
   await cta.click();
   await waitForAppReady(page);
   await expect(page.locator("#memoryNote")).toBeVisible();
+  await expect(page.locator("#diaryDayArt")).toHaveAttribute("src", decemberArt);
   await expect(page).toHaveURL(/\/app\.html$/);
 });
 
