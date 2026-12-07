@@ -349,11 +349,11 @@ test("체험은 한 번만 시작되고 진행 중에는 멱등이며 끝나면 
   assert.equal(started.started, true);
   assert.equal(started.usage.plan, "trial");
   assert.equal(started.usage.trial.remainingCredits, 15);
-  /* 1월 15일 정오(KST)에 시작하면 1월 16일 23:59:59.999 KST에 끝난다 — "가입 + 24시간"이 아니라
+  /* 1월 15일 정오(KST)에 시작하면 1월 22일 23:59:59.999 KST에 끝난다 — "가입 + 24시간"이 아니라
      달력 경계다. 여기서는 그 경계가 정책 함수와 같은지만 확인한다. */
   const trialEndsAt = resolveTrialEndsAt(SEOUL_JAN_15_NOON);
   assert.equal(started.usage.trial.endsAt, new Date(trialEndsAt).toISOString());
-  assert.equal(new Date(trialEndsAt).toISOString(), "2026-01-16T14:59:59.999Z");
+  assert.equal(new Date(trialEndsAt).toISOString(), "2026-01-22T14:59:59.999Z");
   assert.equal(
     store.settingOptions.get("ai-trial-used:expired-user").expiresAt,
     SEOUL_JAN_15_NOON + 365 * 24 * HOUR,

@@ -1007,6 +1007,32 @@ function sendFunnelEvent(step) {
   }
 }
 
+/* ===== Meta 가입 이벤트 (안드로이드 셸 전용) =====
+   네이티브 다리(OmwMetaBridge)가 있을 때만 보낸다 — 웹에는 다리가 없어 이 함수는 잠잔다.
+   가입은 서버가 OAuth 콜백에서 계정을 만드는 순간이라 클라이언트에 '방금 가입' 신호가
+   따로 없다. 그래서 부트스트랩이 받은 계정이 30분 안에 만들어졌고 이 기기에서 아직 보내지
+   않았으면 한 번 보낸다. 보내는 값은 로그인 수단 이름뿐이다(다리가 허용 목록으로 거른다). */
+const META_REGISTRATION_WINDOW_MS = 30 * 60 * 1000;
+
+function reportNativeRegistration(user) {
+  const bridge = window.OmwMeta;
+  if (!bridge || typeof bridge.logCompleteRegistration !== "function") return;
+  const createdAt = Number(user?.createdAt || 0);
+  if (!user?.id || !createdAt || Date.now() - createdAt > META_REGISTRATION_WINDOW_MS) return;
+  const key = `omwMetaRegistered:${user.id}`;
+  try {
+    if (localStorage.getItem(key)) return;
+    localStorage.setItem(key, String(Date.now()));
+  } catch {
+    return; // 표시를 남길 수 없으면 중복 위험보다 누락을 택한다
+  }
+  try {
+    bridge.logCompleteRegistration(String(user.provider || ""));
+  } catch {
+    /* 측정 실패가 가입 흐름을 막지 않는다 */
+  }
+}
+
 async function startTrialAccess() {
   if (!authUiState.user) {
     if (document.body.classList.contains("execution-page")) openAuthSheet();
@@ -1020,7 +1046,7 @@ async function startTrialAccess() {
     syncServerPlanToLocal();
     renderAccountUi();
     sendFunnelEvent("trial_started");
-    showToast("무료 체험이 시작됐어요 · 가입 다음 날 밤 11시 59분까지 이용할 수 있어요");
+    showToast("무료 체험이 시작됐어요 · 가입 7일 뒤 밤 11시 59분까지 이용할 수 있어요");
     return data;
   } catch (error) {
     showToast(error.message || "무료 체험을 시작하지 못했어요.");
@@ -1873,7 +1899,7 @@ function renderMyPageSheet() {
       myPagePlanMeta.textContent = `남은 시간 ${formatTrialRemaining(trialEndsAt)} · ${formatUsageTime(trialEndsAt, aiUsageState?.timeZone)} 종료`;
     } else {
       myPagePlanMeta.textContent = aiUsageState?.trial?.eligible
-        ? "체험을 시작하면 가입 다음 날 밤까지 이용할 수 있어요"
+        ? "체험을 시작하면 가입 7일 뒤 밤까지 이용할 수 있어요"
         : "무료 체험이 끝났어요 · 기록 열람·내보내기와 탈퇴는 계속 무료";
     }
   }
@@ -2395,6 +2421,7 @@ async function initAccountExperience() {
     return false;
   }
   authUiState.loaded = true;
+  reportNativeRegistration(authUiState.user);
 
   await Promise.allSettled([
     loadPricingPolicy(),
@@ -2532,7 +2559,7 @@ function hydratePolicyValues() {
       "max-active-plans": plan.maxActivePlans === null ? "제한 없음" : `활성 계획 ${plan.maxActivePlans}개`,
       /* 체험 길이는 가입 시각에 따라 24~48시간 사이에서 달라진다(달력 경계로 끝나기 때문).
          그래서 시간 수가 아니라 끝나는 날로 말한다 — 표시광고법상 종료 시점을 밝혀야 하는 자리다. */
-      "trial-duration": plan.trial ? "가입 다음 날 밤 11시 59분까지" : "—",
+      "trial-duration": plan.trial ? "가입 7일 뒤 밤 11시 59분까지" : "—",
       "trial-credits": plan.trial ? `${plan.trial.credits}개` : "—",
       "daily-price": plan.priceKRW ? `${Math.round(plan.priceKRW / 30).toLocaleString("ko-KR")}원` : "0원",
     };
