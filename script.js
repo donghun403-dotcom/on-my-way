@@ -1062,11 +1062,11 @@ async function verifyStorePurchases(purchases) {
     const purchaseToken = String(purchase?.purchaseToken || "");
     if (!purchaseToken) continue;
     try {
-      await accountRequest("/api/billing/google/verify", {
+      const result = await accountRequest("/api/billing/google/verify", {
         method: "POST",
         body: JSON.stringify({ purchaseToken }),
       });
-      verified = true;
+      if (result.access === true && result.entitlement?.productId === STORE_PRODUCT_ID) verified = true;
     } catch (error) {
       /* 다른 계정이 이미 그 구매를 쓰고 있으면 서버가 409로 막는다. 그건 우리 버그가
          아니라 유저가 알아야 할 사실이라 그대로 보여 준다. */
@@ -2577,10 +2577,6 @@ function aiCreditCost(action) {
   return Number(aiUsageState?.creditCosts?.[action] ?? pricingPolicy?.AI_CREDIT_COSTS?.[action] ?? 0);
 }
 
-/* features 플래그 판정. **PRO 전용 기능에는 쓰면 안 된다** —
-   getPlanConfig("trial")이 PLAN_CONFIG.pro를 돌려주므로 체험 계정이 전부 통과한다.
-   여기 오는 플래그(detailedInsights)는 "체험이 PRO와 같아도 되는 것"이라
-   그 통과가 의도된 동작이다. PRO 전용은 canCreateDiaryBook()처럼 서버 판정을 읽어라. */
 function planHasFeature(feature) {
   const plan = aiUsageState?.plan || authUiState.user?.plan || "expired";
   return Boolean(pricingPolicy?.getPlanConfig?.(plan)?.features?.[feature]);

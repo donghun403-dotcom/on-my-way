@@ -62,7 +62,7 @@ async function prepare(page, { bridge = true, restoreReply = null, plan = "expir
   const verified = [];
   await page.route("**/api/billing/google/verify", async (route) => {
     verified.push(JSON.parse(route.request().postData() || "{}"));
-    await route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true}' });
+    await route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true,"access":true,"entitlement":{"productId":"pro_monthly"}}' });
   });
 
   await page.goto("/app.html");

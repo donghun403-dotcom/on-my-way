@@ -9,6 +9,8 @@ import worker from "./worker.mjs";
 import { EnergyLedgerObject } from "./energy-ledger-object.mjs";
 import { AI_CREDIT_COSTS, PAYMENT_FAILURE_GRACE_MS, PLAN_CONFIG } from "./plan-policy.mjs";
 
+import { createEntitlementStore, createMemoryEntitlementDb } from "./entitlement-service.mjs";
+
 const TEST_SECRET = "worker-energy-ledger-test-secret-that-is-long-enough";
 
 function memoryKv() {
@@ -463,6 +465,35 @@ const AI_ROUTES = [
   ["/api/ai/reschedule-plan", { goal: "목표", currentPlanText: "계획", revisionRequest: "재조정" }],
   ["/api/ai/diary-book", { monthKey: "2026-07", goal: "목표", summary: { entryCount: 3 } }],
 ];
+
+test("웹의 같은 회원만 검증된 Play Pro를 쓰며 해지·환불이 이후 AI 요청에 반영된다", async () => {
+  const app = await harness({ plan: "free", userId: "web-member" });
+  app.env.GOOGLE_PLAY_PACKAGE_NAME = "com.olivenrich.onmyway";
+  app.env.BILLING_DB = createMemoryEntitlementDb();
+  const store = createEntitlementStore(app.env.BILLING_DB);
+  const row = { entitlement_id: "verified", store: "google", store_subscription_id: "fixture-sub", product_id: "pro_monthly", user_id: "web-member", state: "active" };
+  try {
+    await store.insertEntitlement({ ...row, entitlement_id: "other", store_subscription_id: "other-sub", user_id: "another-member" });
+    await store.insertEntitlement({ ...row, entitlement_id: "other-product", store_subscription_id: "other-product-sub", product_id: "other" });
+    assert.equal((await app.chat("unrelated")).status, 403);
+    await store.insertEntitlement(row);
+    for (const path of ["/api/auth/me", "/api/billing/status"]) {
+      const status = await app.call(path, { method: "GET" });
+      assert.equal((await status.json()).user.plan, "pro");
+    }
+    assert.equal((await (await app.usage()).json()).monthly.limit, 250);
+    assert.equal((await app.chat("paid")).status, 200);
+    await store.updateEntitlement(row.entitlement_id, { state: "canceled", expires_at: Date.now() + 60_000 });
+    assert.equal((await (await app.usage()).json()).plan, "pro");
+    await store.updateEntitlement(row.entitlement_id, { expires_at: Date.now() - 1000 });
+    assert.equal((await (await app.usage()).json()).plan, "free");
+    await store.updateEntitlement(row.entitlement_id, { state: "grace" });
+    assert.equal((await (await app.usage()).json()).plan, "pro");
+    await store.updateEntitlement(row.entitlement_id, { state: "revoked" });
+    assert.equal((await app.chat("refunded")).status, 403);
+    assert.equal((await (await app.call("/api/auth/me", { method: "GET" })).json()).user.plan, "free");
+  } finally { app.restore(); }
+});
 
 test("모든 비구독 계정은 플래그와 무관하게 AI 호출·자동 응원 전에 거절된다", async () => {
   for (const plan of ["free", "expired", "trial", "trial_pending"]) {

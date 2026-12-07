@@ -12,13 +12,14 @@ import { PLAN_REVISION_MAX_OUTPUT_TOKENS } from "./ai-plan-output-policy.mjs";
 // 아이솔레이트의 동시 요청을 직렬화할 수 없어 이중 차감을 막지 못한다.
 import { googlePlayConfig } from "./entitlement-service.mjs";
 import { EnergyLedgerObject } from "./energy-ledger-object.mjs";
-import { createEnergyLedgerClient, describeTrial, resolveUserPlan } from "./energy-ledger-client.mjs";
+import { createEnergyLedgerClient, describeTrial } from "./energy-ledger-client.mjs";
 import {
   handleAccountApi,
   parseCookies,
   createKvStore,
   createLegalRetentionStore,
   currentSessionUser,
+  resolveAccountPlan,
   billingStatus,
   renewDueSubscriptions,
   purgeDueAccountDeletions,
@@ -366,7 +367,12 @@ async function handleAiGenerationRequest({ request, env, accountContext, route }
   const user = await currentSessionUser(accountContext);
   if (!user) return json({ ok: false, error: "로그인 후 AI 기능을 이용할 수 있어요.", code: "AUTH_REQUIRED" }, 401);
 
-  const userPlan = resolveUserPlan(user);
+  let userPlan;
+  try {
+    userPlan = await resolveAccountPlan(env, user);
+  } catch {
+    return json({ ok: false, error: "구독 상태를 확인할 수 없어요. 잠시 뒤에 다시 시도해 주세요.", code: "PLAN_UNAVAILABLE" }, 503);
+  }
   if (!allowsProOnlyFeature(userPlan)) return json({ ok: false, error: PRO_AI_MESSAGE, code: "PRO_ONLY_ACTION", plan: userPlan }, 403);
 
   if (env.AI_RATE_LIMITER) {
@@ -678,7 +684,7 @@ async function handleFetch(request, env) {
         // 원장이 없으면 폐지된 KV 레코드를 읽지 않고 degraded 상태를 그대로 내보낸다
         // (unavailableUsage 주석 참고). 화면은 잔량을 감추고 플랜 판정만 쓴다.
         return json(await readLedgerUsage(createEnergyLedgerClient(env), user.id, {
-          plan: resolveUserPlan(user),
+          plan: await resolveAccountPlan(env, user),
           trial: describeTrial(user),
           paywallEnabled: isHardPaywallEnabled(env),
         }));

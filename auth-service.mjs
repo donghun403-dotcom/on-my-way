@@ -5,6 +5,7 @@ import { createBillingLedger, fingerprint } from "./billing-ledger.mjs";
 import {
   createEntitlementStore,
   googlePlayConfig,
+  hasEntitlementAccess,
   parseRtdnEnvelope,
   processGoogleRtdn,
   publicEntitlement,
@@ -310,6 +311,17 @@ function safeRedirectPath(value) {
   } catch {
     return "/app.html";
   }
+}
+
+export async function resolveAccountPlan(env, user) {
+  const plan = resolveEffectivePlan(user);
+  if (!user || plan === "pro" || !env.GOOGLE_PLAY_PACKAGE_NAME) return plan;
+  const rows = await entitlementStore(env).subscriptionStates(user.id, "pro_monthly");
+  return rows.some((row) => hasEntitlementAccess({ state: row.state, expiresAt: row.expires_at })) ? "pro" : "free";
+}
+
+async function publicSessionUser(env, user) {
+  return user ? { ...publicUser(user), plan: await resolveAccountPlan(env, user) } : null;
 }
 
 function publicUser(user) {
@@ -1031,7 +1043,7 @@ export async function handleAccountApi(ctx) {
 
   if ((path === "/api/auth/me" || path === "/api/auth/session") && method === "GET") {
     const user = await currentSessionUser(ctx);
-    return { status: 200, json: { user: publicUser(user) } };
+    return { status: 200, json: { user: await publicSessionUser(ctx.env, user) } };
   }
 
   if (path === "/api/auth/logout" && method === "POST") {
@@ -1226,7 +1238,7 @@ export async function handleAccountApi(ctx) {
      토스와 진실의 소유자가 반대다(docs/entitlement-schema-draft.md §0) — 결제를
      스토어가 시작·갱신하고 우리는 통보를 검증해 사본을 맞춘다. 두 라우트 모두
      GOOGLE_* 구성이 없으면 503으로 닫혀 있어, 콘솔 승인 전의 배포에서는 아무
-     동작도 하지 않는다. user.plan·크레딧 지급과는 아직 연결하지 않는다(초안 §6). */
+     동작도 하지 않는다. 웹은 검증된 스토어 상태를 조회해 같은 계정의 Pro 권한을 결정한다. */
 
   if (path === "/api/billing/google/rtdn" && method === "POST") {
     /* Pub/Sub push 인증: 엔드포인트 URL에 심은 공유 토큰을 상수 시간으로 비교한다.
@@ -1319,13 +1331,13 @@ export async function handleAccountApi(ctx) {
   if (path === "/api/billing/status" && method === "GET") {
     const user = await currentSessionUser(ctx);
     if (!user) return { status: 401, json: { error: "로그인 후 이용할 수 있어요." } };
-    if (!billingConfig(ctx.env).enabled) return { status: 200, json: { user: publicUser(user), pending: false } };
+    if (!billingConfig(ctx.env).enabled) return { status: 200, json: { user: await publicSessionUser(ctx.env, user), pending: false } };
     const ledger = billingLedger(ctx.env);
     const order = user.pendingOrderId
       ? await ledger.getPaymentOrder(user.pendingOrderId)
       : await ledger.getOpenInitialOrder(user.id);
     if (!order || order.userId !== user.id || order.customerKey !== user.customerKey) {
-      return { status: 200, json: { user: publicUser(user), pending: false } };
+      return { status: 200, json: { user: await publicSessionUser(ctx.env, user), pending: false } };
     }
     const result = order.status === "succeeded"
       ? { status: "succeeded", payment: { status: "DONE", type: "BILLING", totalAmount: order.amount, orderId: order.orderId, paymentKey: order.paymentKey, approvedAt: new Date(order.completedAt).toISOString() } }
@@ -1345,7 +1357,7 @@ export async function handleAccountApi(ctx) {
       user.subscriptionStatus = "payment_failed";
       await store(ctx).putUser(user);
     }
-    return { status: 200, json: { user: publicUser(user), pending: !["succeeded", "failed", "cancelled"].includes(result.status) } };
+    return { status: 200, json: { user: await publicSessionUser(ctx.env, user), pending: !["succeeded", "failed", "cancelled"].includes(result.status) } };
   }
 
   if (path === "/api/billing/activate" && method === "POST") {
@@ -1358,7 +1370,7 @@ export async function handleAccountApi(ctx) {
     if (!authKey || !customerKey || customerKey !== user.customerKey) return { status: 400, json: { error: "자동결제 인증 정보가 올바르지 않습니다." } };
     if (!billingConfig(ctx.env).enabled) return { status: 503, json: { error: "결제 운영 승인이 완료되지 않았습니다." } };
     if (user.subscriptionStatus === "active" && user.billingKey) return { status: 200, json: { user: publicUser(user), alreadyActive: true } };
-    if (resolveEffectivePlan(user) === "pro" && !user.billingKey) return { status: 200, json: { user: publicUser(user), alreadyActive: true } };
+    if (!user.billingKey && await resolveAccountPlan(ctx.env, user) === "pro") return { status: 200, json: { user: { ...publicUser(user), plan: "pro" }, alreadyActive: true } };
     if (user.pendingRenewalOrderId) return { status: 409, json: { error: "정기결제 결과를 확인하고 있습니다. 새 구독을 시작하기 전에 고객지원에 문의해 주세요.", code: "PAYMENT_RESULT_UNKNOWN" } };
     const ledger = billingLedger(ctx.env);
     const amount = PLAN_CONFIG.pro.priceKRW;
