@@ -49,10 +49,14 @@ test("쓰다듬기 보상과 성장 details의 기존 관계 데이터를 유지
   await page.locator("#touchCompanion").click();
   expect((await readStored(page, "omwCompanionState")).xp).toBe(5);
 
-  await page.locator("#matePanel > summary").click();
   await expect(page.locator("#matePanel")).toHaveAttribute("open", "");
   await expect(page.locator("#journeyMapCard")).toBeVisible();
   await expect(page.locator("#journeyMap .journey-stop")).toHaveCount(5);
+  const growthToggle = page.locator("#matePanel > summary");
+  await growthToggle.click();
+  await expect(page.locator("#journeyMapCard")).toBeHidden();
+  await growthToggle.click();
+  await expect(page.locator("#journeyMapCard")).toBeVisible();
   diagnostics.expectClean();
 });
 
