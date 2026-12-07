@@ -99,7 +99,8 @@
   else standalone.addListener(renderButtons);
   window.addEventListener("pageshow", renderButtons);
   renderButtons();
-  if (window.isSecureContext && "serviceWorker" in navigator) {
+  // Safari installs from Share Sheet using the manifest alone.
+  if (window.isSecureContext && "onbeforeinstallprompt" in window && "serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => { /* Manual installation stays available. */ });
   }
 })();

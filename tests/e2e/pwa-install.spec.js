@@ -42,6 +42,11 @@ test("다이어리 메뉴에서 iOS 인앱 브라우저용 홈 화면 추가 안
   await dialog.getByRole("button", { name: "닫기" }).click();
   await expect(dialog).toBeHidden();
   await expect(button).toBeVisible();
+  const extraWorker = await page.evaluate(async () => {
+    if ("onbeforeinstallprompt" in window || !navigator.serviceWorker) return false;
+    return Boolean(await navigator.serviceWorker.getRegistration());
+  });
+  expect(extraWorker).toBe(false);
 });
 
 test("홈과 다이어리의 설치 정보가 같고 설치된 앱에서는 버튼을 숨긴다", async ({ page, request }) => {
