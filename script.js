@@ -6824,11 +6824,18 @@ const diaryPatterns = ["grid", "dots", "plain"];
 function stationeryChoice() {
   return document.querySelector('#diaryStationery input:checked')?.value || "ruled";
 }
+function canUseDiaryStationery() {
+  return Boolean(authUiState.user && planHasFeature("diaryStationery"));
+}
 function renderStationeryAccess() {
   const hint = document.getElementById("diaryStationeryHint");
   if (!hint) return;
-  const pro = Boolean(authUiState.user && planHasFeature("diaryStationery"));
+  const pro = canUseDiaryStationery();
   for (const radio of stationeryChoices) radio.disabled = radio.value !== "ruled" && !pro;
+  for (const button of document.querySelectorAll("#diarySupplyChoices button, #diaryPhotoFrame option[value]:not([value=''])")) button.disabled = !pro;
+  document.querySelector("#diarySupplyHint").textContent = pro
+    ? "골라서 붙인 뒤 종이 위에서 위치와 각도를 바꿔 보세요."
+    : "Pro에서 테이프와 그림 우표를 종이에 붙일 수 있어요.";
   hint.textContent = pro ? "이 날짜에 쓸 무늬를 고르고 기록을 저장하세요." :
     "계절 삽화와 종이 색은 무료예요. Pro에서는 날짜마다 속지 무늬도 고를 수 있어요.";
 }
@@ -6837,6 +6844,7 @@ const diaryExtras = document.querySelector("#diaryExtras");
 const diaryStickerPreview = document.querySelector("#diaryStickerPreview");
 const diaryPaperSurface = document.querySelector("#diaryPaperSurface");
 const diaryPlacementTools = document.querySelector("#diaryPlacementTools");
+const diaryPhotoFrame = document.querySelector("#diaryPhotoFrame");
 const diaryPlacementHint = document.querySelector("#diaryPlacementHint");
 const maxDiaryStickers = 12;
 let diaryLayout = [];
@@ -6850,6 +6858,11 @@ const diaryStickers = {
   sleepy: "졸려요", rest: "쉬어 가기", hungry: "배고파요", curious: "궁금함", down: "풀이 죽었어요",
   glad: "반가움", comfort: "위로",
 };
+const diarySupplies = {
+  "supply-leaf": "새잎 테이프", "supply-rose": "장밋빛 체크 테이프", "supply-night": "별밤 테이프",
+  "supply-spring": "벚꽃 우표", "supply-autumn": "낙엽 우표",
+};
+const diaryFrames = ["instant", "album"];
 const diarySymbolStickers = {
   "🌱": "작은 시작", "⭐": "해냈다", "🌷": "나를 돌봄", "☕": "쉬어 가기", "🎯": "목표에 한 걸음",
 };
@@ -6931,12 +6944,21 @@ function decorateDiary(element, memory, date = memoryDateKey(memory)) {
 }
 function diaryStickerLabel(value) {
   if (typeof value !== "string") return "";
+  if (Object.hasOwn(diarySupplies, value)) return diarySupplies[value];
   if (Object.hasOwn(diaryStickers, value)) return diaryStickers[value];
   return Object.hasOwn(diarySymbolStickers, value) ? diarySymbolStickers[value] : "";
 }
 function createDiarySticker(value) {
   const label = diaryStickerLabel(value);
   if (!label) return null;
+  if (Object.hasOwn(diarySupplies, value)) {
+    const supply = document.createElement("span");
+    supply.className = "diary-supply";
+    supply.dataset.supply = value;
+    supply.setAttribute("role", "img");
+    supply.setAttribute("aria-label", label);
+    return supply;
+  }
   if (Object.hasOwn(diarySymbolStickers, value)) {
     const symbol = document.createElement("span");
     symbol.className = "diary-sticker-symbol";
@@ -6973,6 +6995,7 @@ function normalizeDiaryLayout(memory) {
     else photoCount += 1;
     pieces.push({
       id: piece.id, ...(sticker ? { sticker } : { photo: true }),
+      ...(!sticker && diaryFrames.includes(piece.frame) ? { frame: piece.frame } : {}),
       x: boundedDiaryNumber(piece.x, 0, 100, 96),
       y: boundedDiaryNumber(piece.y, 0, 100, 96),
       size: boundedDiaryNumber(piece.size, 10, 50, sticker ? 18 : 24),
@@ -7001,7 +7024,7 @@ function createDiaryPiece(sticker, id = crypto.randomUUID(), photoIndex = 0) {
     id, ...(sticker ? { sticker } : { photo: true }),
     x: sticker ? 96 - (defaultIndex % 4) * 22 : 4 + defaultIndex * 32,
     y: sticker ? 96 - Math.floor(defaultIndex / 4) * 26 : 66,
-    size: sticker ? 18 : 24, angle: 0,
+    size: Object.hasOwn(diarySupplies, sticker) ? 30 : sticker ? 18 : 24, angle: 0,
   };
 }
 
@@ -7043,6 +7066,9 @@ function clearDiaryDrag(keep = false) {
 function selectDiaryPiece(id = "") {
   selectedDiaryPiece = id;
   diaryPlacementTools.hidden = !id;
+  const photo = id && diaryPieceFor(id);
+  document.querySelector("#diaryFrameControl").hidden = !photo?.photo;
+  diaryPhotoFrame.value = photo?.frame || "";
   for (const button of diaryStickerPreview.children) {
     button.setAttribute("aria-pressed", String(button.dataset.diaryPiece === id));
   }
@@ -7073,6 +7099,14 @@ function renderDiaryLayout() {
       graphic.src = photo.url;
       graphic.alt = photo.label;
       button.classList.add("diary-placement-photo");
+      if (piece.frame) {
+        graphic.draggable = false;
+        const frame = document.createElement("span");
+        frame.className = "diary-framed-photo";
+        frame.dataset.frame = piece.frame;
+        frame.append(graphic);
+        graphic = frame;
+      }
     } else {
       graphic = createDiarySticker(piece.sticker);
     }
@@ -9111,6 +9145,8 @@ function showGoalEditor(mode, value = "") {
 function renderGoalTasks(plan, state) {
   const identity = getExecutionPlanIdentity(plan);
   const form = document.querySelector("#goalTaskForm");
+  document.querySelector("#openPlanReset").hidden = !(plan.goal || state.diaryGoal
+    || Object.values(state.diaryTasksByDate).some((tasks) => tasks.length));
   if (form.dataset.identity !== identity || form.dataset.scope !== diaryScope()) {
     form.reset();
     form.dataset.scope = diaryScope();
@@ -10787,7 +10823,8 @@ function openDiaryExtras() {
 if (diaryExtras) {
   const choices = document.querySelector("#diaryStickerChoices");
   const more = document.querySelector("#diaryExtraStickerChoices");
-  const allStickers = [...Object.entries(diaryStickers), ...Object.entries(diarySymbolStickers)];
+  const supplies = document.querySelector("#diarySupplyChoices");
+  const allStickers = [...Object.entries(diaryStickers), ...Object.entries(diarySymbolStickers), ...Object.entries(diarySupplies)];
   allStickers.forEach(([key, label], index) => {
     const button = document.createElement("button");
     button.type = "button";
@@ -10797,7 +10834,12 @@ if (diaryExtras) {
     const text = document.createElement("span");
     text.textContent = label;
     button.append(graphic, text);
-    (index < 6 ? choices : more).append(button);
+    if (Object.hasOwn(diarySupplies, key)) {
+      button.disabled = !canUseDiaryStationery();
+      supplies.append(button);
+    } else {
+      (index < 6 ? choices : more).append(button);
+    }
   });
   const opener = document.querySelector("#diaryOpenExtras");
   const stickerStatus = document.querySelector("#diaryStickerStatus");
@@ -10812,6 +10854,7 @@ if (diaryExtras) {
   diaryExtras.addEventListener("click", (event) => {
     const button = event.target.closest("[data-diary-sticker]");
     if (!button || memoryForm.dataset.draftKey !== diaryDraftKey()) return;
+    if (Object.hasOwn(diarySupplies, button.dataset.diarySticker) && !canUseDiaryStationery()) return;
     if (diaryLayout.filter((piece) => piece.sticker).length >= maxDiaryStickers) {
       stickerStatus.textContent = `한 날짜에 스티커는 ${maxDiaryStickers}장까지 붙일 수 있어요.`;
       return;
@@ -10947,6 +10990,17 @@ diaryPlacementTools?.addEventListener("click", async (event) => {
     saveDiaryPiece({ ...piece, angle: wrapDiaryAngle(angle) });
   }
 });
+diaryPhotoFrame?.addEventListener("change", () => {
+  if (memoryForm.dataset.draftKey !== diaryDraftKey()) return;
+  const piece = diaryPieceFor(selectedDiaryPiece);
+  if (!piece?.photo) return;
+  const frame = diaryPhotoFrame.value;
+  if (frame && (!diaryFrames.includes(frame) || !canUseDiaryStationery())) return;
+  const updated = { ...piece };
+  if (frame) updated.frame = frame;
+  else delete updated.frame;
+  saveDiaryPiece(updated);
+});
 memoryNote?.addEventListener("focus", () => selectDiaryPiece());
 
 memoryForm?.addEventListener("input", captureDiaryDraft);
@@ -10983,7 +11037,10 @@ memoryForm?.addEventListener("submit", (event) => {
   // A saved design remains editable after a downgrade. Only Pro can apply a new one.
   const choice = stationeryChoice();
   if (choice === "ruled") delete memory.stationery;
-  else if (diaryPatterns.includes(choice) && authUiState.user && planHasFeature("diaryStationery")) memory.stationery = choice;
+  else if (diaryPatterns.includes(choice) && canUseDiaryStationery()) memory.stationery = choice;
+  if (!canUseDiaryStationery() && pricingPolicy?.keepOwnedDiaryDecorations) {
+    memory.decorations = pricingPolicy.keepOwnedDiaryDecorations(memory.decorations, existing?.decorations);
+  }
   delete memory.sticker;
   if (window.DiaryInk) {
     const ink = window.DiaryInk.get();
@@ -12058,7 +12115,7 @@ function retainPreviousPlanDays({ plan, schedule, state }) {
     day.tasks.forEach((task, index) => {
       if (date >= today && !checks[index] && !task.custom) return;
       const tasks = state.diaryTasksByDate[date] ||= [];
-      tasks.push({ id: crypto.randomUUID(), text: task.text, time: task.time, done: Boolean(checks[index]) });
+      tasks.push({ id: crypto.randomUUID(), goalIdentity: getExecutionPlanIdentity(plan), text: task.text, time: task.time, done: Boolean(checks[index]) });
     });
   }
 }
@@ -12074,6 +12131,74 @@ function startGoalEditor(mode) {
 
 document.querySelector("#editActiveGoalButton")?.addEventListener("click", () => startGoalEditor("edit"));
 document.querySelector("#startNewGoalButton")?.addEventListener("click", () => startGoalEditor("new"));
+const planResetDialog = document.querySelector("#planResetDialog");
+document.querySelector("#openPlanReset")?.addEventListener("click", () => {
+  const plan = readExecutionPlan();
+  planResetDialog.dataset.scope = diaryScope();
+  planResetDialog.dataset.identity = getExecutionPlanIdentity(plan);
+  document.querySelector("#planResetSummary").textContent = plan.goal
+    ? "현재 목표 ‘" + plan.goal + "’와 이전 목표의 일정을 정리해요."
+    : "다이어리에 남아 있는 이전 목표와 일정을 정리해요.";
+  document.querySelector("#resetDiaryTasks").checked = false;
+  planResetDialog.showModal();
+});
+document.querySelector("#cancelPlanReset")?.addEventListener("click", () => planResetDialog.close());
+document.querySelector("#confirmPlanReset")?.addEventListener("click", async () => {
+  const scope = diaryScope();
+  const status = document.querySelector("#diaryGoalStatus");
+  planResetDialog.close();
+  if (scope !== planResetDialog.dataset.scope || getExecutionPlanIdentity(readExecutionPlan()) !== planResetDialog.dataset.identity) {
+    renderExecutionPage(getPlanBundle());
+    status.textContent = "계정이나 목표가 바뀌었어요. 현재 목표를 확인해 주세요.";
+    return;
+  }
+  const state = getExecutionState();
+  const keepPersonalTasks = !document.querySelector("#resetDiaryTasks").checked;
+  const diaryTasksByDate = {};
+  if (keepPersonalTasks) {
+    for (const [date, tasks] of Object.entries(state.diaryTasksByDate)) {
+      const personal = tasks.filter((task) => !task.goalIdentity);
+      if (personal.length) diaryTasksByDate[date] = personal;
+    }
+  }
+  const oldPlan = localStorage.getItem("omwExecutionPlan");
+  try {
+    localStorage.removeItem("omwExecutionPlan");
+    savePlanBundleState({
+      dailyMemories: state.dailyMemories, diaryHasPhotos: state.diaryHasPhotos, diaryTasksByDate,
+      completedLog: state.completedLog, ollieGrowthState: state.ollieGrowthState, lastSeenDate: state.lastSeenDate,
+    });
+  } catch (error) {
+    if (oldPlan !== null) localStorage.setItem("omwExecutionPlan", oldPlan);
+    status.textContent = error.message || "계획을 비우지 못했어요. 다시 시도해 주세요.";
+    return;
+  }
+  clearManualPlanHandoff();
+  if (readManualPlanAuthIntent()) clearPendingFullPlanAuthIntent();
+  const personalFocusKeys = new Set(Object.entries(diaryTasksByDate)
+    .flatMap(([date, tasks]) => tasks.map((task) => "diary:" + date + ":" + task.id)));
+  if (!personalFocusKeys.has(focusSession.taskKey)) {
+    clearFocusTimerInterval();
+    focusSession = { taskKey: "", status: "idle", durationSeconds: 900, remainingSeconds: 900, endAt: null };
+  }
+  if (!personalFocusKeys.has(readStorageObject(focusSessionKey, {})?.taskKey)) localStorage.removeItem(focusSessionKey);
+  revisionDetailDraftLoaded = false;
+  selectPlanPage("goal");
+  renderExecutionPage(getPlanBundle());
+  showGoalEditor("first");
+  status.textContent = "계획을 비웠어요. 새 목표를 적어보세요.";
+  document.querySelector("#diaryGoalInput").focus();
+  if (authUiState.user) {
+    const result = await saveAccountStateToServer({ timeoutMs: 8000 });
+    if (scope !== diaryScope()) return;
+    if (result === ACCOUNT_SYNC_RESULT.CONFLICT_APPLIED) {
+      renderExecutionPage(getPlanBundle());
+      status.textContent = "다른 기기의 변경사항을 불러왔어요. 현재 계획을 확인하고 다시 비워 주세요.";
+    } else if (result === ACCOUNT_SYNC_RESULT.FAILED && !readExecutionPlan().goal) {
+      status.textContent = "이 기기의 계획을 비웠어요. 연결되면 계정에 동기화해요.";
+    }
+  }
+});
 document.querySelector("#goalCancelButton")?.addEventListener("click", () => {
   showGoalEditor("");
   document.querySelector("#editActiveGoalButton").focus();

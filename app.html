@@ -255,6 +255,7 @@
             </details>
             <button type="button" class="plan-section-link" data-plan-page-link="schedule">실천 계획 보기</button>
           </section>
+          <button type="button" class="plan-section-link" id="openPlanReset" aria-haspopup="dialog" aria-controls="planResetDialog" hidden>이전 계획 비우고 새로 시작</button>
           <section class="execution-card diary-goal-card" id="goalEditorCard" aria-labelledby="diaryGoalTitle">
             <form id="diaryGoalForm">
               <h2 id="diaryGoalTitle"><label for="diaryGoalInput">목표 설정</label></h2>
@@ -279,6 +280,18 @@
             <ul id="goalTaskList" class="goal-task-list" aria-label="이 목표에 추가한 할 일"></ul>
           </section>
           <a class="plan-section-link" id="diaryPlanBuildLink" href="index.html?from=diary#designFlow">올리와 자세한 계획 만들기</a>
+          <dialog class="diary-extras plan-reset-dialog" id="planResetDialog" aria-labelledby="planResetTitle" aria-describedby="planResetSummary">
+            <h2 id="planResetTitle">이전 계획을 비울까요?</h2>
+            <p id="planResetSummary"></p>
+            <p>목표와 연결된 할 일, 반복 일정, 조정 중인 계획을 지웁니다. 써 둔 일기와 사진, 지난 실천 기록은 보관해요.</p>
+            <label><input type="checkbox" id="resetDiaryTasks" /> 다이어리에 따로 적은 할 일도 모두 지우기</label>
+            <p>이전 버전에서 출처 없이 저장된 일정까지 비우려면 위 항목을 선택하세요.</p>
+            <p>지운 일정은 복구할 수 없어요.</p>
+            <div class="goal-actions">
+              <button type="button" id="cancelPlanReset" autofocus>취소</button>
+              <button type="button" id="confirmPlanReset">계획 비우기</button>
+            </div>
+          </dialog>
         </section>
 
         <section id="planSchedulePanel" aria-label="실천 계획" data-plan-panel="schedule" hidden>
@@ -762,6 +775,13 @@
               <button type="button" data-placement-action="left" aria-label="왼쪽으로 돌리기">↶</button>
               <button type="button" data-placement-action="right" aria-label="오른쪽으로 돌리기">↷</button>
               <button type="button" data-placement-action="remove" aria-label="선택한 꾸미기 제거">제거</button>
+              <label class="diary-frame-control" id="diaryFrameControl" hidden>사진 테두리
+                <select id="diaryPhotoFrame">
+                  <option value="">기본</option>
+                  <option value="instant" disabled>즉석사진 · Pro</option>
+                  <option value="album" disabled>앨범 모서리 · Pro</option>
+                </select>
+              </label>
             </div>
             <div class="diary-writing-actions">
               <button id="diaryPenMode" type="button" aria-pressed="false" aria-controls="diaryInkCanvas diaryInkTools">손글씨</button>
@@ -797,6 +817,11 @@
                 </fieldset>
                 <p id="diaryStationeryHint">계절 삽화와 종이 색은 무료예요. Pro에서는 날짜마다 속지 무늬도 고를 수 있어요.</p>
               </details>
+              <details class="diary-extra-group stationery-picker" id="diarySupplyKit">
+                <summary>문구 상자 <small>Pro</small></summary>
+                <p id="diarySupplyHint">Pro에서 테이프와 그림 우표를 종이에 붙일 수 있어요.</p>
+                <div id="diarySupplyChoices" class="diary-sticker-grid diary-supply-choices" role="group" aria-label="마스킹 테이프와 그림 우표"></div>
+              </details>
               <details class="diary-extra-group" id="diaryMoodOptions">
                 <summary>기분 적기</summary>
               <fieldset class="memory-mood-picker">
@@ -817,6 +842,7 @@
               <details class="diary-extra-group diary-photos" id="diaryPhotoOptions">
                 <summary id="diaryPhotosTitle">사진으로 남기기</summary>
                 <p id="diaryPhotoNotice">종이에 붙인 사진도 옮기고 크기와 각도를 바꿀 수 있어요. 사진은 이 브라우저에 저장돼요. 하루 3장 · JPG, PNG, WebP · 장당 10MB 이하.</p>
+                <p>Pro에서는 종이에 붙인 사진을 눌러 테두리도 바꿀 수 있어요.</p>
                 <label class="diary-photo-picker">사진 추가<input id="diaryPhotoInput" type="file" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="diaryPhotoNotice diaryPhotoStatus" /></label>
                 <p id="diaryPhotoStatus" role="status" aria-live="polite"></p>
                 <div id="diaryPhotoList" class="diary-photo-list"></div>

@@ -139,6 +139,53 @@ test("내 목표를 직접 시작하고 날짜별 할 일 체크를 계획과 �
   await expect(row.getByRole("checkbox")).not.toBeChecked();
 });
 
+test("계획 비우기는 취소할 수 있고 새 목표에 지난 일정이 겹치지 않는다", async ({ page }) => {
+  const account = await mockAccountExperience(page, { user: { id: "usr_reset", name: "계획", provider: "google", plan: "free" } });
+  await page.addInitScript((date) => {
+    if (sessionStorage.getItem("seeded-reset")) return;
+    localStorage.setItem("omwExecutionPlan", JSON.stringify({ goal: "운동 목표", planId: "current", planStartDate: date,
+      period: 7, firstAction: "10분 걷기" }));
+    localStorage.setItem("omwExecutionState", JSON.stringify({
+      dailyMemories: [{ id: date, diaryDate: date, note: "계획을 바꾸어도 간직할 일기" }],
+      diaryTasksByDate: { [date]: [
+        { id: "personal", text: "가족에게 전화", done: true },
+        { id: "older", goalIdentity: "id:previous", text: "지난 책 읽기" },
+        { id: "current-task", goalIdentity: "id:current", text: "운동장 가기" },
+      ] },
+    }));
+    sessionStorage.setItem("seeded-reset", "true");
+  }, today);
+  await page.goto("/app.html?tab=plan");
+  await waitForAppReady(page);
+  await page.locator("#planOpenGoal").click();
+  await page.locator("#openPlanReset").click();
+  await expect(page.getByRole("dialog", { name: "이전 계획을 비울까요?" })).toContainText("운동 목표");
+  await page.locator("#cancelPlanReset").click();
+  await expect(page.locator("#goalTaskList")).toContainText("운동장 가기");
+  await page.locator("#openPlanReset").click();
+  await expect(page.locator("#resetDiaryTasks")).not.toBeChecked();
+  await page.locator("#confirmPlanReset").click();
+  await expect(page.locator("#diaryGoalInput")).toHaveValue("");
+  await expect.poll(() => Boolean(account.accountState.omwExecutionState) && !account.accountState.omwExecutionPlan).toBe(true);
+  await page.locator("#diaryGoalInput").fill("새 목표");
+  await page.locator("#goalSaveButton").click();
+  await expect(page.locator("#goalTaskList li")).toHaveCount(0);
+  await page.reload();
+  await waitForAppReady(page);
+  await page.locator("#tab-memory").click();
+  await expect(page.locator("#calendarDayDetailList li")).toHaveCount(1);
+  await expect(page.locator("#calendarDayDetailList input[type=checkbox]")).toBeChecked();
+  await expect(page.locator("#memoryNote")).toHaveValue("계획을 바꾸어도 간직할 일기");
+  await page.locator("#tab-plan").click();
+  await page.locator("#planOpenGoal").click();
+  await page.locator("#openPlanReset").click();
+  await page.locator("#resetDiaryTasks").check();
+  await page.locator("#confirmPlanReset").click();
+  await page.locator("#tab-memory").click();
+  await expect(page.locator("#calendarDayDetailList input[type=checkbox]")).toHaveCount(0);
+  await expect(page.locator("#memoryNote")).toHaveValue("계획을 바꾸어도 간직할 일기");
+});
+
 test("기존 목표 이름을 바꿔도 과거 실천과 일정의 식별자는 유지된다", async ({ page }) => {
   await mockAccountExperience(page);
   await page.goto("/app.html");

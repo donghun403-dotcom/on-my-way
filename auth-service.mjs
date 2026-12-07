@@ -1,6 +1,6 @@
 import { adminActorSource, createAdminAuditStore } from "./admin-audit.mjs";
 import { ensureAiTrialAbuseMarker, getAiCreditUsage, withAiCreditUserLock } from "./ai-credits-service.mjs";
-import { PAYMENT_FAILURE_GRACE_MS, PLAN_CONFIG, resolveEffectivePlan } from "./plan-policy.mjs";
+import { PAYMENT_FAILURE_GRACE_MS, PLAN_CONFIG, keepOwnedDiaryDecorations, resolveEffectivePlan } from "./plan-policy.mjs";
 import { createBillingLedger, fingerprint } from "./billing-ledger.mjs";
 import {
   createEntitlementStore,
@@ -123,10 +123,10 @@ function normalizeSyncedAppState(input) {
   return state;
 }
 
-// A downgrade keeps the print already saved on each day's page. Both diary formats are still in use.
+// Both diary formats can contain a page that was decorated before the subscription ended.
 function keepSavedStationery(snapshot, previous) {
   const raw = snapshot.omwExecutionState;
-  if (!raw || !raw.includes("stationery")) return;
+  if (!raw) return;
   let next;
   let prior;
   try { next = JSON.parse(raw); } catch { return; }
@@ -135,16 +135,25 @@ function keepSavedStationery(snapshot, previous) {
     return [state?.dailyMemories, state?.completionLedger?.m].filter(Array.isArray).flat();
   }
   const key = (page) => JSON.stringify([page.id, page.diaryDate || page.id]);
-  const saved = new Map(pages(prior).filter((page) => page?.id && typeof page.stationery === "string")
-    .map((page) => [key(page), page.stationery]));
+  const saved = new Map(pages(prior).filter((page) => page?.id).map((page) => [key(page), page]));
   let changed = false;
   for (const page of pages(next)) {
-    if (!page || typeof page !== "object" || !Object.hasOwn(page, "stationery")) continue;
+    if (!page || typeof page !== "object") continue;
     const existing = saved.get(key(page));
-    if (existing === page.stationery) continue;
-    if (existing) page.stationery = existing;
-    else delete page.stationery;
-    changed = true;
+    if (Object.hasOwn(page, "stationery") && existing?.stationery !== page.stationery) {
+      if (existing?.stationery) page.stationery = existing.stationery;
+      else delete page.stationery;
+      changed = true;
+    }
+    const pieces = keepOwnedDiaryDecorations(page.decorations, existing?.decorations);
+    if (pieces !== page.decorations) {
+      page.decorations = pieces;
+      changed = true;
+    }
+    if (typeof page.sticker === "string" && page.sticker.startsWith("supply-") && page.sticker !== existing?.sticker) {
+      delete page.sticker;
+      changed = true;
+    }
   }
   if (changed) snapshot.omwExecutionState = JSON.stringify(next);
 }

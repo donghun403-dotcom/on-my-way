@@ -1603,18 +1603,24 @@ test("Pro 속지는 신규 적용만 구독이 필요하고 기존 날짜의 글
     revision = result.json.revision;
     return JSON.parse((await store.getAppState(user.id)).state.omwExecutionState);
   }
-  const first = { id: "2027-04-12", diaryDate: "2027-04-12", note: "꽃잎", paper: "rose", stationery: "grid" };
+  const tape = { id: "tape", sticker: "supply-leaf", x: 40 };
+  const picture = { id: "portrait", photo: true, frame: "album" };
+  const first = { id: "2027-04-12", diaryDate: "2027-04-12", note: "꽃잎", paper: "rose", stationery: "grid", decorations: [tape, picture] };
   const free = await save({ dailyMemories: [first] });
   assert.equal(free.dailyMemories[0].stationery, undefined);
   assert.equal(free.dailyMemories[0].paper, "rose");
+  assert.deepEqual(free.dailyMemories[0].decorations, [{ id: "portrait", photo: true }]);
   await store.putUser({ ...user, plan: "pro", subscriptionStatus: "complimentary" });
-  assert.equal((await save({ dailyMemories: [first] })).dailyMemories[0].stationery, "grid");
+  assert.deepEqual((await save({ dailyMemories: [first] })).dailyMemories[0], first);
   await store.putUser({ ...user, plan: "free" });
   const second = { ...first, id: "2027-04-13", diaryDate: "2027-04-13" };
-  const downgraded = await save({ completionLedger: { m: [{ ...first, note: "다시 쓴 글", stationery: "dots" }, second] } });
+  const changed = [{ ...tape, x: 20 }, tape, { ...tape, id: "copy" }, { ...picture, frame: "instant" }];
+  const downgraded = await save({ completionLedger: { m: [{ ...first, note: "다시 쓴 글", stationery: "dots", decorations: changed }, second] } });
   assert.equal(downgraded.completionLedger.m[0].stationery, "grid");
   assert.equal(downgraded.completionLedger.m[0].note, "다시 쓴 글");
   assert.equal(downgraded.completionLedger.m[1].stationery, undefined);
+  assert.deepEqual(downgraded.completionLedger.m[0].decorations, [{ ...tape, x: 20 }, picture]);
+  assert.deepEqual(downgraded.completionLedger.m[1].decorations, [{ id: "portrait", photo: true }]);
 });
 
 test("회원 앱 상태는 허용된 키만 동기화하고 revision 충돌과 탈퇴 삭제를 처리한다", async () => {

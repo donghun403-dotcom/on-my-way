@@ -2,6 +2,34 @@ export const CREDIT_POLICY_VERSION = "2026-12-07.v1";
 export const POLICY_VERSION = CREDIT_POLICY_VERSION;
 export const DEFAULT_TIME_ZONE = "Asia/Seoul";
 
+// A saved item belongs to one page. Its owner can still move or remove it after Pro ends.
+export function keepOwnedDiaryDecorations(pieces, previous) {
+  if (!Array.isArray(pieces)) return pieces;
+  const saved = new Map((Array.isArray(previous) ? previous : [])
+    .filter((piece) => typeof piece?.id === "string" && piece.id)
+    .map((piece) => [piece.id, piece]));
+  const result = [];
+  let changed = false;
+  for (const piece of pieces) {
+    const old = saved.get(piece?.id);
+    saved.delete(piece?.id);
+    if (typeof piece?.sticker === "string" && piece.sticker.startsWith("supply-") && old?.sticker !== piece.sticker) {
+      changed = true;
+      continue;
+    }
+    if (piece?.frame && (old?.photo !== true || !piece.photo || piece.frame !== old.frame)) {
+      const plain = { ...piece };
+      delete plain.frame;
+      if (piece.photo === true && old?.photo === true && old.frame) plain.frame = old.frame;
+      result.push(plain);
+      changed = true;
+    } else {
+      result.push(piece);
+    }
+  }
+  return changed ? result : pieces;
+}
+
 function deepFreeze(value) {
   if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
   for (const child of Object.values(value)) deepFreeze(child);
