@@ -113,8 +113,7 @@
     refresh();
   }
 
-  function point(event) {
-    const bounds = canvas.getBoundingClientRect();
+  function point(event, bounds) {
     return [
       Math.round(Math.max(0, Math.min(1000, (event.clientX - bounds.left) * 1000 / bounds.width))),
       Math.round(Math.max(0, Math.min(750, (event.clientY - bounds.top) * 750 / bounds.height))),
@@ -128,9 +127,9 @@
     return Math.hypot(x - ax - t * dx, y - ay - t * dy);
   }
 
-  function eraseAt([x, y]) {
+  function eraseAt([x, y], width) {
     // A six-pixel contact radius stays usable at both tablet and phone widths.
-    const tolerance = 6 * 1000 / canvas.getBoundingClientRect().width;
+    const tolerance = 6 * 1000 / width;
     for (let i = strokes.length - 1; i >= 0; i--) {
       const line = strokes[i];
       for (let j = 0; j < line.length; j += 2) {
@@ -167,23 +166,22 @@
   }
 
   function sample(event) {
+    const bounds = canvas.getBoundingClientRect();
     const coalesced = event.getCoalescedEvents?.() || [];
     for (const e of [...coalesced, event]) {
-      if (gesture.line) addPoint(gesture.line, point(e));
-      else eraseAt(point(e));
+      if (gesture.line) addPoint(gesture.line, point(e, bounds));
+      else eraseAt(point(e, bounds), bounds.width);
     }
     if (gesture.line) gesture.path.setAttribute("d", pathData(gesture.line));
-  }
-
-  function release(id) {
-    if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
   }
 
   function finish(discard = false) {
     if (!gesture) return;
     const action = gesture;
     gesture = null;
-    release(action.id);
+    if (action.pointerId != null && canvas.hasPointerCapture?.(action.pointerId)) {
+      canvas.releasePointerCapture(action.pointerId);
+    }
     if (discard) {
       strokes = action.previous;
       redraw();
@@ -200,37 +198,96 @@
     }
   }
 
-  canvas.addEventListener("pointerdown", (event) => {
-    if (!writing || gesture || !["pen", "mouse"].includes(event.pointerType) || event.button !== 0) return;
-    event.preventDefault();
+  function begin(contact) {
     if (!erasing && (strokes.length >= maxStrokes || usedPoints >= maxPoints)) {
       status.textContent = "이 페이지의 손글씨가 가득 찼어요. 기록을 저장하거나 획을 지워주세요.";
       return;
     }
-    try { canvas.setPointerCapture(event.pointerId); }
-    catch (error) { if (error.name !== "NotFoundError") throw error; }
-    gesture = { id: event.pointerId, previous: strokes };
+    gesture = { previous: strokes };
+    const bounds = canvas.getBoundingClientRect();
     if (erasing) {
-      eraseAt(point(event));
+      eraseAt(point(contact, bounds), bounds.width);
     } else {
-      gesture.line = point(event);
+      gesture.line = point(contact, bounds);
       gesture.path = makePath(gesture.line);
       canvas.append(gesture.path);
     }
+  }
+
+  canvas.addEventListener("pointerdown", (event) => {
+    if (!writing || !["pen", "mouse"].includes(event.pointerType) || event.button !== 0) return;
+    if (gesture && (gesture.touchId == null || gesture.pointerId != null || event.pointerType !== "pen")) return;
+    event.preventDefault();
+    if (!gesture) begin(event);
+    if (gesture) {
+      gesture.pointerId = event.pointerId;
+      gesture.pointerType = event.pointerType;
+      try { canvas.setPointerCapture?.(event.pointerId); }
+      catch (error) { if (error.name !== "NotFoundError") throw error; }
+    }
   });
+  function ownsPointer(event) {
+    return gesture?.pointerId === event.pointerId;
+  }
   canvas.addEventListener("pointermove", (event) => {
-    if (!gesture || gesture.id !== event.pointerId) return;
+    if (!ownsPointer(event)) return;
     sample(event);
+    gesture.lastMove = "pointer";
+    gesture.pointerTime = performance.now();
   });
   canvas.addEventListener("pointerup", (event) => {
-    if (!gesture || gesture.id !== event.pointerId) return;
-    sample(event);
+    if (!ownsPointer(event)) return;
+    if (gesture.lastMove !== "touch") sample(event);
     finish();
   });
   for (const type of ["pointercancel", "lostpointercapture"]) {
     canvas.addEventListener(type, (event) => {
-      if (gesture?.id === event.pointerId) finish(true);
+      if (type === "lostpointercapture" && event.target !== canvas) return;
+      if (!ownsPointer(event)) return;
+      gesture.pointerId = null;
+      if (gesture.touchId != null) return;
+      if (gesture.pointerType === "pen") {
+        // WebKit may cancel pointer capture before dispatching the matching stylus touchstart.
+        const interrupted = gesture;
+        setTimeout(() => {
+          if (gesture === interrupted && gesture.touchId == null) finish();
+        }, 0);
+      } else {
+        finish();
+      }
     });
+  }
+
+  // WebKit can expose Pencil as a stylus Touch, sometimes alongside Pointer Events.
+  // The two streams can share a contact without sharing moves or the final coordinates.
+  function handleTouch(event) {
+    if (!writing) return;
+    if (event.cancelable) event.preventDefault();
+    const changed = Array.from(event.changedTouches);
+    if (event.type === "touchstart") {
+      const pencil = changed.find((touch) => touch.touchType === "stylus");
+      if (!pencil || gesture?.touchId != null || gesture?.pointerType === "mouse") return;
+      if (!gesture) begin(pencil);
+      if (gesture) gesture.touchId = pencil.identifier;
+      return;
+    }
+    if (gesture?.touchId == null) return;
+    const pencil = changed.find((touch) => touch.identifier === gesture.touchId);
+    if (!pencil) return;
+    if (event.type === "touchmove") {
+      // Prefer the coalesced pointer trajectory while it is delivering movement.
+      if (gesture.pointerId != null && performance.now() - gesture.pointerTime < 40) return;
+      sample(pencil);
+      gesture.lastMove = "touch";
+    } else if (event.type === "touchcancel" && gesture.pointerId != null) {
+      gesture.touchId = null;
+    } else {
+      if (event.type === "touchend" && gesture.lastMove !== "pointer") sample(pencil);
+      finish();
+    }
+  }
+  for (const type of ["touchstart", "touchmove", "touchend", "touchcancel"]) {
+    canvas.addEventListener(type, handleTouch, { passive: false });
   }
 
   pen.addEventListener("click", () => {

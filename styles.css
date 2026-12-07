@@ -16109,6 +16109,7 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   -webkit-touch-callout: none;
   cursor: crosshair;
 }
+.diary-lined-paper.is-inking #diaryInkCanvas > path,
 .diary-lined-paper.is-inking .diary-placement { pointer-events: none; }
 .execution-page #view-memory .diary-lined-paper.is-inking #memoryNote:placeholder-shown { display: none; }
 .execution-page #view-memory .diary-lined-paper.has-ink #memoryNote:placeholder-shown:not(:focus) { height: var(--rule-height); min-height: var(--rule-height); }
