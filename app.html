@@ -89,7 +89,7 @@
         <a href="app.html?tab=memory">📔 다이어리로 돌아가기</a>
         <button type="button" data-pwa-install hidden><span aria-hidden="true">📲</span> 앱 설치</button>
         <a href="index.html#appTour">👀 앱 구경하기</a>
-        <a href="index.html#designFlow">🛠 목표 설계 수정</a>
+        <a href="app.html?tab=plan#diaryGoalDetails">내 목표와 할 일</a>
         <a href="admin.html" id="drawerAdminLink" hidden>🔐 관리자 대시보드</a>
         <button type="button" id="drawerLogout" data-requires-auth hidden>👋 로그아웃</button>
       </nav>
@@ -265,9 +265,31 @@
                 <button type="submit" id="goalSaveButton">목표 시작</button>
               </div>
             </form>
+            <button type="submit" form="diaryGoalForm" id="goalSaveOnly" class="plan-section-link" hidden>목표만 저장</button>
             <button type="button" id="goalCancelButton" class="plan-section-link" hidden>취소</button>
           </section>
           <p id="diaryGoalStatus" role="status"></p>
+          <section class="execution-card plan-needs-goal goal-week-card" aria-labelledby="goalWeekTitle">
+            <h2 id="goalWeekTitle">올리의 7일 일정 추천</h2>
+            <p id="goalWeekHint">Pro에서는 목표 한 줄로 일정을 추천받고 날짜와 시간을 고칠 수 있어요.</p>
+            <button type="button" class="plan-section-link" id="goalWeekRequest" hidden>일정 추천받기</button>
+            <p id="goalWeekStatus" role="status" tabindex="-1"></p>
+            <form id="goalWeekForm" hidden>
+              <div id="goalWeekRows"></div>
+              <div class="goal-actions">
+                <button type="submit">목표 할 일에 추가</button>
+                <button type="button" id="goalWeekDiscard">추천안 버리기</button>
+              </div>
+            </form>
+            <template id="goalWeekRow">
+              <div class="goal-task-form goal-week-row">
+                <label>할 일<input name="text" maxlength="160" required /></label>
+                <label>날짜<input name="date" type="date" required /></label>
+                <label>시간 (선택)<input name="time" type="time" /></label>
+                <button type="button" data-omit>빼기</button>
+              </div>
+            </template>
+          </section>
           <section id="goalTaskCard" class="execution-card plan-needs-goal" aria-labelledby="goalTaskTitle">
             <h2 id="goalTaskTitle">목표를 위한 할 일</h2>
             <form id="goalTaskForm" class="goal-task-form">
@@ -277,9 +299,9 @@
               <button type="submit">할 일 추가</button>
             </form>
             <p id="goalTaskStatus" role="status"></p>
-            <ul id="goalTaskList" class="goal-task-list" aria-label="이 목표에 추가한 할 일"></ul>
+            <ul id="goalTaskList" class="goal-task-list" aria-label="이 목표를 위한 할 일"></ul>
+            <button type="button" id="goalMoreTasks" class="plan-section-link" hidden>할 일 더 보기</button>
           </section>
-          <a class="plan-section-link" id="diaryPlanBuildLink" href="index.html?from=diary#designFlow">올리와 자세한 계획 만들기</a>
           <dialog class="diary-extras plan-reset-dialog" id="planResetDialog" aria-labelledby="planResetTitle" aria-describedby="planResetSummary">
             <h2 id="planResetTitle">이전 계획을 비울까요?</h2>
             <p id="planResetSummary"></p>
@@ -301,7 +323,7 @@
         <section id="planSchedulePanel" aria-label="실천 계획" data-plan-panel="schedule" hidden>
           <section class="execution-card diary-plan-empty">
             <h2>아직 실천 계획이 없어요</h2>
-            <p>목표를 정하면 기간과 시간을 골라 일정을 만들 수 있어요.</p>
+            <p>내 목표에 할 일을 적거나 올리의 추천 일정으로 시작해 보세요.</p>
             <button type="button" class="plan-section-link" data-plan-page-link="goal">내 목표로 가기</button>
           </section>
         <section class="execution-card plan-upcoming-card" data-plan-screen="home" aria-label="다가오는 일정">
@@ -660,6 +682,7 @@
           </div>
           <div class="companion-action-stack">
             <button id="openCompanionChatPrimary" class="companion-chat-primary" data-chat-entry="talk" type="button"><span>올리와 이야기하기</span><b aria-hidden="true">→</b></button>
+            <button type="button" class="companion-touch-secondary" data-plan-page-link="goal">올리와 계획 세우기</button>
             <button class="companion-touch-secondary" id="touchCompanion" type="button">오늘 쓰다듬기 · XP +5</button>
           </div>
           <section class="companion-relationship-summary" aria-labelledby="companionRelationshipTitle">
@@ -943,18 +966,18 @@
             </div>
             <button class="focus-start-button" id="startFocusButton" type="button">집중 시작</button>
           </section>
-          <form id="diaryTaskForm" class="diary-quick-task">
-            <label for="diaryTaskText" class="sr-only">할 일</label><input id="diaryTaskText" maxlength="160" required placeholder="이날 할 일 하나 적기" />
-            <label for="diaryTaskTime" class="sr-only">시간 (선택)</label><input id="diaryTaskTime" type="time" />
-            <button type="submit">추가</button>
-          </form>
-          <p id="diaryTaskStatus" role="status"></p>
-          <ul class="diary-task-list" id="calendarDayDetailList"></ul>
-          <div id="view-today" hidden>
-            <div class="diary-plan-heading">
-              <h3>계획 일정</h3>
-              <button class="diary-plan-add" id="addTodayScheduleButton" type="button" aria-label="오늘에 새 계획 일정 추가">＋ 계획 일정</button>
+          <section class="diary-agenda-group" id="diaryGoalSchedule" aria-labelledby="diaryGoalScheduleTitle" hidden>
+            <div class="diary-plan-heading"><div><h3 id="diaryGoalScheduleTitle">목표를 위한 할 일</h3><p id="diaryScheduleGoalName"></p></div>
+              <button type="button" class="diary-plan-add" id="diaryAddGoalTask">＋ 목표 할 일</button>
             </div>
+            <ul class="diary-task-list" id="diaryGoalTaskList" aria-labelledby="diaryGoalScheduleTitle"></ul>
+            <form id="diaryGoalTaskEdit" class="diary-quick-task" hidden>
+              <label class="sr-only" for="diaryGoalTaskText">목표 할 일 수정</label><input id="diaryGoalTaskText" name="text" maxlength="160" required />
+              <label class="sr-only" for="diaryGoalTaskTime">시간 (선택)</label><input id="diaryGoalTaskTime" name="time" type="time" />
+              <button type="submit">수정 저장</button><button type="button" id="cancelDiaryGoalTaskEdit">취소</button>
+            </form>
+            <div id="view-today" hidden>
+            <button class="diary-plan-add" id="addTodayScheduleButton" type="button" aria-label="오늘에 새 계획 일정 추가">＋ 목표 일정</button>
             <div class="execution-checklist" id="executionChecklist"></div>
             <button class="schedule-list-toggle" id="scheduleListToggle" type="button" aria-expanded="false" hidden>남은 일정 모두 보기</button>
             <details class="today-tools" id="todayTools">
@@ -1002,7 +1025,18 @@
               </div>
             </details>
           </div>
-          <p id="diaryScheduleEmpty" hidden>이날 적어둔 할 일이 없어요.</p>
+          </section>
+          <section class="diary-agenda-group" aria-labelledby="diaryPersonalTitle">
+            <h3 id="diaryPersonalTitle">개인 일정</h3>
+            <form id="diaryTaskForm" class="diary-quick-task">
+              <label for="diaryTaskText" class="sr-only">개인 할 일</label><input id="diaryTaskText" name="text" maxlength="160" required placeholder="약속이나 개인 할 일 적기" />
+              <label for="diaryTaskTime" class="sr-only">시간 (선택)</label><input id="diaryTaskTime" name="time" type="time" />
+              <button type="submit">추가</button>
+            </form>
+            <p id="diaryTaskStatus" role="status"></p>
+            <ul class="diary-task-list" id="calendarDayDetailList" aria-labelledby="diaryPersonalTitle"></ul>
+            <p id="diaryScheduleEmpty" hidden>이날 적어둔 개인 일정이 없어요.</p>
+          </section>
         </section>
 
         </div>

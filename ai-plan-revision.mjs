@@ -344,8 +344,11 @@ export async function createAiPlanRevision(input, { apiKey, model = "gpt-5.4-min
     throw error;
   }
 
-  const normalized = normalizeRevisionInput(input);
-  if (!normalized.goal || !normalized.currentPlanText || !hasRevisionIntent(normalized, input)) {
+  const goalWeek = input?.mode === "goal_week";
+  const normalized = normalizeRevisionInput(goalWeek
+    ? { goal: input.goal, periodDays: 7, scheduleStartDate: input.scheduleStartDate }
+    : input);
+  if (!normalized.goal || (!goalWeek && (!normalized.currentPlanText || !hasRevisionIntent(normalized, input)))) {
     const error = new Error("목표, 현재 계획과 한 가지 이상의 상세 수정 조건을 확인해 주세요.");
     error.status = 400;
     throw error;
@@ -388,10 +391,12 @@ export async function createAiPlanRevision(input, { apiKey, model = "gpt-5.4-min
         "days는 정확한 달력 날짜가 아닌 상대적인 주간 패턴 7개입니다. 선택하지 않은 요일의 실제 occurrence 제거와 재배치는 서버가 수행합니다.",
         "ID, 정확한 날짜·시간, timezone, 완료 상태, occurrence는 출력하지 마세요.",
         "부담이 크다고 기록된 경우 첫 행동을 더 쉽게 시작할 수 있도록 나누되 '작게' 같은 모호한 표현만 쓰지 마세요.",
-        "현재 계획의 장점은 보존하고 수정 요청과 충돌하는 부분만 바꾸세요.",
+        goalWeek
+          ? "새 목표의 첫 7일 일정 초안을 추천하세요. days 배열은 월요일부터 일요일 순서이며, scheduleStartDate부터 7일 동안 준비, 실천, 돌아보기가 차례로 이어져야 합니다. 목표에 기간이나 요일, 가능 시간이 적혀 있으면 반영하세요. 단서가 없으면 4~5일에 하루 한 가지씩 제안하고 나머지 날은 비워 두세요. 할 일 제목은 80자 이내로 쓰세요. 없는 기존 계획이나 활동 이력을 가정하지 마세요."
+          : "현재 계획의 장점은 보존하고 수정 요청과 충돌하는 부분만 바꾸세요.",
         "짧고 구체적으로 쓰고 같은 설명을 여러 필드에 반복하지 마세요.",
       ].join("\n"),
-      input: `다음 기록을 바탕으로 적용 전 확인할 계획 변경안을 만드세요.\n${JSON.stringify(normalized, null, 2)}`,
+      input: `${goalWeek ? "이 목표로 시작할 첫 7일의 할 일을 추천하세요." : "다음 기록을 바탕으로 적용 전 확인할 계획 변경안을 만드세요."}\n${JSON.stringify(normalized, null, 2)}`,
       max_output_tokens: PLAN_REVISION_MAX_OUTPUT_TOKENS,
       text: {
         verbosity: "low",
@@ -442,6 +447,9 @@ export async function createAiPlanRevision(input, { apiKey, model = "gpt-5.4-min
     });
     const revision = enrichRevisionBlueprint(blueprint, normalized);
     const finalDomainRules = validateRevisionOutput(normalized, revision);
+    if (goalWeek && !revision.scheduleOccurrences.some((day) => day.items.some((item) => item.type === "ACTION"))) {
+      finalDomainRules.push("REVISION_ACTIONS_MISSING");
+    }
     if (finalDomainRules.length) {
       throw createAiContractError("AI_OUTPUT_DOMAIN_INVALID", {
         ...diagnostics,

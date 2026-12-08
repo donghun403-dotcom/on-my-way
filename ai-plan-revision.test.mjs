@@ -123,6 +123,29 @@ test("상세 교재·시간·분량 조건을 Responses API 구조화 입력으�
   assert.equal(result.contract.budgetVersion, AI_OUTPUT_BUDGET_VERSION);
 });
 
+test("목표 한 줄로 시작하는 추천은 지정일부터 7일만 생성하고 다른 기록을 전달하지 않는다", async () => {
+  let sent;
+  const result = await createAiPlanRevision({
+    mode: "goal_week", goal: "토익 900점", scheduleStartDate: "2026-12-30",
+    periodDays: 365, currentPlanText: "비공개 일기", completedTasks: ["개인 약속"],
+  }, { apiKey: "test-key", fetchImpl: async (_url, init) => {
+    sent = JSON.parse(init.body);
+    return responseForRevision(revisionBlueprint());
+  } });
+  assert.match(sent.instructions, /새 목표의 첫 7일/);
+  assert.doesNotMatch(sent.input, /비공개 일기|개인 약속/);
+  const days = result.revision.scheduleOccurrences;
+  assert.equal(days.length, 7);
+  assert.equal(days[0].date, "2026-12-30");
+  assert.equal(days[6].date, "2027-01-05");
+  assert.ok(days.some((day) => day.items.some((task) => task.type === "ACTION")));
+  await assert.rejects(createAiPlanRevision({ mode: "goal_week", goal: " " },
+    { apiKey: "test-key", fetchImpl: () => assert.fail("목표 없이 호출") }), { status: 400 });
+  const restWeek = revisionBlueprint({ days: Array.from({ length: 7 }, () => ({ isRestDay: true, taskIndexes: [] })) });
+  await assert.rejects(createAiPlanRevision({ mode: "goal_week", goal: "토익 900점" },
+    { apiKey: "test-key", fetchImpl: async () => responseForRevision(restWeek) }), { code: "AI_OUTPUT_DOMAIN_INVALID" });
+});
+
 test("자유 입력이 없어도 상세 조건이 있으면 변경안을 만들 수 있다", async () => {
   const fetchImpl = async () => responseForRevision(revisionBlueprint());
 

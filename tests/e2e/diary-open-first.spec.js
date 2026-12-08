@@ -127,12 +127,14 @@ test("목표 없이 날짜에 할 일을 적고 수정·체크하며 나중에 �
   expect(await page.evaluate(() => buildRecordsMarkdown())).toContain("[x] 15:00 친구 만나기");
   await page.locator("#tab-plan").click();
   await page.locator("#planOpenGoal").click();
-  await page.locator("#diaryPlanBuildLink").click();
-  await expect(page.locator("#designGoal")).toHaveValue("매일 걷기");
+  await expect(page.locator("#planHeadGoal")).toHaveText("매일 걷기");
+  await expect(page.locator("#goalTaskList")).not.toContainText("친구 만나기");
 });
 
 test("내 목표를 직접 시작하고 날짜별 할 일 체크를 계획과 다이어리에서 공유한다", async ({ page }) => {
   await mockAccountExperience(page);
+  const requests = [];
+  page.on("request", (req) => { if (req.url().endsWith("/api/ai/plan-revision")) requests.push(req.url()); });
   await page.goto("/app.html?tab=plan");
   await waitForAppReady(page);
   await page.locator("#diaryGoalInput").fill("독서 습관 만들기");
@@ -149,8 +151,17 @@ test("내 목표를 직접 시작하고 날짜별 할 일 체크를 계획과 �
   const date = page.locator("#scheduleCalendar [data-date='2026-12-06']");
   await expect(date).toContainText("일정 1");
   await date.click();
-  const row = page.locator("#calendarDayDetailList li").filter({ hasText: "좋아하는 책 10쪽 읽기" });
+  const row = page.locator("#diaryGoalTaskList li").filter({ hasText: "좋아하는 책 10쪽 읽기" });
   await expect(row).toContainText("19:30");
+  await page.locator("#diaryTaskText").fill("친구에게 연락");
+  await page.locator("#diaryTaskForm button").click();
+  await expect(page.locator("#calendarDayDetailList li")).toHaveCount(1);
+  await expect(page.locator("#calendarDayDetailList")).toContainText("친구에게 연락");
+  await expect(page.locator("#diaryGoalTaskList")).not.toContainText("친구에게 연락");
+  await row.getByRole("button", { name: "수정", exact: true }).click();
+  await page.locator("#diaryGoalTaskTime").fill("20:30");
+  await page.locator("#diaryGoalTaskEdit [type=submit]").click();
+  await expect(row).toContainText("20:30");
   await row.getByRole("checkbox").check();
   await page.locator("#tab-plan").click();
   await page.locator("#planOpenGoal").click();
@@ -170,7 +181,85 @@ test("내 목표를 직접 시작하고 날짜별 할 일 체크를 계획과 �
   await page.locator("#diaryOpenCalendar").click();
   await date.click();
   await expect(row).toBeVisible();
+  await expect(row).toContainText("이전 목표");
   await expect(row.getByRole("checkbox")).not.toBeChecked();
+  expect(requests).toHaveLength(0);
+});
+
+test("Pro는 목표 한 줄로 7일 추천을 받고 날짜와 내용을 고친 뒤 목표 할 일에 한 번만 반영한다", async ({ page }) => {
+  await mockAccountExperience(page, { user: { id: "usr_week", name: "올리", provider: "google", plan: "pro" } });
+  const requests = [];
+  await page.route("**/api/ai/plan-revision", (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { revision: { scheduleOccurrences: [
+      { date: today, items: [{ type: "ACTION", title: "읽고 싶은 책 고르기", time: "09:00" }] },
+      { date: "2026-12-06", items: [{ type: "ACTION", title: "한 장 읽기", time: "19:00" }] },
+    ] } } });
+  });
+  await page.goto("/app.html?tab=mate");
+  await waitForAppReady(page);
+  await page.getByRole("button", { name: "올리와 계획 세우기" }).click();
+  await page.locator("#diaryGoalInput").fill("한 달에 한 권 읽기");
+  await expect(page.locator("#goalSaveButton")).toContainText("2크레딧");
+  await page.locator("#goalSaveButton").click();
+  const rows = page.locator(".goal-week-row");
+  await expect(rows).toHaveCount(2);
+  await expect(page.locator("#goalTaskList li")).toHaveCount(0);
+  expect(requests).toEqual([{ mode: "goal_week", goal: "한 달에 한 권 읽기", scheduleStartDate: today }]);
+  await rows.last().locator("[data-omit]").click();
+  await rows.first().getByLabel("할 일").fill("첫 장 열 쪽 읽기");
+  await rows.first().getByLabel("날짜").fill("2026-12-07");
+  await rows.first().getByLabel("시간 (선택)").fill("20:20");
+  await rows.first().getByLabel("할 일").focus();
+  await page.reload();
+  await waitForAppReady(page);
+  await page.locator("#planOpenGoal").click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first().getByLabel("날짜")).toHaveValue("2026-12-07");
+  await expect(rows.first().getByLabel("시간 (선택)")).toHaveValue("20:20");
+  await page.getByRole("button", { name: "목표 할 일에 추가" }).click();
+  await expect(page.locator("#goalTaskList li")).toHaveCount(1);
+  await expect(page.locator("#goalTaskList")).toContainText("첫 장 열 쪽 읽기");
+  await page.locator("#tab-memory").click();
+  await page.locator("#diaryOpenCalendar").click();
+  await page.locator("#scheduleCalendar [data-date='2026-12-07']").click();
+  await expect(page.locator("#diaryGoalTaskList li")).toHaveCount(1);
+  await expect(page.locator("#calendarDayDetailList li")).toHaveCount(0);
+  await page.locator("#diaryGoalTaskList input").check();
+  await page.locator("#tab-plan").click();
+  await page.locator("#planOpenGoal").click();
+  await expect(page.locator("#goalTaskList input")).toBeChecked();
+  expect(requests).toHaveLength(1);
+  await expectNoHorizontalOverflow(page);
+});
+
+test("올리 추천 실패 후 목표는 남고 이전 목표에 대한 늦은 응답은 새 목표에 붙지 않는다", async ({ page }) => {
+  await mockAccountExperience(page, { user: { id: "usr_retry", name: "올리", provider: "google", plan: "pro" } });
+  let waiting, calls = 0;
+  await page.route("**/api/ai/plan-revision", (route) => {
+    calls++;
+    if (calls === 1) return route.fulfill({ status: 503, json: { error: "일정을 추천하지 못했어요." } });
+    waiting = route;
+  });
+  await page.goto("/app.html?tab=plan");
+  await waitForAppReady(page);
+  await page.locator("#diaryGoalInput").fill("걷기 시작");
+  await expect(page.locator("#goalSaveButton")).toContainText("추천");
+  await page.locator("#goalSaveButton").click();
+  await expect(page.locator("#goalWeekStatus")).toContainText("추천하지 못했어요");
+  await expect(page.locator("#planHeadGoal")).toHaveText("걷기 시작");
+  await page.locator("#goalWeekRequest").click();
+  await expect.poll(() => Boolean(waiting)).toBe(true);
+  await page.locator("#startNewGoalButton").click();
+  await page.locator("#diaryGoalInput").fill("그림 그리기");
+  await page.locator("#goalSaveOnly").click();
+  const response = page.waitForResponse("**/api/ai/plan-revision");
+  await waiting.fulfill({ json: { revision: { scheduleOccurrences: [{ date: today, items: [{ type: "ACTION", title: "산책하기" }] }] } } });
+  await response;
+  await expect(page.locator("#planHeadGoal")).toHaveText("그림 그리기");
+  await expect(page.locator("#goalWeekForm")).toBeHidden();
+  expect(await page.evaluate(() => getExecutionState().goalWeekDraft || null)).toBeNull();
+  expect(calls).toBe(2);
 });
 
 test("계획 비우기는 취소할 수 있고 새 목표에 지난 일정이 겹치지 않는다", async ({ page }) => {
@@ -251,7 +340,7 @@ test("기존 목표 이름을 바꿔도 과거 실천과 일정의 식별자는 
   await page.locator("#diaryGoalInput").fill("다른 목표");
   await page.locator("#goalSaveButton").click();
   await page.locator("#tab-memory").click();
-  const completed = page.locator("#calendarDayDetailList").getByRole("checkbox", { name: /단어 열 개 복습/ });
+  const completed = page.locator("#diaryGoalTaskList").getByRole("checkbox", { name: /단어 열 개 복습/ });
   await expect(completed).toBeChecked();
   expect(await page.evaluate(() => getExecutionState().completedLog)).toEqual(before.log);
 });

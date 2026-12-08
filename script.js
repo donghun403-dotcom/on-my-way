@@ -249,6 +249,9 @@ const calendarDayDetail = document.querySelector("#calendarDayDetail");
 const calendarDayDetailTitle = document.querySelector("#calendarDayDetailTitle");
 const calendarDayDetailMeta = document.querySelector("#calendarDayDetailMeta");
 const calendarDayDetailList = document.querySelector("#calendarDayDetailList");
+const diaryGoalTaskList = document.querySelector("#diaryGoalTaskList");
+let goalWeekRequestKey = "";
+let goalTaskLimit = 14;
 const weeklyPlanList = document.querySelector("#weeklyPlanList");
 const planReviewStep = document.querySelector("#planReviewStep");
 const dailyCoachImage = document.querySelector("#dailyCoachImage");
@@ -1696,6 +1699,7 @@ function renderMyPageSheet() {
 
 function renderAccountUi() {
   const user = authUiState.user;
+  renderGoalWeekAccess();
 
   if (drawerGuest) drawerGuest.hidden = Boolean(user);
   if (drawerMember) drawerMember.hidden = !user;
@@ -2629,6 +2633,7 @@ function planHasFeature(feature) {
 
 function renderPlanFeatureAccess() {
   renderStationeryAccess();
+  renderGoalWeekAccess();
   const detailedInsights = planHasFeature("detailedInsights");
   if (memoryPatternPanel) memoryPatternPanel.classList.toggle("is-plan-locked", !detailedInsights);
   if (memoryPatternLock) memoryPatternLock.hidden = detailedInsights;
@@ -2650,6 +2655,10 @@ async function ensureAiActionAvailable(action) {
   const usage = await loadAiUsage().catch(() => null);
   if (!usage) {
     showToast(aiUsageError || "AI 크레딧 사용량을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.");
+    return false;
+  }
+  if (usage.degraded || !usage.daily || !usage.monthly) {
+    showToast("지금은 AI 크레딧 잔량을 확인할 수 없어요. 잠시 후 다시 시도해 주세요.");
     return false;
   }
   const cost = aiCreditCost(action);
@@ -6809,6 +6818,7 @@ function getPlanBundle({
         completedOccurrences: stateSource.completedOccurrences || [],
         dailyMemories: stateSource.dailyMemories || [],
         diaryTasksByDate: stateSource.diaryTasksByDate || {},
+        goalWeekDraft: stateSource.goalWeekDraft || null,
         diaryGoal: stateSource.diaryGoal || "",
         diaryHasPhotos: Boolean(stateSource.diaryHasPhotos),
         lastCompletion: stateSource.lastCompletion || null,
@@ -7395,12 +7405,13 @@ function getXpRequirement(level) {
   return 40 + Math.max(0, level - 1) * 18;
 }
 
-async function requestAiPlanRevision(payload, action = "revise_plan") {
+async function requestAiPlanRevision(payload, action = "revise_plan", isCurrent = () => true) {
   if (!(await ensureAiActionAvailable(action))) {
     const error = new Error("이 변경안을 만들 수 있는 AI 크레딧과 플랜을 확인해 주세요.");
     error.code = "AI_CREDIT_UNAVAILABLE";
     throw error;
   }
+  if (!isCurrent()) throw new Error("목표가 바뀌었어요. 현재 목표에서 다시 요청해 주세요.");
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), 60000);
   const requestId = newAiRequestId(action);
@@ -7411,7 +7422,7 @@ async function requestAiPlanRevision(payload, action = "revise_plan") {
   }[action] || "/api/ai/plan-revision";
 
   try {
-    const response = await fetch(endpoint, {
+    const response = await fetch(apiUrl(endpoint), {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json", "X-Request-ID": requestId },
       credentials: "include",
@@ -7419,7 +7430,7 @@ async function requestAiPlanRevision(payload, action = "revise_plan") {
       signal: controller.signal,
     });
     const result = await response.json().catch(() => ({}));
-    applyUsageFromApiResult(result);
+    if (isCurrent()) applyUsageFromApiResult(result);
     if (!response.ok) {
       const error = new Error(result.error || "AI 변경안을 만드는 중 문제가 생겼어요.");
       error.status = response.status;
@@ -9227,14 +9238,19 @@ function renderCalendarDayDetail(schedule, state, plan) {
   if (!calendarDayDetail) return;
   const date = getDiaryDate();
   const focusedCheck = calendarDayDetail.dataset.date === date
-    ? document.activeElement?.closest("#calendarDayDetailList input[type=checkbox]")
+    ? document.activeElement?.closest(".diary-task-list input[type=checkbox]")
     : null;
   const day = resolvePlanDayForDate(plan, state, date, schedule.length);
   const dayPlan = day ? schedule[day - 1] : null;
   const completion = getDiaryCompletion(dayPlan, state, date);
   const checked = state.checkedByDay[String(day)] || [];
   const isToday = date === getTodayKey();
-  const showPlanTools = Boolean(isToday && dayPlan);
+  const tasks = state.diaryTasksByDate?.[date] || [];
+  const identity = getExecutionPlanIdentity(plan);
+  const showPlanTools = Boolean(isToday && dayPlan && (dayPlan.tasks.length || plan.planSource !== "diary-manual"));
+  document.querySelector("#diaryGoalSchedule").hidden = !plan.goal && !tasks.some((task) => task.goalIdentity);
+  document.querySelector("#diaryScheduleGoalName").textContent = plan.goal || "";
+  document.querySelector("#diaryAddGoalTask").hidden = !plan.goal || showPlanTools;
   const plannedRegion = document.querySelector("#view-today");
   plannedRegion.hidden = !showPlanTools;
   const focusedPlanKey = document.activeElement?.closest("#executionChecklist .task-row")?.dataset.taskKey;
@@ -9257,17 +9273,23 @@ function renderCalendarDayDetail(schedule, state, plan) {
   calendarDayDetailMeta.textContent = completion.total
     ? `일정 ${completion.total}개 · ${completion.completed}개 완료`
     : "";
-  document.querySelector("#diaryScheduleEmpty").hidden = completion.total > 0 || showPlanTools;
+  document.querySelector("#diaryScheduleEmpty").hidden = tasks.some((task) => !task.goalIdentity);
   const taskForm = document.querySelector("#diaryTaskForm");
-  if (taskForm.dataset.date !== date || taskForm.dataset.scope !== diaryScope()) {
-    taskForm.reset();
-    delete taskForm.dataset.editingId;
-    taskForm.querySelector("button[type=submit]").textContent = "추가";
-    document.querySelector("#diaryTaskStatus").textContent = "";
+  const goalEdit = document.querySelector("#diaryGoalTaskEdit");
+  for (const form of [taskForm, goalEdit]) {
+    if (form.dataset.date !== date || form.dataset.scope !== diaryScope()
+        || (form.dataset.editingId && !tasks.some((task) => task.id === form.dataset.editingId))) {
+      form.reset();
+      delete form.dataset.editingId;
+      if (form === goalEdit) form.hidden = true;
+      else form.querySelector("button[type=submit]").textContent = "추가";
+      document.querySelector("#diaryTaskStatus").textContent = "";
+    }
+    form.dataset.date = date;
+    form.dataset.scope = diaryScope();
   }
-  taskForm.dataset.date = date;
-  taskForm.dataset.scope = diaryScope();
   calendarDayDetailList.replaceChildren();
+  diaryGoalTaskList.replaceChildren();
   const datedTasks = showPlanTools ? [] : dayPlan?.tasks || [];
   datedTasks.forEach((task, index) => {
     const item = document.createElement("li");
@@ -9291,9 +9313,9 @@ function renderCalendarDayDetail(schedule, state, plan) {
     edit.disabled = Boolean(checked[index]);
     edit.addEventListener("click", () => openTaskEditor(dayPlan.day, task._taskKey));
     item.append(label, edit);
-    calendarDayDetailList.append(item);
+    diaryGoalTaskList.append(item);
   });
-  (state.diaryTasksByDate?.[date] || []).forEach((task) => {
+  tasks.forEach((task) => {
     const item = document.createElement("li");
     item.classList.toggle("is-complete", task.done);
     const label = document.createElement("label");
@@ -9303,7 +9325,7 @@ function renderCalendarDayDetail(schedule, state, plan) {
     check.dataset.diaryQuickTask = task.id;
     const copy = document.createElement("span");
     const time = document.createElement("small");
-    time.textContent = task.time || "시간 자유";
+    time.textContent = [task.goalIdentity && task.goalIdentity !== identity ? "이전 목표" : "", task.time || "시간 자유"].filter(Boolean).join(" · ");
     const title = document.createElement("strong");
     title.textContent = task.text;
     copy.append(time, title);
@@ -9317,16 +9339,18 @@ function renderCalendarDayDetail(schedule, state, plan) {
     edit.type = "button";
     edit.textContent = "수정";
     edit.addEventListener("click", () => {
-      taskForm.dataset.editingId = task.id;
-      document.querySelector("#diaryTaskText").value = task.text;
-      document.querySelector("#diaryTaskTime").value = task.time;
-      taskForm.querySelector("button[type=submit]").textContent = "수정 저장";
-      document.querySelector("#diaryTaskText").focus();
+      const form = task.goalIdentity ? goalEdit : taskForm;
+      form.dataset.editingId = task.id;
+      form.hidden = false;
+      form.elements.namedItem("text").value = task.text;
+      form.elements.namedItem("time").value = task.time;
+      form.querySelector("button[type=submit]").textContent = "수정 저장";
+      form.elements.namedItem("text").focus();
     });
     item.append(label, edit, remove);
-    calendarDayDetailList.append(item);
+    (task.goalIdentity ? diaryGoalTaskList : calendarDayDetailList).append(item);
   });
-  const replacement = [...calendarDayDetailList.querySelectorAll("input")].find((check) =>
+  const replacement = [...calendarDayDetail.querySelectorAll(".diary-task-list input")].find((check) =>
     focusedCheck?.dataset.diaryQuickTask
       ? check.dataset.diaryQuickTask === focusedCheck.dataset.diaryQuickTask
       : focusedCheck?.dataset.taskKey && check.dataset.taskKey === focusedCheck.dataset.taskKey);
@@ -9341,16 +9365,156 @@ function showGoalEditor(mode, value = "") {
   document.querySelector("#goalReplaceNote").hidden = mode !== "new";
   const editing = mode === "edit";
   document.querySelector("#diaryGoalTitle label").textContent = editing ? "목표 이름 수정" : "새 목표 설정";
-  document.querySelector("#goalSaveButton").textContent = editing ? "변경 저장" : "목표 시작";
   document.querySelector("#diaryGoalInput").value = value;
+  renderGoalWeekAccess();
 }
 
-function renderGoalTasks(plan, state) {
+function renderGoalWeekAccess() {
+  const form = document.getElementById("diaryGoalForm");
+  if (!form) return;
+  const editing = form.dataset.mode === "edit";
+  const pro = Boolean(authUiState.user && pricingPolicy?.allowsProOnlyFeature(aiUsageState?.plan || authUiState.user.plan));
+  const cost = aiCreditCost("revise_plan");
+  const recommend = pro && cost > 0;
+  const save = document.getElementById("goalSaveButton");
+  save.dataset.recommend = String(recommend && !editing);
+  save.textContent = editing ? "변경 저장" : recommend ? `목표 저장하고 추천받기 · ${cost}크레딧` : "목표 저장";
+  document.getElementById("goalSaveOnly").hidden = editing || !recommend;
+  const request = document.getElementById("goalWeekRequest");
+  request.hidden = !recommend || !document.getElementById("goalWeekForm").hidden;
+  request.disabled = Boolean(goalWeekRequestKey && goalWeekRequestKey === goalWeekKey(readExecutionPlan()));
+  request.textContent = request.disabled ? "추천받는 중…" : `7일 일정 추천받기 · ${cost}크레딧`;
+}
+
+function goalWeekKey(plan) {
+  return JSON.stringify([diaryScope(), getExecutionPlanIdentity(plan), plan.goal]);
+}
+
+function renderGoalWeekDraft(plan, draft) {
+  const form = document.getElementById("goalWeekForm");
+  const key = goalWeekKey(plan);
+  if (form.dataset.owner !== key) document.getElementById("goalWeekStatus").textContent = "";
+  form.dataset.owner = key;
+  const visible = Boolean(draft?.id && draft.goal === plan.goal && Array.isArray(draft.rows) && draft.rows.length);
+  form.hidden = !visible;
+  const id = visible ? draft.id : "";
+  if (form.dataset.draft !== id) {
+    form.dataset.draft = id;
+    const rows = document.getElementById("goalWeekRows");
+    rows.replaceChildren();
+    if (visible) {
+      for (const task of draft.rows) {
+        const row = document.getElementById("goalWeekRow").content.firstElementChild.cloneNode(true);
+        row.dataset.id = task.id;
+        for (const field of ["text", "date", "time"]) row.querySelector(`[name="${field}"]`).value = task[field];
+        rows.append(row);
+      }
+    }
+  }
+  document.getElementById("goalWeekHint").textContent = visible
+    ? "날짜·시간·할 일을 고치거나 빼고, 마음에 드는 일정을 목표에 추가하세요."
+    : "Pro에서는 오늘부터 7일간 실천할 일정을 목표 한 줄로 추천받을 수 있어요.";
+  renderGoalWeekAccess();
+}
+
+async function recommendGoalWeek() {
+  const { plan, state } = getPlanBundle();
+  const key = goalWeekKey(plan);
+  if (!plan.goal || state.goalWeekDraft?.goal === plan.goal || goalWeekRequestKey === key) return;
+  const current = () => key === goalWeekKey(readExecutionPlan());
+  const status = document.getElementById("goalWeekStatus");
+  goalWeekRequestKey = key;
+  status.textContent = "올리가 목표에 맞는 7일 일정을 짜고 있어요…";
+  status.focus();
+  renderGoalWeekAccess();
+  try {
+    const revision = await requestAiPlanRevision({ mode: "goal_week", goal: plan.goal, scheduleStartDate: getTodayKey() }, "revise_plan", current);
+    if (!current()) return;
+    const rows = (revision.scheduleOccurrences || []).flatMap((day) =>
+      (day.items || []).filter((item) => item.type === "ACTION" && item.title?.trim() && validLocalScheduleDateKey(day.date))
+        .map((item) => ({ id: crypto.randomUUID(), text: item.title.trim().slice(0, 160), date: day.date, time: item.time || "" })));
+    if (!rows.length) throw new Error("추천할 일정을 받지 못했어요. 다시 시도해 주세요.");
+    const latest = getPlanBundle();
+    if (latest.state.goalWeekDraft?.goal !== plan.goal) {
+      latest.state.goalWeekDraft = { id: crypto.randomUUID(), goal: plan.goal, rows };
+      savePlanBundleState(latest.state);
+    }
+    renderGoalWeekDraft(plan, latest.state.goalWeekDraft);
+    status.textContent = "추천안이 준비됐어요. 마음에 맞게 수정해 보세요.";
+  } catch (error) {
+    if (current()) status.textContent = error.message || "일정 추천을 받지 못했어요. 다시 시도해 주세요.";
+  } finally {
+    if (goalWeekRequestKey === key) goalWeekRequestKey = "";
+    renderGoalWeekAccess();
+  }
+}
+
+function goalDraftRows() {
+  return [...document.getElementById("goalWeekRows").children].map((row) => ({
+    id: row.dataset.id,
+    text: row.querySelector('[name="text"]').value.trim(),
+    date: row.querySelector('[name="date"]').value,
+    time: row.querySelector('[name="time"]').value,
+  }));
+}
+
+function updateGoalWeekDraft(action) {
+  const bundle = getPlanBundle();
+  const form = document.getElementById("goalWeekForm");
+  const draft = bundle.state.goalWeekDraft;
+  const status = document.getElementById("goalWeekStatus");
+  if (!draft || draft.id !== form.dataset.draft || form.dataset.owner !== goalWeekKey(bundle.plan)) {
+    renderGoalWeekDraft(bundle.plan, draft);
+    return;
+  }
+  const rows = goalDraftRows();
+  let added = 0;
+  if (action === "apply") {
+    if (!rows.length || rows.some((row) => !row.text || !validLocalScheduleDateKey(row.date))) {
+      status.textContent = "추가할 할 일과 날짜를 확인해 주세요.";
+      return;
+    }
+    const goalIdentity = getExecutionPlanIdentity(bundle.plan);
+    for (const { date, ...row } of rows) {
+      const tasks = bundle.state.diaryTasksByDate[date] ||= [];
+      const day = resolvePlanDayForDate(bundle.plan, bundle.state, date, bundle.schedule.length);
+      const same = (task) => task.text === row.text && task.time === row.time;
+      if (tasks.some((task) => task.id === row.id || (task.goalIdentity === goalIdentity && same(task)))
+          || bundle.schedule[day - 1]?.tasks.some(same)) continue;
+      tasks.push({ ...row, goalIdentity, done: false });
+      added++;
+    }
+  }
+  bundle.state.goalWeekDraft = action === "edit" && rows.length ? { ...draft, rows } : null;
+  try { savePlanBundleState(bundle.state); }
+  catch (error) { status.textContent = error.message || "추천안을 저장하지 못했어요."; return; }
+  if (bundle.state.goalWeekDraft) return;
+  renderExecutionPage(bundle);
+  status.textContent = action === "apply"
+    ? (added ? `목표 할 일 ${added}개를 다이어리에 추가했어요.` : "이미 같은 일정이 목표에 있어요.")
+    : "추천안을 닫았어요.";
+  status.focus({ preventScroll: true });
+}
+
+document.getElementById("goalWeekRequest")?.addEventListener("click", recommendGoalWeek);
+document.getElementById("goalWeekForm")?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  updateGoalWeekDraft("apply");
+});
+document.getElementById("goalWeekForm")?.addEventListener("change", () => updateGoalWeekDraft("edit"));
+document.getElementById("goalWeekRows")?.addEventListener("click", (event) => {
+  const row = event.target.closest("[data-omit]")?.closest(".goal-week-row");
+  if (row) { row.remove(); updateGoalWeekDraft("edit"); }
+});
+document.getElementById("goalWeekDiscard")?.addEventListener("click", () => updateGoalWeekDraft("discard"));
+
+function renderGoalTasks(plan, state, schedule) {
   const identity = getExecutionPlanIdentity(plan);
   const form = document.querySelector("#goalTaskForm");
   document.querySelector("#openPlanReset").hidden = !(plan.goal || state.diaryGoal
     || Object.values(state.diaryTasksByDate).some((tasks) => tasks.length) || guestPlansForReset(diaryScope()).length);
   if (form.dataset.identity !== identity || form.dataset.scope !== diaryScope()) {
+    goalTaskLimit = 14;
     form.reset();
     form.dataset.scope = diaryScope();
     form.dataset.identity = identity;
@@ -9359,34 +9523,67 @@ function renderGoalTasks(plan, state) {
     document.querySelector("#diaryGoalStatus").textContent = "";
     showGoalEditor(plan.goal ? "" : "first", state.diaryGoal);
   }
-  const items = document.createDocumentFragment();
-  for (const date of Object.keys(state.diaryTasksByDate).sort()) {
-    for (const task of state.diaryTasksByDate[date]) {
+  renderGoalWeekDraft(plan, state.goalWeekDraft);
+  const rows = [];
+  for (const [date, tasks] of Object.entries(state.diaryTasksByDate)) {
+    for (const task of tasks) {
       if (task.goalIdentity !== identity) continue;
-      const row = document.createElement("li");
-      const label = document.createElement("label");
-      const check = document.createElement("input");
-      check.type = "checkbox";
-      check.checked = task.done;
-      check.dataset.goalTask = task.id;
-      check.dataset.date = date;
-      const copy = document.createElement("span");
-      const title = document.createElement("strong");
-      title.textContent = task.text;
-      const when = document.createElement("small");
-      when.textContent = [date, task.time].filter(Boolean).join(" · ");
-      copy.append(title, when);
-      label.append(check, copy);
-      row.append(label);
-      items.append(row);
+      rows.push({ ...task, date });
     }
   }
-  document.querySelector("#plannedGoalTaskList").replaceChildren(items.cloneNode(true));
+  const start = getLocalDateKey(getPlanStartDate(plan, state));
+  for (const day of plan.goal ? schedule : []) {
+    const date = shiftDateKey(start, day.day - 1);
+    day.tasks.forEach((task, index) => rows.push({
+      planTask: task._taskKey, day: day.day, text: task.text, time: task.time, date,
+      done: Boolean(state.checkedByDay[day.day]?.[index]),
+    }));
+  }
+  const today = getTodayKey();
+  rows.sort((a, b) => {
+    const pastA = a.date < today;
+    const pastB = b.date < today;
+    return Number(pastA) - Number(pastB) || (pastA ? -1 : 1) * a.date.localeCompare(b.date)
+      || (a.time || "").localeCompare(b.time || "");
+  });
+  const items = document.createDocumentFragment();
+  const manualItems = document.createDocumentFragment();
+  rows.forEach((task, index) => {
+    if (index >= goalTaskLimit && task.planTask) return;
+    const row = document.createElement("li");
+    const label = document.createElement("label");
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.checked = task.done;
+    if (task.planTask) {
+      check.dataset.goalPlanTask = task.planTask;
+      check.dataset.day = String(task.day);
+    } else check.dataset.goalTask = task.id;
+    check.dataset.date = task.date;
+    const copy = document.createElement("span");
+    const title = document.createElement("strong");
+    title.textContent = task.text;
+    const when = document.createElement("small");
+    when.textContent = [task.date, task.time].filter(Boolean).join(" · ");
+    copy.append(title, when);
+    label.append(check, copy);
+    row.append(label);
+    if (!task.planTask) manualItems.append(row.cloneNode(true));
+    if (index < goalTaskLimit) items.append(row);
+  });
+  document.querySelector("#goalMoreTasks").hidden = rows.length <= goalTaskLimit;
+  document.querySelector("#plannedGoalTaskList").replaceChildren(manualItems);
   document.querySelector("#goalTaskList").replaceChildren(items);
 }
 
+document.getElementById("goalMoreTasks")?.addEventListener("click", () => {
+  goalTaskLimit += 28;
+  const { plan, state, schedule } = getPlanBundle();
+  renderGoalTasks(plan, state, schedule);
+});
+
 function renderPlanOverview(plan, schedule, state) {
-  renderGoalTasks(plan, state);
+  renderGoalTasks(plan, state, schedule);
   const weekStart = Math.max(0, Number(state.selectedDay || 1) - 1);
   const week = schedule.slice(weekStart, weekStart + 7);
   const activeDays = week.filter((dayPlan) => dayPlan.tasks.length > 0).length;
@@ -11662,7 +11859,7 @@ function renderExecutionPage(bundle) {
   const { plan, planText, schedule, state } = bundle;
   document.body.dataset.hasPlan = String(Boolean(plan.goal));
   document.body.dataset.manualGoal = String(plan.planSource === "diary-manual" && !planText.trim() && !schedule.some((day) => day.tasks.length));
-  renderPlanPage(selectedPlanPage || (plan.goal ? "schedule" : "goal"));
+  renderPlanPage(selectedPlanPage || (plan.goal && plan.planSource !== "diary-manual" ? "schedule" : "goal"));
   const { dayPlan: todayDayPlan } = getTodayPlanContext(bundle);
   if (!todayDayPlan) return;
   const todayCompletion = getDayCompletion(todayDayPlan, state.checkedByDay);
@@ -12560,6 +12757,12 @@ document.querySelector("#goalCancelButton")?.addEventListener("click", () => {
   showGoalEditor("");
   document.querySelector("#editActiveGoalButton").focus();
 });
+document.querySelector("#diaryAddGoalTask")?.addEventListener("click", () => {
+  const date = getDiaryDate();
+  openPlanHomePage("goal");
+  document.querySelector("#goalTaskDate").value = date;
+  document.querySelector("#goalTaskText").focus();
+});
 document.querySelector("#diaryGoalForm")?.addEventListener("submit", (event) => {
   event.preventDefault();
   const input = document.querySelector("#diaryGoalInput");
@@ -12572,6 +12775,7 @@ document.querySelector("#diaryGoalForm")?.addEventListener("submit", (event) => 
     return;
   }
   const editing = event.currentTarget.dataset.mode === "edit";
+  const recommend = !editing && event.submitter?.id === "goalSaveButton" && event.submitter.dataset.recommend === "true";
   const previousPlan = localStorage.getItem("omwExecutionPlan");
   let wrotePlan = false;
   try {
@@ -12579,9 +12783,8 @@ document.querySelector("#diaryGoalForm")?.addEventListener("submit", (event) => 
       const renamed = { ...bundle.plan, goal, scheduleGoal: bundle.plan.scheduleGoal || bundle.plan.goal };
       writeExecutionPlan(renamed);
       wrotePlan = true;
-      if (bundle.state.diaryGoal === bundle.plan.goal) {
-        savePlanBundleState({ ...bundle.state, diaryGoal: goal });
-      }
+      if (goal !== bundle.plan.goal) savePlanBundleState({ ...bundle.state, goalWeekDraft: null,
+        diaryGoal: bundle.state.diaryGoal === bundle.plan.goal ? goal : bundle.state.diaryGoal });
     } else {
       const plan = { goal, planId: crypto.randomUUID(), createdAt: new Date().toISOString(), planStartDate: getTodayKey(), planSource: "diary-manual" };
       retainPreviousPlanDays(bundle);
@@ -12603,16 +12806,8 @@ document.querySelector("#diaryGoalForm")?.addEventListener("submit", (event) => 
   selectPlanPage("goal");
   renderExecutionPage(getPlanBundle());
   document.querySelector("#diaryGoalStatus").textContent = editing ? "목표 이름을 변경했어요." : "목표를 시작했어요.";
-  document.querySelector("#goalTaskText").focus();
-});
-document.querySelector("#diaryPlanBuildLink")?.addEventListener("click", (event) => {
-  const state = getExecutionState();
-  const editor = document.querySelector("#goalEditorCard");
-  const title = editor.hidden ? readExecutionPlan().goal : document.querySelector("#diaryGoalInput").value.trim();
-  if (!title) { event.preventDefault(); document.querySelector("#diaryGoalInput").focus(); return; }
-  if (title === state.diaryGoal) return;
-  try { savePlanBundleState({ ...state, diaryGoal: title }); }
-  catch (error) { event.preventDefault(); document.querySelector("#diaryGoalStatus").textContent = error.message || "목표를 저장하지 못했어요."; }
+  if (recommend) recommendGoalWeek();
+  else document.querySelector("#goalTaskText").focus();
 });
 document.querySelector("#goalTaskForm")?.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -12639,13 +12834,23 @@ document.querySelector("#goalTaskForm")?.addEventListener("submit", (event) => {
   catch (error) { status.textContent = error.message || "할 일을 저장하지 못했어요."; return; }
   input.value = "";
   renderExecutionPage(bundle);
-  status.textContent = `${date} 다이어리에 추가했어요.`;
+  status.textContent = `${date} 다이어리의 목표 할 일에 추가했어요.`;
   input.focus();
 });
 document.querySelector("#view-plan")?.addEventListener("change", (event) => {
-  const check = event.target.closest("input[data-goal-task]");
+  const check = event.target.closest("input[data-goal-task], input[data-goal-plan-task]");
   if (!check) return;
   const bundle = getPlanBundle();
+  if (document.querySelector("#goalTaskForm").dataset.identity !== getExecutionPlanIdentity(bundle.plan)
+      || document.querySelector("#goalTaskForm").dataset.scope !== diaryScope()) { renderExecutionPage(bundle); return; }
+  if (check.dataset.goalPlanTask) {
+    const dayPlan = bundle.schedule[Number(check.dataset.day) - 1];
+    const index = dayPlan?.tasks.findIndex((task) => task._taskKey === check.dataset.goalPlanTask) ?? -1;
+    if (index < 0) { renderExecutionPage(bundle); return; }
+    toggleDatedPlanTask(bundle, dayPlan, index, check);
+    document.querySelector(`#goalTaskList [data-day="${dayPlan.day}"][data-goal-plan-task="${CSS.escape(check.dataset.goalPlanTask)}"]`)?.focus({ preventScroll: true });
+    return;
+  }
   const task = bundle.state.diaryTasksByDate[check.dataset.date]?.find((item) =>
     item.id === check.dataset.goalTask && item.goalIdentity === getExecutionPlanIdentity(bundle.plan));
   if (task) {
@@ -12657,27 +12862,43 @@ document.querySelector("#view-plan")?.addEventListener("change", (event) => {
   renderExecutionPage(getPlanBundle());
   [...list.querySelectorAll("input")].find((item) => item.dataset.goalTask === check.dataset.goalTask)?.focus({ preventScroll: true });
 });
-document.querySelector("#diaryTaskForm")?.addEventListener("submit", (event) => {
+function saveDiaryTaskForm(event) {
   event.preventDefault();
   const form = event.currentTarget;
   const date = getDiaryDate();
   if (form.dataset.date !== date || form.dataset.scope !== diaryScope()) return;
-  const input = document.querySelector("#diaryTaskText");
+  const input = form.elements.namedItem("text");
   const text = input.value.trim();
   if (!text) { input.focus(); return; }
   const state = getExecutionState();
   const tasks = state.diaryTasksByDate[date] || [];
   const existing = tasks.find((task) => task.id === form.dataset.editingId);
-  const task = { ...existing, id: existing?.id || crypto.randomUUID(), text, time: document.querySelector("#diaryTaskTime").value, done: existing?.done || false };
+  const goalEdit = form.id === "diaryGoalTaskEdit";
+  if ((form.dataset.editingId && !existing) || goalEdit !== Boolean(existing?.goalIdentity)) {
+    renderExecutionPage(getPlanBundle());
+    return;
+  }
+  const task = { ...existing, id: existing?.id || crypto.randomUUID(), text, time: form.elements.namedItem("time").value, done: existing?.done || false };
   state.diaryTasksByDate[date] = existing ? tasks.map((item) => item.id === existing.id ? task : item) : [...tasks, task];
   try { savePlanBundleState(state); }
   catch (error) { document.querySelector("#diaryTaskStatus").textContent = error.message || "할 일을 저장하지 못했어요."; return; }
   form.reset();
   delete form.dataset.editingId;
-  form.querySelector("button[type=submit]").textContent = "추가";
+  if (goalEdit) form.hidden = true;
+  else form.querySelector("button[type=submit]").textContent = "추가";
   renderExecutionPage(getPlanBundle());
   document.querySelector("#diaryTaskStatus").textContent = existing ? "할 일을 수정했어요." : "할 일을 적어두었어요.";
-  input.focus({ preventScroll: true });
+  if (goalEdit) diaryGoalTaskList.querySelector(`[data-diary-quick-task="${CSS.escape(task.id)}"]`)?.focus({ preventScroll: true });
+  else input.focus({ preventScroll: true });
+}
+document.querySelector("#diaryTaskForm")?.addEventListener("submit", saveDiaryTaskForm);
+document.querySelector("#diaryGoalTaskEdit")?.addEventListener("submit", saveDiaryTaskForm);
+document.querySelector("#cancelDiaryGoalTaskEdit")?.addEventListener("click", () => {
+  const form = document.querySelector("#diaryGoalTaskEdit");
+  const id = form.dataset.editingId;
+  form.hidden = true;
+  delete form.dataset.editingId;
+  diaryGoalTaskList.querySelector(`[data-diary-quick-task="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
 });
 function updateDiaryQuickTask(id, change) {
   const date = getDiaryDate();
@@ -12690,17 +12911,17 @@ function updateDiaryQuickTask(id, change) {
   catch (error) { document.querySelector("#diaryTaskStatus").textContent = error.message || "할 일을 저장하지 못했어요."; }
   renderExecutionPage(getPlanBundle());
 }
-calendarDayDetailList?.addEventListener("click", (event) => {
+calendarDayDetail?.addEventListener("click", (event) => {
   const button = event.target.closest("[data-diary-remove-task]");
   if (button) updateDiaryQuickTask(button.dataset.diaryRemoveTask, () => []);
 });
-calendarDayDetailList?.addEventListener("change", (event) => {
+calendarDayDetail?.addEventListener("change", (event) => {
   const check = event.target.closest("[data-diary-quick-task]");
   if (!check) return;
   updateDiaryQuickTask(check.dataset.diaryQuickTask, (task) => [{ ...task, done: check.checked }]);
 });
 
-calendarDayDetailList?.addEventListener("change", (event) => {
+diaryGoalTaskList?.addEventListener("change", (event) => {
   const checkbox = event.target.closest("[data-diary-task]");
   if (!checkbox) return;
   const { bundle, date, dayPlan } = getDiaryContext();
@@ -12710,6 +12931,10 @@ calendarDayDetailList?.addEventListener("change", (event) => {
     showToast("일정이 바뀌었어요. 날짜와 일정을 확인한 뒤 다시 체크해 주세요.");
     return;
   }
+  toggleDatedPlanTask(bundle, dayPlan, index, checkbox);
+});
+
+function toggleDatedPlanTask(bundle, dayPlan, index, checkbox) {
   const wasChecked = Boolean(bundle.state.checkedByDay[String(dayPlan.day)]?.[index]);
   setTaskCheckedState(bundle.state, dayPlan, index, checkbox.checked);
   const newlyRecorded = checkbox.checked && !wasChecked && recordTaskCompletion(bundle.state, dayPlan, index);
@@ -12722,7 +12947,7 @@ calendarDayDetailList?.addEventListener("change", (event) => {
   }
   renderExecutionPage(getPlanBundle());
   showToast(checkbox.checked ? "실천을 기록했어요." : "완료 체크를 해제했어요.");
-});
+}
 
 previousCalendarMonth?.addEventListener("click", () => {
   calendarViewDate = new Date(calendarViewDate.getFullYear(), calendarViewDate.getMonth() - 1, 1);

@@ -181,7 +181,7 @@ test("달력은 일정 있는 날을 구분하고 선택한 날짜의 일정만 
   await page.goto("/app.html", { waitUntil: "domcontentloaded" });
   await waitForAppReady(page);
   const date = (key) => page.locator(`#scheduleCalendar [data-date='${key}']`);
-  const list = page.locator("#calendarDayDetailList");
+  const list = page.locator("#diaryGoalTaskList");
   await page.locator("#diaryOpenCalendar").click();
   await date("2026-12-04").click();
   await expect(list.locator("li")).toHaveCount(1);
@@ -199,6 +199,14 @@ test("달력은 일정 있는 날을 구분하고 선택한 날짜의 일정만 
   await list.locator("input").check();
   await expect(date("2026-12-04")).toHaveClass(/done/);
   await expect(date("2026-12-04").locator(".diary-calendar-count")).toHaveText("일정 1");
+  await page.locator("#tab-plan").click();
+  await page.locator("#planOpenGoal").click();
+  const goalDone = page.locator("#goalTaskList").getByRole("checkbox", { name: /어제 산책/ });
+  await expect(goalDone).toBeChecked();
+  await goalDone.uncheck();
+  await page.locator("#tab-memory").click();
+  await expect(list.getByRole("checkbox", { name: /어제 산책/ })).not.toBeChecked();
+  await page.locator("#diaryOpenCalendar").click();
   await date(today).click();
   const planned = page.locator("#calendarDayDetail #executionChecklist");
   await expect(list.locator("li")).toHaveCount(0);
