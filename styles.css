@@ -16902,6 +16902,12 @@ body.home-page {
     radial-gradient(circle at 100% 50%, transparent 1.7px, #000 2.3px) right / 4px 7px repeat-y;
 }
 .diary-supply-choices { grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); margin-bottom: 12px; }
+#diarySupplyChoices h3 { margin: 16px 0 6px; color: var(--diary-ink); font-size: 13px; }
+#diaryPostcardChoices { grid-template-columns: repeat(auto-fit, minmax(min(112px, 100%), 1fr)); }
+#diaryPostcardChoices button { padding: 6px; }
+#diaryPostcardChoices img { width: min(100%, 130px); height: auto; }
+.diary-stationery-art { object-fit: contain; vertical-align: middle; }
+.memory-mood-badge .diary-stationery-art { width: 32px; height: 32px; }
 .diary-supply-choices .diary-supply, .day-page-stickers .diary-supply { width: 56px; height: 52px; }
 .diary-supply-choices button:disabled { cursor: default; color: #62594e; opacity: .85; }
 .diary-calendar-marks .diary-supply { width: 22px; height: 22px; }

@@ -826,8 +826,15 @@
               </details>
               <details class="diary-extra-group stationery-picker" id="diarySupplyKit">
                 <summary>문구 상자 <small>Pro</small></summary>
-                <p id="diarySupplyHint">Pro에서 테이프와 그림 우표를 종이에 붙일 수 있어요.</p>
-                <div id="diarySupplyChoices" class="diary-sticker-grid diary-supply-choices" role="group" aria-label="마스킹 테이프와 그림 우표"></div>
+                <p id="diarySupplyHint">Pro에서 엽서와 날씨 스티커, 테이프와 우표를 붙일 수 있어요.</p>
+                <div id="diarySupplyChoices">
+                  <h3 id="diaryPostcardHeading">계절 엽서</h3>
+                  <div id="diaryPostcardChoices" class="diary-sticker-grid diary-supply-choices" role="group" aria-labelledby="diaryPostcardHeading"></div>
+                  <h3 id="diaryWeatherHeading">날씨 스티커</h3>
+                  <div id="diaryWeatherChoices" class="diary-sticker-grid diary-supply-choices" role="group" aria-labelledby="diaryWeatherHeading"></div>
+                  <h3 id="diaryTapeHeading">테이프와 우표</h3>
+                  <div id="diaryTapeChoices" class="diary-sticker-grid diary-supply-choices" role="group" aria-labelledby="diaryTapeHeading"></div>
+                </div>
               </details>
               <details class="diary-extra-group" id="diaryMoodOptions">
                 <summary>기분 적기</summary>

@@ -6876,7 +6876,7 @@ function renderStationeryAccess() {
   for (const button of document.querySelectorAll("#diarySupplyChoices button, #diaryPhotoFrame option[value]:not([value=''])")) button.disabled = !pro;
   document.querySelector("#diarySupplyHint").textContent = pro
     ? "골라서 붙인 뒤 종이 위에서 위치와 각도를 바꿔 보세요."
-    : "Pro에서 테이프와 그림 우표를 종이에 붙일 수 있어요.";
+    : "Pro에서 엽서와 날씨 스티커, 테이프와 우표를 붙일 수 있어요.";
   hint.textContent = pro ? "이 날짜에 쓸 무늬를 고르고 기록을 저장하세요." :
     "계절 삽화와 종이 색은 무료예요. Pro에서는 날짜마다 속지 무늬도 고를 수 있어요.";
 }
@@ -6902,7 +6902,16 @@ const diaryStickers = {
 const diarySupplies = {
   "supply-leaf": "새잎 테이프", "supply-rose": "장밋빛 체크 테이프", "supply-night": "별밤 테이프",
   "supply-spring": "벚꽃 우표", "supply-autumn": "낙엽 우표",
+  "supply-postcard-spring": "봄 벚꽃길 엽서", "supply-postcard-summer": "여름 등대 엽서",
+  "supply-postcard-autumn": "가을 단풍길 엽서", "supply-postcard-winter": "겨울 눈마을 엽서",
+  "supply-weather-snow": "눈꽃", "supply-weather-rain": "빗방울", "supply-weather-sun": "햇살",
+  "supply-weather-cloud": "뭉게구름", "supply-weather-rainbow": "무지개", "supply-weather-wind": "산들바람",
 };
+function diarySupplyGroup(key) {
+  if (!Object.hasOwn(diarySupplies, key)) return "";
+  if (key.startsWith("supply-postcard-")) return "postcard";
+  return key.startsWith("supply-weather-") ? "weather" : "tape";
+}
 const diaryFrames = ["instant", "album"];
 const diarySymbolStickers = {
   "🌱": "작은 시작", "⭐": "해냈다", "🌷": "나를 돌봄", "☕": "쉬어 가기", "🎯": "목표에 한 걸음",
@@ -6992,7 +7001,8 @@ function diaryStickerLabel(value) {
 function createDiarySticker(value) {
   const label = diaryStickerLabel(value);
   if (!label) return null;
-  if (Object.hasOwn(diarySupplies, value)) {
+  const group = diarySupplyGroup(value);
+  if (group === "tape") {
     const supply = document.createElement("span");
     supply.className = "diary-supply";
     supply.dataset.supply = value;
@@ -7009,10 +7019,11 @@ function createDiarySticker(value) {
     return symbol;
   }
   const image = document.createElement("img");
-  image.className = "diary-character-sticker";
-  image.src = `assets/diary-stickers/${value}.webp`;
-  image.alt = `${label} 스티커`;
-  image.width = image.height = 240;
+  image.className = group ? "diary-stationery-art" : "diary-character-sticker";
+  image.src = group ? `assets/diary-stationery/${value.slice("supply-".length)}.webp` : `assets/diary-stickers/${value}.webp`;
+  image.alt = group === "postcard" ? label : `${label} 스티커`;
+  image.width = 240;
+  image.height = group === "postcard" ? 160 : 240;
   image.loading = "lazy";
   image.decoding = "async";
   return image;
@@ -7061,11 +7072,12 @@ function diaryCoverSticker(memory) {
 
 function createDiaryPiece(sticker, id = crypto.randomUUID(), photoIndex = 0) {
   const defaultIndex = sticker ? diaryLayout.filter((piece) => piece.sticker).length : photoIndex;
+  const size = { postcard: 36, tape: 30, weather: 18 }[diarySupplyGroup(sticker)] || (sticker ? 18 : 24);
   return {
     id, ...(sticker ? { sticker } : { photo: true }),
     x: sticker ? 96 - (defaultIndex % 4) * 22 : 4 + defaultIndex * 32,
     y: sticker ? 96 - Math.floor(defaultIndex / 4) * 26 : 66,
-    size: Object.hasOwn(diarySupplies, sticker) ? 30 : sticker ? 18 : 24, angle: 0,
+    size, angle: 0,
   };
 }
 
@@ -10962,7 +10974,11 @@ function openDiaryExtras() {
 if (diaryExtras) {
   const choices = document.querySelector("#diaryStickerChoices");
   const more = document.querySelector("#diaryExtraStickerChoices");
-  const supplies = document.querySelector("#diarySupplyChoices");
+  const supplyGroups = {
+    tape: document.querySelector("#diaryTapeChoices"),
+    postcard: document.querySelector("#diaryPostcardChoices"),
+    weather: document.querySelector("#diaryWeatherChoices"),
+  };
   const allStickers = [...Object.entries(diaryStickers), ...Object.entries(diarySymbolStickers), ...Object.entries(diarySupplies)];
   allStickers.forEach(([key, label], index) => {
     const button = document.createElement("button");
@@ -10973,9 +10989,10 @@ if (diaryExtras) {
     const text = document.createElement("span");
     text.textContent = label;
     button.append(graphic, text);
-    if (Object.hasOwn(diarySupplies, key)) {
+    const group = diarySupplyGroup(key);
+    if (group) {
       button.disabled = !canUseDiaryStationery();
-      supplies.append(button);
+      supplyGroups[group].append(button);
     } else {
       (index < 6 ? choices : more).append(button);
     }
@@ -11002,7 +11019,8 @@ if (diaryExtras) {
     diaryLayout = [...diaryLayout, piece];
     selectedDiaryPiece = piece.id;
     captureDiaryDraft();
-    stickerStatus.textContent = `${diaryStickerLabel(piece.sticker)} 스티커를 붙였어요.`;
+    const label = diaryStickerLabel(piece.sticker);
+    stickerStatus.textContent = `${label}${diarySupplyGroup(piece.sticker) === "postcard" ? "를" : " 스티커를"} 붙였어요.`;
   });
   diaryExtras.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && event.target.matches("input[type=text]")) event.preventDefault();
