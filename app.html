@@ -777,6 +777,7 @@
             <p id="diaryInkStatus" class="diary-ink-status" role="status"></p>
             <p class="diary-placement-hint" id="diaryPlacementHint" hidden>끌어서 옮기고 두 손가락으로 크기와 각도를 조절해요. 배치한 뒤 기록을 저장하세요.</p>
             <div class="diary-placement-tools" id="diaryPlacementTools" role="group" aria-label="선택한 꾸미기 조정" hidden>
+              <button type="button" id="diaryPostcardWrite" data-placement-action="write" aria-haspopup="dialog" aria-controls="postcardEditor" hidden>엽서에 쓰기</button>
               <button type="button" data-placement-action="smaller" aria-label="크기 줄이기">−</button>
               <button type="button" data-placement-action="larger" aria-label="크기 키우기">+</button>
               <button type="button" data-placement-action="left" aria-label="왼쪽으로 돌리기">↶</button>
@@ -873,6 +874,33 @@
               </details>
             </dialog>
           </form>
+          <dialog class="diary-extras postcard-editor" id="postcardEditor" aria-labelledby="postcardHeading">
+            <h2 id="postcardHeading">엽서에 쓰기</h2>
+            <div class="postcard-modes" role="group" aria-label="엽서에 쓰는 방법">
+              <button type="button" id="postcardKeyboard" aria-pressed="true">키보드</button>
+              <button type="button" id="postcardPen" aria-pressed="false">손글씨</button>
+            </div>
+            <div class="postcard-editor-face" id="postcardFace">
+              <img id="postcardArt" alt="" draggable="false" />
+              <div class="postcard-editor-paper">
+                <label class="sr-only" for="postcardText">엽서에 쓸 짧은 글</label>
+                <textarea id="postcardText" rows="3" placeholder="이 순간을 엽서에 남겨요" aria-describedby="postcardTextCount"></textarea>
+                <svg id="postcardInkCanvas" viewBox="0 0 1000 750" preserveAspectRatio="none" role="img" aria-label="엽서 손글씨" hidden></svg>
+              </div>
+            </div>
+            <div class="postcard-underlay">
+              <div class="diary-ink-tools" id="postcardInkTools" role="group" aria-label="엽서 손글씨 도구" hidden>
+                <button type="button" id="postcardEraser" aria-pressed="false">지우개</button>
+                <button type="button" id="postcardUndo" disabled>되돌리기</button>
+              </div>
+              <small id="postcardTextCount">0 / 60자 · 최대 3줄</small>
+            </div>
+            <p id="postcardStatus" class="diary-ink-status" role="status"></p>
+            <div class="postcard-actions">
+              <button type="button" id="postcardCancel">취소</button>
+              <button type="button" id="postcardApply">엽서에 적용</button>
+            </div>
+          </dialog>
           <p class="diary-storage-note" id="diaryStorageNote"></p>
         </section>
 

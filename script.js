@@ -1180,6 +1180,11 @@ function collectExportDays() {
   }));
 }
 
+function exportHandwriting(lines, ink, label) {
+  if (!ink) return;
+  const svg = new XMLSerializer().serializeToString(ink);
+  lines.push(`![${label}](<data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}>)`, "");
+}
 function buildRecordsMarkdown(days = collectExportDays()) {
   const goal = readExecutionPlan().goal || getExecutionState().diaryGoal || "";
   const lines = ["# 내 기록 원본", ""];
@@ -1204,9 +1209,15 @@ function buildRecordsMarkdown(days = collectExportDays()) {
     if (day.memory?.ink?.length) {
       const drawing = window.DiaryInk?.preview(day.memory.ink);
       if (drawing) {
-        const svg = new XMLSerializer().serializeToString(drawing);
-        lines.push("### 손글씨", "", `![손글씨](<data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}>)`, "");
+        lines.push("### 손글씨", "");
+        exportHandwriting(lines, drawing, "손글씨");
       }
+    }
+    for (const piece of normalizeDiaryLayout(day.memory)) {
+      if (!piece.caption && !piece.ink) continue;
+      lines.push("### " + diaryStickerLabel(piece.sticker), "");
+      if (piece.caption) lines.push(piece.caption, "");
+      if (piece.ink) exportHandwriting(lines, postcardInkPreview(piece), "엽서 손글씨");
     }
     if (day.tasks?.length) {
       lines.push("### 할 일", "", ...day.tasks.map((task) => `- [${task.done ? "x" : " "}] ${task.time ? `${task.time} ` : ""}${task.text}`), "");
@@ -6998,7 +7009,30 @@ function diaryStickerLabel(value) {
   if (Object.hasOwn(diaryStickers, value)) return diaryStickers[value];
   return Object.hasOwn(diarySymbolStickers, value) ? diarySymbolStickers[value] : "";
 }
-function createDiarySticker(value) {
+const postcardTextLimit = 60;
+const postcardLineLimit = 3;
+function postcardCaption(value) {
+  if (typeof value !== "string") return "";
+  const text = value.replace(/\r\n?/g, "\n").split("\n").slice(0, postcardLineLimit).join("\n");
+  return Array.from(text).slice(0, postcardTextLimit).join("");
+}
+
+function normalizePostcardWriting(piece) {
+  const caption = postcardCaption(piece.caption);
+  const ink = window.DiaryInk.normalize(unpackDiaryInk({ ink: piece.ink }).ink);
+  return { ...(caption.trim() ? { caption } : {}), ...(ink.length ? packDiaryInk({ ink }) : {}) };
+}
+
+function postcardInkPreview(piece) {
+  const svg = window.DiaryInk.preview(unpackDiaryInk({ ink: piece.ink }).ink);
+  if (svg) {
+    svg.setAttribute("preserveAspectRatio", "none");
+    svg.setAttribute("aria-label", "엽서에 쓴 손글씨");
+  }
+  return svg;
+}
+
+function createDiarySticker(value, piece) {
   const label = diaryStickerLabel(value);
   if (!label) return null;
   const group = diarySupplyGroup(value);
@@ -7026,6 +7060,22 @@ function createDiarySticker(value) {
   image.height = group === "postcard" ? 160 : 240;
   image.loading = "lazy";
   image.decoding = "async";
+  if (group === "postcard" && (piece?.caption || piece?.ink)) {
+    const face = document.createElement("span");
+    face.className = "postcard-art";
+    const writing = document.createElement("span");
+    writing.className = "postcard-writing";
+    if (piece.caption) {
+      const caption = document.createElement("span");
+      caption.className = "postcard-caption";
+      caption.textContent = piece.caption;
+      writing.append(caption);
+    }
+    const ink = piece.ink && postcardInkPreview(piece);
+    if (ink) writing.append(ink);
+    face.append(image, writing);
+    return face;
+  }
   return image;
 }
 function normalizeDiaryLayout(memory) {
@@ -7047,6 +7097,7 @@ function normalizeDiaryLayout(memory) {
     else photoCount += 1;
     pieces.push({
       id: piece.id, ...(sticker ? { sticker } : { photo: true }),
+      ...(diarySupplyGroup(sticker) === "postcard" ? normalizePostcardWriting(piece) : {}),
       ...(!sticker && diaryFrames.includes(piece.frame) ? { frame: piece.frame } : {}),
       x: boundedDiaryNumber(piece.x, 0, 100, 96),
       y: boundedDiaryNumber(piece.y, 0, 100, 96),
@@ -7119,9 +7170,10 @@ function clearDiaryDrag(keep = false) {
 function selectDiaryPiece(id = "") {
   selectedDiaryPiece = id;
   diaryPlacementTools.hidden = !id;
-  const photo = id && diaryPieceFor(id);
-  document.querySelector("#diaryFrameControl").hidden = !photo?.photo;
-  diaryPhotoFrame.value = photo?.frame || "";
+  const piece = id && diaryPieceFor(id);
+  document.querySelector("#diaryPostcardWrite").hidden = diarySupplyGroup(piece?.sticker) !== "postcard";
+  document.querySelector("#diaryFrameControl").hidden = !piece?.photo;
+  diaryPhotoFrame.value = piece?.frame || "";
   for (const button of diaryStickerPreview.children) {
     button.setAttribute("aria-pressed", String(button.dataset.diaryPiece === id));
   }
@@ -7161,7 +7213,7 @@ function renderDiaryLayout() {
         graphic = frame;
       }
     } else {
-      graphic = createDiarySticker(piece.sticker);
+      graphic = createDiarySticker(piece.sticker, piece);
     }
     graphic.draggable = false;
     paintDiaryPiece(button, piece);
@@ -9865,26 +9917,27 @@ function createDayPageEntry({ dateKey, memory, turns, todayKey }) {
 
   const note = String(memory?.note || "").trim();
   const ink = window.DiaryInk?.preview(memory?.ink);
+  const stickers = normalizeDiaryLayout(memory).filter((piece) => piece.sticker);
+  const hasPostcardWriting = stickers.some((piece) => piece.caption || piece.ink);
   const noteBlock = document.createElement("div");
-  noteBlock.className = note || ink ? "day-page-note" : "day-page-note is-empty";
+  noteBlock.className = note || ink || hasPostcardWriting ? "day-page-note" : "day-page-note is-empty";
   // 다이어리를 아예 쓰지 않은 날에는 "한 줄 기록" 딱지를 붙이지 않는다 — 없는 것에 이름표를 달면 빈 칸처럼 읽힌다.
   if (memory) {
     const noteLabel = document.createElement("small");
-    noteLabel.textContent = ink ? (note ? "글과 손글씨" : "손글씨") : "한 줄 기록";
+    noteLabel.textContent = ink ? (note ? "글과 손글씨" : "손글씨") : (!note && hasPostcardWriting ? "엽서에 남긴 글" : "한 줄 기록");
     noteBlock.append(noteLabel);
   }
-  if (note || !ink) {
+  if (note || (!ink && !hasPostcardWriting)) {
     const noteText = document.createElement("p");
     noteText.textContent = note
       || (memory ? "이 날은 마음만 남겼어요." : "이 날은 다이어리를 쓰지 않았어요. 올리와 나눈 이야기만 남아 있어요.");
     noteBlock.append(noteText);
   }
   if (ink) noteBlock.append(ink);
-  const stickers = normalizeDiaryLayout(memory).filter((piece) => piece.sticker);
   if (stickers.length) {
     const strip = document.createElement("div");
     strip.className = "day-page-stickers";
-    strip.append(...stickers.map((piece) => createDiarySticker(piece.sticker)));
+    strip.append(...stickers.map((piece) => createDiarySticker(piece.sticker, piece)));
     noteBlock.append(strip);
   }
   if (diaryPhotoDates.has(dateKey)) {
@@ -10507,6 +10560,9 @@ function buildDiaryBookPages(book) {
     if (note) appendBookLine(entry, "p", "book-day-note", note);
     const ink = window.DiaryInk?.preview(day.memory?.ink);
     if (ink) entry.append(ink);
+    for (const piece of normalizeDiaryLayout(day.memory)) {
+      if (piece.caption || piece.ink) entry.append(createDiarySticker(piece.sticker, piece));
+    }
     if (day.turns.length) {
       const talk = document.createElement("div");
       talk.className = "book-day-talk";
@@ -10759,6 +10815,7 @@ function renderMemoryCards({ selectedCompletion }) {
   const draftKey = diaryDraftKey();
   if (memoryForm.dataset.draftKey !== draftKey) {
     clearDiaryDrag();
+    if (postcardEditor?.open) postcardEditor.close();
     selectedDiaryPiece = "";
   }
   memoryForm.dataset.draftKey = draftKey;
@@ -11124,12 +11181,70 @@ diaryStickerPreview?.addEventListener("keydown", (event) => {
     y: boundedDiaryNumber(piece.y + direction[1] * 4, 0, 100),
   });
 });
+const postcardEditor = document.getElementById("postcardEditor");
+const postcardInput = document.getElementById("postcardText");
+function updatePostcardCount() {
+  document.getElementById("postcardTextCount").textContent = `${Array.from(postcardInput.value).length} / ${postcardTextLimit}자 · 최대 ${postcardLineLimit}줄`;
+}
+function openPostcardEditor(piece) {
+  if (diarySupplyGroup(piece.sticker) !== "postcard") return;
+  const editorInk = window.DiaryInk.postcard;
+  postcardEditor.dataset.key = diaryDraftKey();
+  postcardEditor.dataset.piece = piece.id;
+  document.getElementById("postcardHeading").textContent = diaryStickerLabel(piece.sticker) + "에 쓰기";
+  document.getElementById("postcardArt").src = createDiarySticker(piece.sticker).src;
+  postcardInput.value = postcardCaption(piece.caption);
+  updatePostcardCount();
+  editorInk.set(unpackDiaryInk({ ink: piece.ink }).ink, piece.id);
+  postcardEditor.showModal();
+  if (piece.ink && !piece.caption) document.getElementById("postcardPen").click();
+  else postcardInput.focus({ preventScroll: true });
+}
+function updatePostcardText() {
+  const text = postcardCaption(postcardInput.value);
+  if (text !== postcardInput.value) postcardInput.value = text;
+  updatePostcardCount();
+}
+postcardInput?.addEventListener("input", (event) => {
+  if (!event.isComposing) updatePostcardText();
+});
+postcardInput?.addEventListener("beforeinput", (event) => {
+  if (event.inputType !== "insertLineBreak" && event.inputType !== "insertParagraph") return;
+  const remaining = postcardInput.value.slice(0, postcardInput.selectionStart) + postcardInput.value.slice(postcardInput.selectionEnd);
+  if (remaining.split("\n").length >= postcardLineLimit) event.preventDefault();
+});
+postcardInput?.addEventListener("compositionend", updatePostcardText);
+document.getElementById("postcardCancel")?.addEventListener("click", () => postcardEditor.close());
+document.getElementById("postcardApply")?.addEventListener("click", () => {
+  const piece = diaryPieceFor(postcardEditor.dataset.piece);
+  if (postcardEditor.dataset.key !== diaryDraftKey() || memoryForm.dataset.draftKey !== diaryDraftKey()
+    || diarySupplyGroup(piece?.sticker) !== "postcard") {
+    postcardEditor.close();
+    return;
+  }
+  const updated = { ...piece };
+  delete updated.caption;
+  delete updated.ink;
+  Object.assign(updated, normalizePostcardWriting({ caption: postcardInput.value, ink: window.DiaryInk.postcard.get() }));
+  saveDiaryPiece(updated);
+  postcardEditor.close();
+});
+postcardEditor?.addEventListener("close", () => {
+  if (postcardEditor.open) return;
+  window.DiaryInk.postcard.set([], null);
+  postcardInput.value = "";
+  delete postcardEditor.dataset.piece;
+  delete postcardEditor.dataset.key;
+});
+
 diaryPlacementTools?.addEventListener("click", async (event) => {
   const action = event.target.closest("[data-placement-action]")?.dataset.placementAction;
   if (!action || memoryForm.dataset.draftKey !== diaryDraftKey()) return;
   const piece = diaryPieceFor(selectedDiaryPiece);
   if (!piece) return;
-  if (action === "remove") {
+  if (action === "write") {
+    openPostcardEditor(piece);
+  } else if (action === "remove") {
     if (piece.photo) {
       const savedKey = diaryDraftKey();
       const removed = await window.DiaryPhotos.removePhoto(diaryScope(), getDiaryDate(), piece.id);

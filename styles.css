@@ -16908,6 +16908,69 @@ body.home-page {
 #diaryPostcardChoices img { width: min(100%, 130px); height: auto; }
 .diary-stationery-art { object-fit: contain; vertical-align: middle; }
 .memory-mood-badge .diary-stationery-art { width: 32px; height: 32px; }
+.postcard-art, .postcard-editor-face { position: relative; display: block; aspect-ratio: 3 / 2; container-type: inline-size; }
+.diary-placement > .postcard-art { height: auto; }
+.postcard-art > img, .postcard-editor-face > img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.postcard-art .postcard-writing, .postcard-editor-paper {
+  position: absolute;
+  inset: 24% 5% 7%;
+  overflow: hidden;
+  background: #fffaeede;
+  border-radius: 1.1cqw;
+}
+.postcard-art .postcard-caption, .postcard-editor #postcardText {
+  display: block;
+  box-sizing: border-box;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 3.4cqw 4cqw;
+  border: 0;
+  background: transparent;
+  color: #342e2a;
+  font: 500 4.6cqw/1.35 var(--font-body);
+  text-align: left;
+  letter-spacing: normal;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.postcard-art .diary-ink-preview, #postcardInkCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  pointer-events: none;
+}
+.day-page-stickers .postcard-art { width: min(180px, 100%); }
+.book-day .postcard-art { width: min(240px, 100%); margin-block: 8px; }
+.postcard-editor { padding: 18px; }
+.postcard-editor h2 { margin: 0 0 12px; font-size: 20px; }
+.postcard-modes, .postcard-actions, .postcard-underlay { display: flex; gap: 8px; align-items: center; }
+.postcard-modes { margin-bottom: 12px; }
+.postcard-actions { justify-content: flex-end; }
+.postcard-editor button, .diary-placement-tools #diaryPostcardWrite {
+  min-height: 44px;
+  padding: 7px 14px;
+  border: 1px solid var(--diary-line);
+  border-radius: 8px;
+  color: var(--diary-ink);
+  background: #fffdf7;
+  font: inherit;
+  cursor: pointer;
+}
+.postcard-modes [aria-pressed="true"], .diary-placement-tools #diaryPostcardWrite { background: #e7edde; }
+.postcard-editor #postcardApply { color: #fff; background: #486348; }
+.postcard-editor button:focus-visible, .postcard-editor #postcardText:focus-visible { outline: 2px solid var(--diary-cover); outline-offset: -2px; }
+.postcard-editor #postcardText { resize: none; box-shadow: none; }
+.postcard-editor-face.is-inking #postcardText { pointer-events: none; }
+.postcard-editor-face.is-inking #postcardText::placeholder { color: transparent; }
+.postcard-editor-face.is-inking #postcardInkCanvas { pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: crosshair; }
+#postcardInkCanvas > path { pointer-events: none; }
+.postcard-underlay { justify-content: space-between; margin-top: 8px; }
+#postcardTextCount { margin-inline-start: auto; color: var(--diary-muted); }
 .diary-supply-choices .diary-supply, .day-page-stickers .diary-supply { width: 56px; height: 52px; }
 .diary-supply-choices button:disabled { cursor: default; color: #62594e; opacity: .85; }
 .diary-calendar-marks .diary-supply { width: 22px; height: 22px; }
