@@ -330,6 +330,80 @@ test("계획을 비운 뒤 홈과 재로그인에서 같은 게스트 계획을 
   expect(await readStored(page, "omwExecutionPlan")).toBeNull();
 });
 
+test("이미 비운 계정에서 로그인 전 계획만 골라 지워도 양쪽 일기와 사진이 보존된다", async ({ page }) => {
+  const account = await seedReloginConflict(page);
+  const photoFile = require("node:path").join(__dirname, "../../assets/ollie-action.png");
+  account.user = null;
+  await page.goto("/app.html?tab=memory");
+  await waitForAppReady(page);
+  await page.evaluate(() => {
+    const date = getTodayKey();
+    savePlanBundleState({
+      diaryGoal: "예전 목표",
+      dailyMemories: [{ id: "guest-memory", diaryDate: date, note: "로그인 전 일기" }],
+      diaryTasksByDate: { [date]: [
+        { id: "personal", text: "친구 생일", done: true },
+        { id: "goal-task", text: "예전 목표 할 일", goalIdentity: getExecutionPlanIdentity(readExecutionPlan()) },
+      ] },
+    });
+  });
+  await page.locator("#diaryPhotoInput").setInputFiles(photoFile);
+  await expect(page.locator("#diaryPhotoList img")).toHaveCount(1);
+  account.user = RELOGIN_USER;
+  await page.goto("/app.html?tab=memory");
+  await waitForAppReady(page);
+  await page.locator("#closePlanChoice").click();
+  await page.locator("#memoryNote").fill("내 계정의 일기");
+  await page.locator("#memorySaveButton").click();
+  await expect(page.locator("#memorySaveHint")).toContainText("저장 완료");
+  await page.locator("#diaryPhotoInput").setInputFiles(photoFile);
+  await expect(page.locator("#diaryPhotoList img")).toHaveCount(1);
+  await page.evaluate(() => {
+    localStorage.setItem("omwAccountStorageSnapshot:anonymous:relogin-device", JSON.stringify({
+      omwExecutionPlan: JSON.stringify({ planId: "legacy", goal: "이전 버전 목표" }),
+      omwExecutionState: JSON.stringify({ dailyMemories: [{ id: "older", note: "이전 버전 일기" }] }),
+    }));
+  });
+  await page.locator("#tab-plan").click();
+  await page.locator("#planOpenGoal").click();
+  await page.locator("#openPlanReset").click();
+  await expect(page.locator("#resetGuestPlan")).not.toBeChecked();
+  await page.locator("#confirmPlanReset").click();
+  await expect.poll(() => account.accountState.omwExecutionPlan).toBeUndefined();
+  expect(await readGuestSnapshotPlanId(page)).toBe(GUEST_PLAN.planId);
+  await page.locator("#openPlanReset").click();
+  await expect(page.locator("#resetGuestPlanName")).toContainText(GUEST_PLAN.goal);
+  await page.locator("#resetGuestPlan").check();
+  await page.locator("#cancelPlanReset").click();
+  expect(await readGuestSnapshotPlanId(page)).toBe(GUEST_PLAN.planId);
+  await page.locator("#openPlanReset").click();
+  await page.locator("#resetGuestPlan").check();
+  await page.locator("#confirmPlanReset").click();
+  await expect(page.locator("#openPlanReset")).toBeHidden();
+  expect(await readGuestSnapshotPlanId(page)).toBeNull();
+  const legacy = await page.evaluate(() => {
+    const snapshot = JSON.parse(localStorage.getItem("omwAccountStorageSnapshot:anonymous:relogin-device"));
+    return { plan: snapshot.omwExecutionPlan || null, note: diaryFromSnapshot(snapshot).dailyMemories[0].note };
+  });
+  expect(legacy).toEqual({ plan: null, note: "이전 버전 일기" });
+  await page.goto("/app.html?tab=memory");
+  await waitForAppReady(page);
+  await expect(page.locator("#memoryNote")).toHaveValue("내 계정의 일기");
+  await expect(page.locator("#diaryPhotoList img")).toHaveCount(1);
+  await page.goto("/");
+  await page.waitForFunction(() => accountExperienceReady);
+  await expect(page.locator("#planChoiceSheet")).toBeHidden();
+  account.user = null;
+  await page.goto("/app.html?tab=memory");
+  await waitForAppReady(page);
+  expect(await readStored(page, "omwExecutionPlan")).toBeNull();
+  await expect(page.locator("#memoryNote")).toHaveValue("로그인 전 일기");
+  await expect(page.locator("#diaryPhotoList img")).toHaveCount(1);
+  await expect(page.locator("#calendarDayDetailList li")).toHaveCount(1);
+  await expect(page.locator("#calendarDayDetailList li")).toContainText("친구 생일");
+  await expect(page.locator("#calendarDayDetailList input")).toBeChecked();
+});
+
 test("이미 초기화한 이전 버전은 오래된 요청을 정리하고 새 게스트 계획은 제안한다", async ({ page }) => {
   const account = await seedReloginConflict(page);
   await page.goto("/app.html?tab=plan");

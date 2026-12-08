@@ -39,6 +39,40 @@ test("처음 방문에서 목표나 가입 없이 다이어리를 펼치고 한 
   diagnostics.expectClean();
 });
 
+test("한국 공휴일은 달력과 날짜 상세에 표시되고 할 일 개수와 완료 상태는 독립적이다", async ({ page }) => {
+  await page.goto("/app.html?tab=memory");
+  await waitForAppReady(page);
+  await page.locator("#diaryOpenCalendar").click();
+  const christmas = page.locator("button.calendar-day[data-date='2026-12-25']");
+  await expect(christmas.locator(".diary-calendar-holiday")).toHaveText("성탄절");
+  await expect(christmas).toHaveAccessibleName(/일정 없음.*성탄절/);
+  await christmas.click();
+  await expect(page.locator("#diaryDayHoliday")).toHaveText("성탄절");
+  await page.locator("#diaryTaskText").fill("가족과 저녁");
+  await page.locator("#diaryTaskForm button").click();
+  await page.locator("#calendarDayDetailList input").check();
+  await expect(christmas).toHaveAccessibleName(/일정 1개, 1개 완료.*성탄절/);
+  await page.locator("#nextCalendarMonth").click();
+  await page.locator("#nextCalendarMonth").click();
+  const substitute = page.locator("button.calendar-day[data-date='2027-02-09']");
+  await expect(substitute).toHaveAccessibleName(/대체공휴일.*설날/);
+  await substitute.click();
+  await expect(page.locator("#diaryDayHoliday")).toHaveText("대체공휴일 (설날)");
+  await page.locator("button.calendar-day[data-date='2027-02-10']").click();
+  await expect(page.locator("#diaryDayHoliday")).toBeHidden();
+  const labels = await page.evaluate(() => Object.fromEntries([
+    "2025-05-05", "2025-05-06", "2025-05-07", "2026-06-03", "2026-09-28", "2027-05-03",
+    "2027-06-07", "2027-07-19", "2027-09-15", "2027-12-27", "2028-10-05", "2028-10-06",
+  ].map((date) => [date, koreanHolidaysForYear(Number(date.slice(0, 4))).get(date) || null])));
+  expect(labels).toEqual({
+    "2025-05-05": "어린이날 · 부처님오신날", "2025-05-06": "대체공휴일 (어린이날·부처님오신날)", "2025-05-07": null,
+    "2026-06-03": "전국동시지방선거", "2026-09-28": null, "2027-05-03": "대체공휴일 (노동절)",
+    "2027-06-07": null, "2027-07-19": "대체공휴일 (제헌절)", "2027-09-15": "추석",
+    "2027-12-27": "대체공휴일 (성탄절)", "2028-10-05": "대체공휴일 (개천절·추석)", "2028-10-06": null,
+  });
+  await expectNoHorizontalOverflow(page);
+});
+
 test("목표 없이 날짜에 할 일을 적고 수정·체크하며 나중에 만든 계획과 기록을 함께 유지한다", async ({ page }) => {
   await mockAccountExperience(page);
   await page.goto("/app.html");

@@ -284,7 +284,11 @@
             <h2 id="planResetTitle">이전 계획을 비울까요?</h2>
             <p id="planResetSummary"></p>
             <p>목표와 연결된 할 일, 반복 일정, 조정 중인 계획을 지웁니다. 써 둔 일기와 사진, 지난 실천 기록은 보관해요.</p>
-            <label><input type="checkbox" id="resetDiaryTasks" /> 다이어리에 따로 적은 할 일도 모두 지우기</label>
+            <div id="resetGuestOption" hidden>
+              <label><input type="checkbox" id="resetGuestPlan" aria-describedby="resetGuestPlanName" /> 이 기기에서 로그인 전에 만든 계획도 지우기</label>
+              <p id="resetGuestPlanName"></p>
+            </div>
+            <label><input type="checkbox" id="resetDiaryTasks" /> 지금 열린 다이어리에 따로 적은 할 일도 모두 지우기</label>
             <p>이전 버전에서 출처 없이 저장된 일정까지 비우려면 위 항목을 선택하세요.</p>
             <p>지운 일정은 복구할 수 없어요.</p>
             <div class="goal-actions">
@@ -892,7 +896,7 @@
 
         <section class="diary-leaf diary-day-schedule" id="calendarDayDetail" aria-labelledby="calendarDayDetailTitle" data-diary-panel="day calendar">
           <div class="diary-day-head">
-            <div><h2 id="calendarDayDetailTitle" tabindex="-1"><span id="diaryTaskDate"></span>할 일</h2><p id="calendarDayDetailMeta"></p></div>
+            <div><h2 id="calendarDayDetailTitle" tabindex="-1"><span id="diaryTaskDate"></span>할 일</h2><p id="diaryDayHoliday"></p><p id="calendarDayDetailMeta"></p></div>
             <button type="button" id="diaryWriteSelected">이날 쓰기</button>
           </div>
           <progress id="diaryTaskProgress" aria-labelledby="calendarDayDetailTitle calendarDayDetailMeta" max="1" value="0" hidden></progress>

@@ -5940,14 +5940,17 @@ function readCompanionEvents() {
 }
 
 function getExecutionState() {
-  const plan = readExecutionPlan();
-  const stored = readStorageObject("omwExecutionState", {});
+  return decodeStoredExecutionState(readStorageObject("omwExecutionState", {}), readExecutionPlan(),
+    () => readStorageObject(EXECUTION_LEDGER_PLAN_KEY, null));
+}
+
+function decodeStoredExecutionState(stored, plan, readShadow) {
   const codec = stored?.completionLedger;
   let decodePlan = plan;
   let dropUnresolvedPlanRows = false;
   if (isPlainObject(codec) && typeof codec.p === "string" && codec.p && codec.p !== getExecutionPlanIdentity(plan)) {
     // 계획이 ledger보다 먼저 교체된 경우: 저장 시점의 계획 사본으로 기존 기록을 정확히 복원한다.
-    const shadow = decodeExecutionPlanFromStorage(readStorageObject(EXECUTION_LEDGER_PLAN_KEY, null));
+    const shadow = decodeExecutionPlanFromStorage(readShadow());
     if (shadow && typeof shadow === "object" && !Array.isArray(shadow) && getExecutionPlanIdentity(shadow) === codec.p) {
       decodePlan = shadow;
     } else {
@@ -5960,8 +5963,7 @@ function getExecutionState() {
   );
 }
 
-function saveExecutionState(state) {
-  const plan = readExecutionPlan();
+function serializeExecutionState(state, plan) {
   const migrated = migrateExecutionState(state, plan);
   const ledger = encodeExecutionCompletionLedger(migrated, plan);
   const stored = {
@@ -5990,6 +5992,11 @@ function saveExecutionState(state) {
   if (completionInvariant(decoded) !== completionInvariant(migrated)) {
     throw new Error("Execution completion codec round-trip failed");
   }
+  return serialized;
+}
+
+function saveExecutionState(state) {
+  const serialized = serializeExecutionState(state, readExecutionPlan());
   const bytes = accountStateBytesWith({ omwExecutionState: serialized });
   if (bytes > accountStateByteLimit) throw accountStateCapacityError(bytes);
   localStorage.setItem("omwExecutionState", serialized);
@@ -8933,6 +8940,92 @@ function isSameCalendarDate(first, second) {
   return first.getFullYear() === second.getFullYear() && first.getMonth() === second.getMonth() && first.getDate() === second.getDate();
 }
 
+// 한국천문연구원 월력요항의 양력 날짜 (설날, 부처님오신날, 추석 순서).
+const koreanLunarHolidayDates = {
+  2022: ["02-01", "05-08", "09-10"], 2023: ["01-22", "05-27", "09-29"],
+  2024: ["02-10", "05-15", "09-17"], 2025: ["01-29", "05-05", "10-06"],
+  2026: ["02-17", "05-24", "09-25"], 2027: ["02-07", "05-13", "09-15"],
+  2028: ["01-27", "05-02", "10-03"],
+};
+const koreanSpecialHolidays = {
+  "2014-06-04": "전국동시지방선거", "2015-08-14": "임시공휴일",
+  "2016-04-13": "국회의원선거", "2016-05-06": "임시공휴일",
+  "2017-05-09": "대통령선거", "2017-10-02": "임시공휴일", "2018-06-13": "전국동시지방선거",
+  "2020-04-15": "국회의원선거", "2020-08-17": "임시공휴일",
+  "2022-03-09": "대통령선거", "2022-06-01": "전국동시지방선거", "2023-10-02": "임시공휴일",
+  "2024-04-10": "국회의원선거", "2024-10-01": "국군의 날 임시공휴일",
+  "2025-01-27": "임시공휴일", "2025-06-03": "대통령선거", "2026-06-03": "전국동시지방선거",
+  "2028-04-12": "국회의원선거",
+};
+const koreanHolidayYears = new Map();
+
+function lunarHolidaysForYear(year) {
+  if (koreanLunarHolidayDates[year]) return koreanLunarHolidayDates[year];
+  const calendar = new Intl.DateTimeFormat("en-u-ca-dangi", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric" });
+  if (calendar.resolvedOptions().calendar !== "dangi") return [];
+  const wanted = ["1-1", "4-8", "8-15"];
+  const result = [];
+  const date = new Date(Date.UTC(year, 0, 20, 3));
+  while (date.getUTCMonth() < 10 && result.filter(Boolean).length < wanted.length) {
+    const parts = calendar.formatToParts(date);
+    const month = parts.find((part) => part.type === "month")?.value;
+    const day = parts.find((part) => part.type === "day")?.value;
+    const index = wanted.indexOf(month + "-" + day);
+    if (index >= 0 && !result[index]) result[index] = date.toISOString().slice(5, 10);
+    date.setUTCDate(date.getUTCDate() + 1);
+  }
+  return result;
+}
+
+function koreanHolidaysForYear(year) {
+  if (koreanHolidayYears.has(year)) return koreanHolidayYears.get(year);
+  const labels = new Map();
+  if (year < 2014) return labels;
+  const days = new Map();
+  const dayMs = 86400000;
+  function add(monthDay, name, substitute = "", offset = 0, reason = name) {
+    if (!monthDay) return;
+    const time = Date.parse(year + "-" + monthDay + "T00:00:00Z") + offset * dayMs;
+    if (!days.has(time)) days.set(time, []);
+    days.get(time).push({ name, substitute, reason });
+  }
+  add("01-01", "신정");
+  add("03-01", "삼일절", year >= 2022 ? "weekend" : "");
+  if (year >= 2026) add("05-01", "노동절", "weekend");
+  add("05-05", "어린이날", "weekend");
+  add("06-06", "현충일");
+  if (year >= 2026) add("07-17", "제헌절", "weekend");
+  for (const [date, name] of [["08-15", "광복절"], ["10-03", "개천절"], ["10-09", "한글날"]]) {
+    add(date, name, year >= 2021 ? "weekend" : "");
+  }
+  add("12-25", "성탄절", year >= 2023 ? "weekend" : "");
+  const [seollal, buddha, chuseok] = lunarHolidaysForYear(year);
+  add(buddha, "부처님오신날", year >= 2023 ? "weekend" : "");
+  for (const [date, name] of [[seollal, "설날"], [chuseok, "추석"]]) {
+    for (const offset of [-1, 0, 1]) add(date, offset ? name + " 연휴" : name, "sunday", offset, name);
+  }
+  for (const [date, name] of Object.entries(koreanSpecialHolidays)) {
+    if (Number(date.slice(0, 4)) === year) add(date.slice(5), name);
+  }
+  // 연휴의 토요일과 신정·현충일에는 주말 대체가 없다. 같은 날 겹친 명절은 함께 표시한다.
+  const substitutes = [];
+  for (const [time, events] of [...days].sort(([a], [b]) => a - b)) {
+    const weekday = new Date(time).getUTCDay();
+    const reasons = events.filter(({ substitute }) => substitute && (weekday === 0
+      || (weekday === 6 ? substitute === "weekend" : events.length > 1))).map((event) => event.reason);
+    if (reasons.length) substitutes.push({ time, reasons });
+    labels.set(new Date(time).toISOString().slice(0, 10), events.map((event) => event.name).join(" · "));
+  }
+  for (const { time, reasons } of substitutes) {
+    let next = new Date(time);
+    do { next.setUTCDate(next.getUTCDate() + 1); }
+    while ([0, 6].includes(next.getUTCDay()) || labels.has(next.toISOString().slice(0, 10)));
+    labels.set(next.toISOString().slice(0, 10), "대체공휴일 (" + reasons.join("·") + ")");
+  }
+  koreanHolidayYears.set(year, labels);
+  return labels;
+}
+
 function renderCalendar(schedule, state, plan) {
   if (!scheduleCalendar) return;
   if (!plan.goal) schedule = [];
@@ -8940,6 +9033,7 @@ function renderCalendar(schedule, state, plan) {
   scheduleCalendar.replaceChildren();
   const year = calendarViewDate.getFullYear();
   const month = calendarViewDate.getMonth();
+  const holidays = koreanHolidaysForYear(year);
   const planStartDate = getPlanStartDate(plan, state);
   const today = new Date();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
@@ -9019,6 +9113,16 @@ function renderCalendar(schedule, state, plan) {
       button.setAttribute("aria-label", `${button.getAttribute("aria-label")}${record}${handwriting}${decoration}${photo}`);
     }
     button.append(day);
+    const holiday = holidays.get(date);
+    if (holiday) {
+      button.classList.add("is-holiday");
+      const label = document.createElement("span");
+      label.className = "diary-calendar-holiday";
+      label.textContent = holiday;
+      button.title = holiday;
+      button.setAttribute("aria-label", button.getAttribute("aria-label") + ", " + holiday);
+      button.append(label);
+    }
     if (planLabel.textContent) button.append(planLabel);
     if (taskCount) {
       const count = document.createElement("span");
@@ -9085,6 +9189,7 @@ function renderCalendarDayDetail(schedule, state, plan) {
   progress.value = completion.completed;
   calendarDayDetail.dataset.date = date;
   document.querySelector("#diaryTaskDate").textContent = isToday ? "오늘 " : `${formatDayPageDate(date)} `;
+  document.querySelector("#diaryDayHoliday").textContent = koreanHolidaysForYear(Number(date.slice(0, 4))).get(date) || "";
   calendarDayDetailMeta.textContent = completion.total
     ? `일정 ${completion.total}개 · ${completion.completed}개 완료`
     : "";
@@ -9180,7 +9285,7 @@ function renderGoalTasks(plan, state) {
   const identity = getExecutionPlanIdentity(plan);
   const form = document.querySelector("#goalTaskForm");
   document.querySelector("#openPlanReset").hidden = !(plan.goal || state.diaryGoal
-    || Object.values(state.diaryTasksByDate).some((tasks) => tasks.length));
+    || Object.values(state.diaryTasksByDate).some((tasks) => tasks.length) || guestPlansForReset(diaryScope()).length);
   if (form.dataset.identity !== identity || form.dataset.scope !== diaryScope()) {
     form.reset();
     form.dataset.scope = diaryScope();
@@ -12165,6 +12270,70 @@ function startGoalEditor(mode) {
 
 document.querySelector("#editActiveGoalButton")?.addEventListener("click", () => startGoalEditor("edit"));
 document.querySelector("#startNewGoalButton")?.addEventListener("click", () => startGoalEditor("new"));
+function guestPlansForReset(scope) {
+  if (!scope.startsWith("user:")) return [];
+  const guestScopes = new Set([getAccountStorageScope(null)]);
+  const pending = readPendingPlanChoice();
+  if (pending?.targetScope === scope && pending.guestScope?.startsWith("anonymous:")) guestScopes.add(pending.guestScope);
+  const targets = [];
+  for (const guestScope of guestScopes) {
+    for (const key of [accountSnapshotKey(guestScope), LEGACY_ACCOUNT_STORAGE_SNAPSHOT_PREFIX + guestScope]) {
+      const raw = localStorage.getItem(key);
+      const snapshot = safeJsonParse(raw, null);
+      if (!isPlainObject(snapshot)) continue;
+      const plan = describePlanForChoice(snapshot.omwExecutionPlan);
+      const shadow = describePlanForChoice(snapshot[EXECUTION_LEDGER_PLAN_KEY]);
+      let goal = plan?.goal || shadow?.goal;
+      if (!goal) {
+        const state = safeJsonParse(snapshot.omwExecutionState, null);
+        const hasGoalTasks = Object.values(state?.diaryTasksByDate || {}).some((tasks) =>
+          Array.isArray(tasks) && tasks.some((task) => task?.goalIdentity));
+        goal = state?.diaryGoal || (hasGoalTasks && "이전 목표에 연결된 할 일");
+      }
+      if (goal) targets.push({ guestScope, key, raw, snapshot, goal, identity: plan?.identity || shadow?.identity || goal });
+    }
+  }
+  return targets;
+}
+
+function diaryAfterPlanReset(state, keepPersonalTasks) {
+  const diaryTasksByDate = {};
+  if (keepPersonalTasks) {
+    for (const [date, tasks] of Object.entries(state.diaryTasksByDate)) {
+      const personal = tasks.filter((task) => !task.goalIdentity);
+      if (personal.length) diaryTasksByDate[date] = personal;
+    }
+  }
+  return {
+    dailyMemories: state.dailyMemories, diaryHasPhotos: state.diaryHasPhotos, diaryTasksByDate,
+    completedLog: state.completedLog, ollieGrowthState: state.ollieGrowthState, lastSeenDate: state.lastSeenDate,
+  };
+}
+
+function guestSnapshotAfterPlanReset(snapshot) {
+  const next = { ...snapshot };
+  if (snapshot.omwExecutionState != null) {
+    const stored = JSON.parse(snapshot.omwExecutionState);
+    if (!isPlainObject(stored)) throw new Error("로그인 전 다이어리를 읽지 못해 계획을 보관했어요.");
+    const plan = decodeExecutionPlanFromStorage(JSON.parse(snapshot.omwExecutionPlan ?? "{}"));
+    const state = decodeStoredExecutionState(stored, plan, () => JSON.parse(snapshot[EXECUTION_LEDGER_PLAN_KEY] ?? "null"));
+    const diary = diaryAfterPlanReset(state, true);
+    next.omwExecutionState = serializeExecutionState({ ...diary, updatedAt: new Date().toISOString() }, {});
+    const focus = safeJsonParse(next[focusSessionKey], null);
+    if (!Object.entries(diary.diaryTasksByDate).some(([date, tasks]) =>
+      tasks.some((task) => focus?.taskKey === "diary:" + date + ":" + task.id))) delete next[focusSessionKey];
+  } else {
+    delete next[focusSessionKey];
+  }
+  delete next.omwExecutionPlan;
+  delete next[EXECUTION_LEDGER_PLAN_KEY];
+  return JSON.stringify(next);
+}
+
+function guestPlanSelection(targets) {
+  return JSON.stringify(targets.map(({ key, identity, goal }) => [key, identity, goal]));
+}
+
 const planResetDialog = document.querySelector("#planResetDialog");
 document.querySelector("#openPlanReset")?.addEventListener("click", () => {
   const plan = readExecutionPlan();
@@ -12174,6 +12343,13 @@ document.querySelector("#openPlanReset")?.addEventListener("click", () => {
     ? "현재 목표 ‘" + plan.goal + "’와 이전 목표의 일정을 정리해요."
     : "다이어리에 남아 있는 이전 목표와 일정을 정리해요.";
   document.querySelector("#resetDiaryTasks").checked = false;
+  const targets = guestPlansForReset(planResetDialog.dataset.scope);
+  planResetDialog.dataset.guestPlans = guestPlanSelection(targets);
+  const guestCheck = document.querySelector("#resetGuestPlan");
+  guestCheck.checked = false;
+  guestCheck.disabled = !targets.length;
+  document.querySelector("#resetGuestOption").hidden = !targets.length;
+  document.querySelector("#resetGuestPlanName").textContent = [...new Set(targets.map((target) => target.goal))].join(" · ");
   planResetDialog.showModal();
 });
 document.querySelector("#cancelPlanReset")?.addEventListener("click", () => planResetDialog.close());
@@ -12186,23 +12362,30 @@ document.querySelector("#confirmPlanReset")?.addEventListener("click", async () 
     status.textContent = "계정이나 목표가 바뀌었어요. 현재 목표를 확인해 주세요.";
     return;
   }
+  const includeGuest = document.querySelector("#resetGuestPlan").checked;
+  const targets = guestPlansForReset(scope);
+  if (includeGuest && guestPlanSelection(targets) !== planResetDialog.dataset.guestPlans) {
+    renderExecutionPage(getPlanBundle());
+    status.textContent = "로그인 전 계획이 바뀌었어요. 지울 계획을 다시 확인해 주세요.";
+    return;
+  }
   const state = getExecutionState();
   const keepPersonalTasks = !document.querySelector("#resetDiaryTasks").checked;
-  const diaryTasksByDate = {};
-  if (keepPersonalTasks) {
-    for (const [date, tasks] of Object.entries(state.diaryTasksByDate)) {
-      const personal = tasks.filter((task) => !task.goalIdentity);
-      if (personal.length) diaryTasksByDate[date] = personal;
-    }
-  }
+  const diary = diaryAfterPlanReset(state, keepPersonalTasks);
+  const { diaryTasksByDate } = diary;
   const oldPlan = localStorage.getItem("omwExecutionPlan");
+  const written = [];
   try {
+    const changes = includeGuest ? targets.map((target) => ({ ...target, next: guestSnapshotAfterPlanReset(target.snapshot) })) : [];
     localStorage.removeItem("omwExecutionPlan");
-    savePlanBundleState({
-      dailyMemories: state.dailyMemories, diaryHasPhotos: state.diaryHasPhotos, diaryTasksByDate,
-      completedLog: state.completedLog, ollieGrowthState: state.ollieGrowthState, lastSeenDate: state.lastSeenDate,
-    });
+    for (const change of changes) {
+      if (localStorage.getItem(change.key) !== change.raw) throw new Error("로그인 전 기록이 바뀌었어요. 다시 확인해 주세요.");
+      localStorage.setItem(change.key, change.next);
+      written.push(change);
+    }
+    savePlanBundleState(diary);
   } catch (error) {
+    for (const { key, raw } of written.reverse()) localStorage.setItem(key, raw);
     if (oldPlan !== null) localStorage.setItem("omwExecutionPlan", oldPlan);
     status.textContent = error.message || "계획을 비우지 못했어요. 다시 시도해 주세요.";
     return;
@@ -12211,10 +12394,8 @@ document.querySelector("#confirmPlanReset")?.addEventListener("click", async () 
   if (scope.startsWith("user:")) {
     const source = pending?.targetScope === scope ? pending : { targetScope: scope, guestScope: getAccountStorageScope(null) };
     const guestPlan = describePlanForChoice(readAccountSnapshot(source.guestScope).omwExecutionPlan);
-    if (guestPlan) {
-      rememberPlanChoice(source, guestPlan);
-      if (source === pending) clearPendingPlanChoice();
-    }
+    if (guestPlan) rememberPlanChoice(source, guestPlan);
+    if (source === pending && (guestPlan || (includeGuest && targets.some((target) => target.guestScope === source.guestScope)))) clearPendingPlanChoice();
   }
   clearManualPlanHandoff();
   if (readManualPlanAuthIntent()) clearPendingFullPlanAuthIntent();
@@ -12229,7 +12410,7 @@ document.querySelector("#confirmPlanReset")?.addEventListener("click", async () 
   selectPlanPage("goal");
   renderExecutionPage(getPlanBundle());
   showGoalEditor("first");
-  status.textContent = "계획을 비웠어요. 새 목표를 적어보세요.";
+  status.textContent = includeGuest ? "로그인 전에 만든 계획까지 비웠어요. 일기와 사진은 보관했어요." : "계획을 비웠어요. 새 목표를 적어보세요.";
   document.querySelector("#diaryGoalInput").focus();
   if (authUiState.user) {
     const result = await saveAccountStateToServer({ timeoutMs: 8000 });

@@ -15677,6 +15677,7 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 .execution-page #view-memory .calendar-day strong, .execution-page #view-memory .calendar-day small, .execution-page #view-memory .calendar-day span { position: static; transform: none; max-width: 100%; }
 .execution-page #view-memory .calendar-day.outside-plan { opacity: 1; cursor: pointer; }
 .execution-page #view-memory .calendar-day.selected { outline: 2px solid var(--diary-cover); outline-offset: -2px; }
+.execution-page #view-memory .calendar-day .diary-calendar-holiday { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 650; line-height: 1.35; }
 .execution-page #view-memory .calendar-day .diary-calendar-count { padding: 2px 4px; border-radius: 2px; background: #deecdf; color: #355849; font-size: 11px; font-weight: 700; white-space: nowrap; line-height: 1.4; }
 .execution-page #view-memory .calendar-day.done .diary-calendar-count { background: #fff; color: #295c50; }
 .execution-page #view-memory .calendar-day .diary-calendar-preview { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; font-weight: 500; width: 100%; color: #476481; }
@@ -16027,6 +16028,9 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 .execution-page #view-memory .calendar-day.done .diary-calendar-preview,
 .execution-page #view-memory .calendar-day.done > .diary-calendar-progress,
 .execution-page #view-memory .calendar-day.done > small { color: #2c5c53; }
+.execution-page #view-memory .calendar-day.is-holiday > strong,
+.execution-page #view-memory .calendar-day .diary-calendar-holiday,
+.diary-day-head #diaryDayHoliday { color: #9c4046; }
 .records-export {
   justify-self: end;
   display: inline-flex;
@@ -16233,6 +16237,7 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 .plan-reset-dialog h2 { margin: 0; font-size: 21px; }
 .plan-reset-dialog p { margin: 12px 0; line-height: 1.6; }
 .plan-reset-dialog label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.plan-reset-dialog #resetGuestPlanName { margin: 0 0 8px 28px; color: #66584c; overflow-wrap: anywhere; }
 .plan-reset-dialog .goal-actions { justify-content: flex-end; }
 .plan-reset-dialog button { padding: 8px 16px; min-height: 44px; font: inherit; border-radius: 8px; color: inherit; background: #fffcf6; border: 1px solid #cdc0ad; }
 .plan-reset-dialog #confirmPlanReset { color: #fff; background: #795240; border-color: #795240; }
