@@ -132,7 +132,7 @@ test("날짜별 글·초안과 계획 일정의 체크 상태를 따로 유지�
   await waitForAppReady(page);
   await page.locator("#memoryNote").fill("오늘의 초안");
   await page.locator("#diaryOpenCalendar").click();
-  await page.locator("[data-date='2026-12-04']").click();
+  await page.locator("#scheduleCalendar button[data-date='2026-12-04']").click();
   await expect(page.locator("#diaryScheduleEmpty")).toBeVisible();
   await expect(page.locator("#view-today")).toBeHidden();
   await expect(page.locator("#diaryFocusAction")).toBeHidden();
@@ -146,7 +146,7 @@ test("날짜별 글·초안과 계획 일정의 체크 상태를 따로 유지�
   await page.locator("#diaryOpenToday").click();
   await expect(page.locator("#memoryNote")).toHaveValue("오늘의 초안");
   await page.locator("#diaryOpenCalendar").click();
-  await page.locator("[data-date='2026-12-06']").click();
+  await page.locator("#scheduleCalendar button[data-date='2026-12-06']").click();
   const task = page.locator("[data-diary-task]").first();
   await task.locator("..").click();
   await expect(task).toBeChecked();
