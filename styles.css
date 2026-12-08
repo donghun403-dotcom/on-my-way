@@ -15677,7 +15677,7 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 .execution-page #view-memory .calendar-day strong, .execution-page #view-memory .calendar-day small, .execution-page #view-memory .calendar-day span { position: static; transform: none; max-width: 100%; }
 .execution-page #view-memory .calendar-day.outside-plan { opacity: 1; cursor: pointer; }
 .execution-page #view-memory .calendar-day.selected { outline: 2px solid var(--diary-cover); outline-offset: -2px; }
-.execution-page #view-memory .calendar-day .diary-calendar-holiday { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 650; line-height: 1.35; }
+.execution-page #view-memory .calendar-day .diary-calendar-holiday { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 600; line-height: 1.35; }
 .execution-page #view-memory .calendar-day .diary-calendar-count { padding: 2px 4px; border-radius: 2px; background: #deecdf; color: #355849; font-size: 11px; font-weight: 700; white-space: nowrap; line-height: 1.4; }
 .execution-page #view-memory .calendar-day.done .diary-calendar-count { background: #fff; color: #295c50; }
 .execution-page #view-memory .calendar-day .diary-calendar-preview { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; font-weight: 500; width: 100%; color: #476481; }
