@@ -217,9 +217,10 @@ test("공개 홈에서 한 사람의 일주일과 사계절 예시를 보고 빈
   await prepareApp(page);
   await mockAccountExperience(page);
   await page.goto("/");
+  await expect(page.getByRole("heading", { name: "올리버의 다이어리, 첫 일주일", exact: true })).toBeVisible();
   const week = page.locator(".week-example");
   await expect(week.locator(":scope > time")).toHaveText(["6.14 월요일", "6.16 수요일", "6.19 토요일"]);
-  await expect(week.nth(1).locator(".week-appointment")).toHaveText("15:00 지수랑 강변에서 만나기");
+  await expect(week.nth(1).locator(".week-appointment")).toHaveText("15:00 강변 산책");
   await expect(week.nth(1).locator(".week-goal")).toHaveText("목표 1/2");
   await expect(week.last().getByRole("img", { name: /엽서 손글씨/ })).toBeVisible();
   for (const img of await week.last().locator("img").all()) {

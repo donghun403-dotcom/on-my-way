@@ -10843,7 +10843,7 @@ function openBookViewer(book, { trigger = null, sample = false } = {}) {
   }
   if (sampleBookNote) {
     sampleBookNote.textContent = sample
-      ? "가상의 한 달 기록으로 만든 예시예요. 내 기록으로 만든 책이 아니에요."
+      ? "가상 인물 올리버의 한 달 기록이에요. 내 기록으로 만든 책이 아니에요."
       : `${formatDiaryBookMonth(book.monthKey)}의 기록으로 만든 한 권이에요.`;
   }
   if (sampleBookClose) sampleBookClose.setAttribute("aria-label", sample ? "샘플 닫기" : "책 닫기");
