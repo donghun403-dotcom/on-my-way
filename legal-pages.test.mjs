@@ -10,10 +10,13 @@ test("홈페이지의 초기 HTML에 사업자 정보와 유선 전화 링크가
   const html = await page("index.html");
   const footer = html.match(/<footer class="site-footer">([\s\S]*?)<\/footer>/)?.[1];
   assert.ok(footer, "공개 홈페이지 하단");
-  for (const label of ["상호명", "사업자등록번호", "대표자명", "고객센터 유선번호", "사업장 주소"]) {
-    assert.match(footer, new RegExp(`<dt>${label}</dt>\\s*<dd>\\S`));
-  }
-  assert.match(footer, /href="tel:\+82\d+">0[\d-]+<\/a>/);
+  const text = footer.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  assert.match(text, /상호명: 올리브앤리치/);
+  assert.match(text, /사업자등록번호: 699-16-02885/);
+  assert.match(footer, /<p>대표자명: 정동헌<\/p>/);
+  assert.match(footer, /<p>사업장 주소: 경기도 용인시 수지구 용구대로2790번길 7, 302동 s72호\(죽전동, 프라임조명\)<\/p>/);
+  assert.match(text, /고객센터 유선번호: 070-7954-3748/);
+  assert.match(footer, /href="tel:\+827079543748"/);
 });
 
 test("공개 법적 페이지에 운영자와 지원 연락처가 표시된다", async () => {
