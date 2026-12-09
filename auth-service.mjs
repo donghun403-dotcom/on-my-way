@@ -2,6 +2,7 @@ import { adminActorSource, createAdminAuditStore } from "./admin-audit.mjs";
 import { ensureAiTrialAbuseMarker, getAiCreditUsage, withAiCreditUserLock } from "./ai-credits-service.mjs";
 import { PAYMENT_FAILURE_GRACE_MS, PLAN_CONFIG, keepOwnedDiaryDecorations, resolveEffectivePlan } from "./plan-policy.mjs";
 import { createBillingLedger, fingerprint } from "./billing-ledger.mjs";
+import { chargePortOne, deletePortOneBillingKey, lookupPortOnePayment, portOneConfig, verifyPortOneBillingKey } from "./portone-billing.mjs";
 import {
   createEntitlementStore,
   googlePlayConfig,
@@ -516,7 +517,7 @@ function classifyTossKey(value, expectedPart) {
   return match?.[2] === expectedPart ? match[1] : "invalid";
 }
 
-function billingConfig(env) {
+function tossBillingConfig(env) {
   const clientKey = String(env.TOSS_CLIENT_KEY || "");
   const secretKey = String(env.TOSS_SECRET_KEY || "");
   const clientEnvironment = classifyTossKey(clientKey, "ck");
@@ -545,6 +546,27 @@ function billingConfig(env) {
     environment: configured ? clientEnvironment : "disabled",
     state,
   };
+}
+
+function billingConfig(env, provider = env.BILLING_PROVIDER || "toss") {
+  if (provider === "portone") return portOneConfig(env);
+  if (provider === "toss") return tossBillingConfig(env);
+  return { configured: false, enabled: false, environment: "disabled" };
+}
+
+function userBillingProvider(user) {
+  return user.billingProvider || "toss";
+}
+
+async function revokeBillingKey(env, user, fetcher = fetch) {
+  if (userBillingProvider(user) === "portone") return deletePortOneBillingKey(env, user.billingKey, fetcher);
+  return tossBillingRequest(env, `/v1/billing/${encodeURIComponent(user.billingKey)}`, { method: "DELETE", fetcher });
+}
+
+// 이 서명은 같은 회원의 카드 등록에만 쓰이며 다른 계정이나 채널로 옮길 수 없다.
+async function portOneIssueId(env, user, nonce) {
+  const signature = await hmacSign(`card:${env.PORTONE_CHANNEL_KEY}:${user.id}:${user.customerKey}:${nonce}`, sessionSecret(env));
+  return `${nonce}_${signature.slice(0, 16)}`;
 }
 
 export function billingStatus(env) {
@@ -606,7 +628,7 @@ function addBillingMonth(value) {
 }
 
 async function tossBillingRequest(env, path, { method = "POST", body, idempotencyKey = "", fetcher = fetch } = {}) {
-  const config = billingConfig(env);
+  const config = tossBillingConfig(env);
   if (!config.configured) throw new Error("자동결제 환경 변수가 설정되지 않았습니다.");
   const secretKey = String(env.TOSS_SECRET_KEY || "");
   let response;
@@ -646,6 +668,9 @@ async function ensureCustomerKey(ctx, user) {
 }
 
 async function chargeSubscription(env, user, { orderId, idempotencyKey, fetcher = fetch }) {
+  if (userBillingProvider(user) === "portone") {
+    return chargePortOne(env, { orderId, billingKey: user.billingKey, customerKey: user.customerKey, amount: PLAN_CONFIG.pro.priceKRW }, idempotencyKey, fetcher);
+  }
   return tossBillingRequest(env, `/v1/billing/${encodeURIComponent(user.billingKey)}`, {
     fetcher,
     idempotencyKey,
@@ -679,8 +704,9 @@ export function validateInitialPayment(payment, { orderId, customerKey, amount }
   return payment;
 }
 
-async function recoverInitialPayment(env, order, fetcher = fetch) {
+async function recoverInitialPayment(env, order, user, fetcher = fetch) {
   try {
+    if (order.orderId.startsWith("omw_p1_")) return await lookupPortOnePayment(env, { ...order, billingKey: user.billingKey }, fetcher);
     const payment = await tossBillingRequest(env, `/v1/payments/orders/${encodeURIComponent(order.orderId)}`, { method: "GET", fetcher });
     if (payment?.status === "DONE") return { status: "succeeded", payment: validateInitialPayment(payment, { orderId: order.orderId, customerKey: order.customerKey, amount: order.amount }) };
     if (["CANCELED", "ABORTED", "EXPIRED", "FAILED"].includes(payment?.status)) return { status: "failed", code: "PAYMENT_NOT_SUCCEEDED" };
@@ -1158,15 +1184,12 @@ export async function handleAccountApi(ctx) {
       return { status: 503, json: { error: "법정 보관 저장소가 준비되지 않아 지금은 탈퇴를 처리할 수 없습니다." } };
     }
 
-    if (user.billingKey && !billingConfig(ctx.env).configured) {
+    if (user.billingKey && !billingConfig(ctx.env, userBillingProvider(user)).configured) {
       return { status: 503, json: { error: "정기결제 해지 설정을 확인할 수 없어 탈퇴를 중단했습니다. 고객지원에 문의해 주세요." } };
     }
     if (user.billingKey) {
       try {
-        await tossBillingRequest(ctx.env, `/v1/billing/${encodeURIComponent(user.billingKey)}`, {
-          method: "DELETE",
-          fetcher: ctx.fetcher || fetch,
-        });
+        await revokeBillingKey(ctx.env, user, ctx.fetcher || fetch);
       } catch (error) {
         console.error("Billing cancellation before account deletion failed", { code: error?.code, message: error?.message });
         return { status: 502, json: { error: "정기결제 해지를 확인하지 못해 탈퇴를 중단했습니다. 잠시 후 다시 시도해 주세요." } };
@@ -1357,7 +1380,11 @@ export async function handleAccountApi(ctx) {
         configured: config.configured,
         enabled: config.enabled,
         environment: config.environment,
-        clientKey: config.enabled ? config.clientKey : null,
+        clientKey: config.enabled ? config.clientKey || null : null,
+        ...(config.enabled && config.provider === "portone" ? {
+          provider: "portone", storeId: config.storeId, channelKey: config.channelKey,
+          issueId: await portOneIssueId(ctx.env, user, randomId(10)),
+        } : {}),
         customerKey,
         demo: demoBillingAllowed(ctx.env),
       },
@@ -1367,7 +1394,7 @@ export async function handleAccountApi(ctx) {
   if (path === "/api/billing/status" && method === "GET") {
     const user = await currentSessionUser(ctx);
     if (!user) return { status: 401, json: { error: "로그인 후 이용할 수 있어요." } };
-    if (!billingConfig(ctx.env).enabled) return { status: 200, json: { user: await publicSessionUser(ctx.env, user), pending: false } };
+    if (!billingConfig(ctx.env).enabled && !user.pendingOrderId) return { status: 200, json: { user: await publicSessionUser(ctx.env, user), pending: false } };
     const ledger = billingLedger(ctx.env);
     const order = user.pendingOrderId
       ? await ledger.getPaymentOrder(user.pendingOrderId)
@@ -1378,7 +1405,7 @@ export async function handleAccountApi(ctx) {
     const result = order.status === "succeeded"
       ? { status: "succeeded", payment: { status: "DONE", type: "BILLING", totalAmount: order.amount, orderId: order.orderId, paymentKey: order.paymentKey, approvedAt: new Date(order.completedAt).toISOString() } }
       : ["pending", "unknown"].includes(order.status)
-        ? await recoverInitialPayment(ctx.env, order, ctx.fetcher || fetch)
+        ? await recoverInitialPayment(ctx.env, order, user, ctx.fetcher || fetch)
         : { status: order.status };
     if (result.status === "succeeded") {
       const approvedAt = Date.parse(String(result.payment.approvedAt || ""));
@@ -1400,11 +1427,18 @@ export async function handleAccountApi(ctx) {
     const user = await currentSessionUser(ctx);
     if (!user) return { status: 401, json: { error: "로그인 후 이용할 수 있어요." } };
     const body = await ctx.readJson();
-    const authKey = String(body.authKey || "");
-    const customerKey = String(body.customerKey || "");
+    const config = billingConfig(ctx.env);
+    const portOne = config.provider === "portone";
+    const authKey = String((portOne ? body.billingKey : body.authKey) || "");
     const serverCustomerKey = user.customerKey;
+    const customerKey = portOne ? serverCustomerKey : String(body.customerKey || "");
+    const issueId = String(body.issueId || "");
     if (!authKey || !customerKey || customerKey !== user.customerKey) return { status: 400, json: { error: "자동결제 인증 정보가 올바르지 않습니다." } };
-    if (!billingConfig(ctx.env).enabled) return { status: 503, json: { error: "결제 운영 승인이 완료되지 않았습니다." } };
+    if (!config.enabled) return { status: 503, json: { error: "결제 운영 승인이 완료되지 않았습니다." } };
+    if (portOne && (authKey.length > 256 || !/^[A-Za-z0-9_-]{10}_[A-Za-z0-9_-]{16}$/.test(issueId)
+      || issueId !== await portOneIssueId(ctx.env, user, issueId.slice(0, 10)))) {
+      return { status: 400, json: { error: "이 계정에서 시작한 카드 등록인지 확인할 수 없습니다." } };
+    }
     if (user.subscriptionStatus === "active" && user.billingKey) return { status: 200, json: { user: publicUser(user), alreadyActive: true } };
     if (!user.billingKey && await resolveAccountPlan(ctx.env, user) === "pro") return { status: 200, json: { user: { ...publicUser(user), plan: "pro" }, alreadyActive: true } };
     if (user.pendingRenewalOrderId) return { status: 409, json: { error: "정기결제 결과를 확인하고 있습니다. 새 구독을 시작하기 전에 고객지원에 문의해 주세요.", code: "PAYMENT_RESULT_UNKNOWN" } };
@@ -1417,7 +1451,8 @@ export async function handleAccountApi(ctx) {
       purpose: "initial_subscription",
       amount,
       currency: "KRW",
-      logicalRequestKey: authKey,
+      logicalRequestKey: portOne ? `portone:${authKey}` : authKey,
+      provider: portOne ? "portone" : "toss",
       now: Date.now(),
     });
     const fetcher = ctx.fetcher || fetch;
@@ -1433,16 +1468,16 @@ export async function handleAccountApi(ctx) {
     };
 
     if (order.status === "succeeded") {
-      return applyLedgerSuccess({ status: "DONE", type: "BILLING", totalAmount: order.amount, currency: order.currency, orderId: order.orderId, customerKey: order.customerKey, paymentKey: order.paymentKey }, true);
+      return applyLedgerSuccess({ status: "DONE", type: "BILLING", totalAmount: order.amount, currency: order.currency, orderId: order.orderId, customerKey: order.customerKey, paymentKey: order.paymentKey, approvedAt: new Date(order.completedAt).toISOString() }, true);
     }
     if (order.status === "failed") {
       return { status: 409, json: { error: "이미 실패한 결제 주문입니다. 결제창을 다시 시작해 주세요.", code: "PAYMENT_ORDER_FAILED", orderId: order.orderId } };
     }
     if (order.status === "pending" || order.status === "unknown") {
-      const recovered = await recoverInitialPayment(ctx.env, order, fetcher);
+      const recovered = await recoverInitialPayment(ctx.env, order, user, fetcher);
       if (recovered.status === "succeeded") return applyLedgerSuccess(recovered.payment, true);
       if (recovered.status === "failed") {
-        await ledger.markOrderFailed({ orderId: order.orderId, failureCode: recovered.code, failureMessage: "Toss 결제 조회 결과가 완료 상태가 아닙니다.", now: Date.now() });
+        await ledger.markOrderFailed({ orderId: order.orderId, failureCode: recovered.code, failureMessage: "결제사 조회 결과가 완료 상태가 아닙니다.", now: Date.now() });
         return { status: 402, json: { error: "최초 결제가 완료되지 않았습니다.", code: recovered.code, orderId: order.orderId } };
       }
       return { status: 409, json: { error: "결제 결과를 확인하는 중입니다. 잠시 후 같은 요청을 다시 시도해 주세요.", code: "PAYMENT_RESULT_UNKNOWN", orderId: order.orderId } };
@@ -1455,23 +1490,29 @@ export async function handleAccountApi(ctx) {
     user.subscriptionStatus = "pending";
     await store(ctx).putUser(user);
 
+    let chargeStarted = false;
     try {
       // 새 인증은 사용자가 이번에 선택한 카드다. 이전 실패의 빌링키를 재사용하지 않는다.
-      const issued = await tossBillingRequest(ctx.env, "/v1/billing/authorizations/issue", {
-        body: { authKey, customerKey: account.customerKey },
-        idempotencyKey: `${order.idempotencyKey}_issue`,
-        fetcher,
-      });
+      const issued = portOne
+        ? { billingKey: await verifyPortOneBillingKey(ctx.env, { billingKey: authKey, customerKey: account.customerKey, issueId, fetcher }) }
+        : await tossBillingRequest(ctx.env, "/v1/billing/authorizations/issue", {
+          body: { authKey, customerKey: account.customerKey },
+          idempotencyKey: `${order.idempotencyKey}_issue`,
+          fetcher,
+        });
       if (!issued.billingKey) throw paymentValidationError("BILLING_KEY_MISSING", "빌링키를 발급받지 못했습니다.");
       if (issued.customerKey && issued.customerKey !== account.customerKey) throw paymentValidationError("BILLING_CUSTOMER_MISMATCH", "빌링키의 customerKey가 현재 사용자와 일치하지 않습니다.");
+      user.billingProvider = portOne ? "portone" : "toss";
       user.billingKey = issued.billingKey;
       await ledger.recordBillingKeyFingerprint({ userId: user.id, billingKeyFingerprint: await fingerprint(issued.billingKey), now: Date.now() });
       await store(ctx).putUser(user);
 
+      chargeStarted = true;
       const payment = await chargeSubscription(ctx.env, user, { orderId: order.orderId, idempotencyKey: order.idempotencyKey, fetcher });
       return await applyLedgerSuccess(payment);
     } catch (error) {
-      const recovered = await recoverInitialPayment(ctx.env, order, fetcher);
+      if (portOne && !chargeStarted) error.ambiguous = false;
+      const recovered = await recoverInitialPayment(ctx.env, order, user, fetcher);
       if (recovered.status === "succeeded") return applyLedgerSuccess(recovered.payment, true);
       const now = Date.now();
       if (recovered.status === "failed" || !error.ambiguous) {
@@ -1494,12 +1535,12 @@ export async function handleAccountApi(ctx) {
     if (["pending", "payment_unknown"].includes(user.subscriptionStatus)) {
       return { status: 409, json: { error: "결제 결과를 먼저 확인해야 합니다. 새로고침 후 다시 시도하거나 고객지원에 문의해 주세요.", code: "PAYMENT_RESULT_UNKNOWN" } };
     }
-    if (user.billingKey && !billingConfig(ctx.env).configured) {
+    if (user.billingKey && !billingConfig(ctx.env, userBillingProvider(user)).configured) {
       return { status: 503, json: { error: "결제사 해지 설정을 확인할 수 없어 구독 상태를 유지했습니다." } };
     }
     if (user.billingKey) {
       try {
-        await tossBillingRequest(ctx.env, `/v1/billing/${encodeURIComponent(user.billingKey)}`, { method: "DELETE", fetcher: ctx.fetcher || fetch });
+        await revokeBillingKey(ctx.env, user, ctx.fetcher || fetch);
       } catch {
         return { status: 502, json: { error: "결제사에서 해지를 확인하지 못해 구독 상태를 유지했습니다. 잠시 후 다시 시도해 주세요." } };
       }
@@ -1577,12 +1618,12 @@ export async function handleAccountApi(ctx) {
       target.proSince = Date.now();
       target.subscriptionStatus = target.billingKey ? "active" : "complimentary";
     } else if (body.plan === "expired") {
-      if (target.billingKey && !billingConfig(ctx.env).configured) {
+      if (target.billingKey && !billingConfig(ctx.env, userBillingProvider(target)).configured) {
         return { status: 503, json: { error: "결제사 해지 설정을 확인할 수 없어 회원 구독을 유지했습니다." } };
       }
       if (target.billingKey) {
         try {
-          await tossBillingRequest(ctx.env, `/v1/billing/${encodeURIComponent(target.billingKey)}`, { method: "DELETE", fetcher: ctx.fetcher || fetch });
+          await revokeBillingKey(ctx.env, target, ctx.fetcher || fetch);
         } catch {
           return { status: 502, json: { error: "결제사 해지를 확인하지 못해 회원 구독을 유지했습니다." } };
         }
@@ -1627,7 +1668,6 @@ export async function handleAccountApi(ctx) {
 }
 
 export async function renewDueSubscriptions({ env, store: userStore, now = Date.now(), fetcher = fetch }) {
-  const canCharge = billingConfig(env).enabled;
   const users = await userStore.listUsers();
   let processed = 0;
   let renewed = 0;
@@ -1642,13 +1682,14 @@ export async function renewDueSubscriptions({ env, store: userStore, now = Date.
       processed += 1;
       continue;
     }
-    if (!canCharge) continue;
+    if (!billingConfig(env, userBillingProvider(user)).enabled) continue;
     if (!["active", "past_due"].includes(user.subscriptionStatus) || !user.billingKey) continue;
     if (user.subscriptionStatus === "active" && Number(user.currentPeriodEnd || 0) > now) continue;
     if (user.subscriptionStatus === "past_due" && Number(user.nextPaymentRetryAt || 0) > now) continue;
     processed += 1;
     // KV의 읽기가 겹쳐도 같은 기간은 같은 주문과 멱등 키로 청구한다.
-    user.pendingRenewalOrderId = user.pendingRenewalOrderId || `omw_renew_${(await fingerprint(`${user.id}:${user.customerKey}:${user.currentPeriodEnd}`)).slice(0, 40)}`;
+    const prefix = userBillingProvider(user) === "portone" ? "omw_p1_renew_" : "omw_renew_";
+    user.pendingRenewalOrderId = user.pendingRenewalOrderId || `${prefix}${(await fingerprint(`${user.id}:${user.customerKey}:${user.currentPeriodEnd}`)).slice(0, 40)}`;
     const order = { orderId: user.pendingRenewalOrderId, customerKey: user.customerKey, amount: PLAN_CONFIG.pro.priceKRW };
     await userStore.putUser(user);
     try {
@@ -1658,7 +1699,7 @@ export async function renewDueSubscriptions({ env, store: userStore, now = Date.
       applySuccessfulPayment(user, payment, now);
       renewed += 1;
     } catch (error) {
-      const recovered = await recoverInitialPayment(env, order, fetcher);
+      const recovered = await recoverInitialPayment(env, order, user, fetcher);
       if (recovered.status === "succeeded") {
         applySuccessfulPayment(user, recovered.payment, now);
         renewed += 1;
