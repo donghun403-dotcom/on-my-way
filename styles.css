@@ -16416,7 +16416,7 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 .focus-task-picker:focus-within { outline: 2px solid var(--diary-cover); outline-offset: 2px; }
 #diaryFocusAction p { margin-top: 3px; }
 .diary-focus-buttons { display: grid; gap: 3px; }
-#openFocusCountdown { min-height: 40px; color: var(--diary-cover); background: transparent; border: 0; font: inherit; font-size: 12px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+#openFocusCountdown { min-height: 44px; color: var(--diary-cover); background: transparent; border: 0; font: inherit; font-size: 12px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 #focusTimeAdjust[hidden] { display: none; }
 #focusMode .focus-mode-actions .focus-complete-button { grid-column: auto; }
 #diaryFocusAction .focus-start-button { flex: 0 0 auto; width: auto; min-height: 44px; padding-inline: 11px; font-size: 13px; color: white; background: var(--diary-cover); border-radius: 5px; box-shadow: none; }
