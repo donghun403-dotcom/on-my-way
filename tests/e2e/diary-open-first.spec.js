@@ -89,7 +89,7 @@ test("목표 없이 날짜에 할 일을 적고 수정·체크하며 나중에 �
   await expect(row).toContainText("15:00");
   await row.locator("input").check();
   await page.locator("#diaryOpenCalendar").click();
-  await expect(page.locator(`[data-date='${today}'] .diary-calendar-personal.is-complete`)).toHaveText("친구 만나기");
+  await expect(page.locator(`[data-date='${today}'] .diary-calendar-personal.is-complete`)).toHaveText("15:00 친구 만나기");
   await page.locator("#tab-plan").click();
   await page.locator("#planOpenGoal").click();
   await page.locator("#diaryGoalInput").fill("나를 위한 시간을 갖기");
