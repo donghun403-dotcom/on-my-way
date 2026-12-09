@@ -2759,6 +2759,8 @@ const touchCompanionButton = document.querySelector("#touchCompanion");
 const companionActionButtons = document.querySelectorAll("[data-companion-action]");
 const focusTaskTitle = document.querySelector("#focusTaskTitle");
 const focusTaskMeta = document.querySelector("#focusTaskMeta");
+const focusTaskSelect = document.querySelector("#focusTaskSelect");
+const openFocusCountdown = document.querySelector("#openFocusCountdown");
 const startFocusButton = document.querySelector("#startFocusButton");
 const companionMood = document.querySelector("#companionMood");
 const companionDays = document.querySelector("#companionDays");
@@ -6109,6 +6111,7 @@ function resetExecutionStateForActivatedPlan(plan, previous = getExecutionState(
     completedLog: previous.completedLog,
     dailyMemories: previous.dailyMemories,
     diaryTasksByDate: previous.diaryTasksByDate,
+    focusSecondsByTask: previous.focusSecondsByTask,
     goalTaskPeriods: previous.goalTaskPeriods,
     diaryGoal: previous.diaryGoal,
     diaryHasPhotos: previous.diaryHasPhotos,
@@ -6757,6 +6760,7 @@ function getPlanBundle({
         completedLog: previous.completedLog,
         dailyMemories: previous.dailyMemories,
         diaryTasksByDate: previous.diaryTasksByDate,
+        focusSecondsByTask: previous.focusSecondsByTask,
         goalTaskPeriods: previous.goalTaskPeriods,
         diaryGoal: previous.diaryGoal,
         diaryHasPhotos: previous.diaryHasPhotos,
@@ -6868,6 +6872,7 @@ function getPlanBundle({
         completedOccurrences: stateSource.completedOccurrences || [],
         dailyMemories: stateSource.dailyMemories || [],
         diaryTasksByDate: stateSource.diaryTasksByDate || {},
+        focusSecondsByTask: stateSource.focusSecondsByTask,
         goalTaskPeriods: stateSource.goalTaskPeriods || [],
         goalWeekDraft: stateSource.goalWeekDraft || null,
         diaryGoal: stateSource.diaryGoal || "",
@@ -7405,13 +7410,7 @@ window.addEventListener("beforeunload", (event) => {
 });
 
 let focusTimerInterval = null;
-let focusSession = {
-  taskKey: "",
-  status: "idle",
-  durationSeconds: 15 * 60,
-  remainingSeconds: 15 * 60,
-  endAt: null,
-};
+let focusSession = { taskKey: "", status: "idle" };
 
 function replaceLegacyCompanionName(value) {
   if (typeof value === "string") {
@@ -8085,7 +8084,7 @@ const CHAT_ACTION_CHIPS = [
     match: /집중|시작|5분|딱 하나|하나만|바로/,
     run: () => {
       closeCompanionChat();
-      openFocusMode();
+      openFocusMode("timer", 5);
     },
   },
   {
@@ -8544,6 +8543,61 @@ function formatFocusTime(totalSeconds) {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
+function focusRecordKey(date, taskKey, planIdentity) {
+  return taskKey.startsWith("diary:") ? taskKey : date + "|" + planIdentity + "|" + taskKey;
+}
+
+function recordedFocusSeconds(state, key) {
+  return Math.max(0, Number(state.focusSecondsByTask?.[key]) || 0);
+}
+
+function appendRecordedFocus(element, state, key) {
+  const seconds = recordedFocusSeconds(state, key);
+  if (seconds) element.append(" · 집중 " + formatFocusTime(seconds));
+}
+
+function elapsedFocusMs() {
+  const accumulated = focusSession.elapsedMs || 0;
+  if (focusSession.status !== "running") return accumulated;
+  const until = focusSession.mode === "timer" ? Math.min(Date.now(), focusSession.endAt) : Date.now();
+  return accumulated + Math.max(0, until - focusSession.startedAt);
+}
+
+function restoreFocusSession() {
+  clearFocusTimerInterval();
+  const stored = readStorageObject(focusSessionKey, {});
+  if (!stored?.taskKey || (stored.scope && stored.scope !== diaryScope())) {
+    focusSession = { taskKey: "", status: "idle" };
+    return;
+  }
+  focusSession = { mode: "timer", ...stored };
+  // Older countdowns only stored the deadline and the minutes remaining at the last start.
+  if (focusSession.elapsedMs == null) {
+    focusSession.elapsedMs = Math.max(0, (stored.durationSeconds - stored.remainingSeconds) * 1000) || 0;
+    if (stored.status === "running") focusSession.startedAt = stored.endAt - stored.remainingSeconds * 1000;
+  }
+  if (focusSession.status === "running") {
+    focusTimerInterval = window.setInterval(tickFocusTimer, 250);
+    tickFocusTimer();
+  }
+}
+
+function recordFocusTime(bundle) {
+  if (!focusSession.taskKey || (focusSession.scope && focusSession.scope !== diaryScope())) return 0;
+  const { state } = bundle;
+  const { taskKey, date = getTodayKey(), planIdentity = state.planIdentity } = focusSession;
+  if (taskKey.startsWith("diary:")) {
+    if (!diaryTasksForDate(state, date).some((task) => taskKey === "diary:" + date + ":" + task.id)) return 0;
+  } else if (planIdentity !== state.planIdentity) return 0;
+  const key = focusRecordKey(date, taskKey, planIdentity);
+  const total = Math.max(recordedFocusSeconds(state, key), (focusSession.baseSeconds || 0) + Math.floor(elapsedFocusMs() / 1000));
+  if (total) {
+    state.focusSecondsByTask ??= {};
+    state.focusSecondsByTask[key] = total;
+  }
+  return total;
+}
+
 function saveFocusSession() {
   try {
     localStorage.setItem(focusSessionKey, JSON.stringify(focusSession));
@@ -8558,11 +8612,13 @@ function clearFocusTimerInterval() {
 }
 
 function renderFocusTimer() {
-  if (focusSession.status === "running" && focusSession.endAt) {
+  const stopwatch = focusSession.mode === "stopwatch";
+  if (!stopwatch && focusSession.status === "running" && focusSession.endAt) {
     focusSession.remainingSeconds = Math.max(0, Math.ceil((focusSession.endAt - Date.now()) / 1000));
   }
-  if (focusTimer) focusTimer.textContent = formatFocusTime(focusSession.remainingSeconds);
-  if (focusMinutesInput && document.activeElement !== focusMinutesInput) {
+  if (focusTimer) focusTimer.textContent = formatFocusTime(stopwatch ? Math.floor(elapsedFocusMs() / 1000) : focusSession.remainingSeconds);
+  document.querySelector("#focusTimeAdjust").hidden = stopwatch;
+  if (!stopwatch && focusMinutesInput && document.activeElement !== focusMinutesInput) {
     focusMinutesInput.value = String(Math.max(1, Math.ceil(focusSession.remainingSeconds / 60)));
   }
   if (focusTimerStartButton) {
@@ -8581,6 +8637,7 @@ function renderFocusTimer() {
 
 function notifyFocusFinished() {
   clearFocusTimerInterval();
+  focusSession.elapsedMs = elapsedFocusMs();
   focusSession.status = "finished";
   focusSession.remainingSeconds = 0;
   focusSession.endAt = null;
@@ -8589,15 +8646,15 @@ function notifyFocusFinished() {
   showToast("집중 시간이 끝났어요 · 올리가 기다리고 있어요. 완료 여부를 알려주세요");
   announce("집중 시간이 끝났습니다. 이 일정을 완료했는지 선택해 주세요.");
   if ("Notification" in window && Notification.permission === "granted") {
-    new Notification("올리와의 집중 시간 완료", { body: "약속한 시간이 끝났어요. 앱에서 일정을 완료해 주세요." });
+    try { new Notification("올리와의 집중 시간 완료", { body: "약속한 시간이 끝났어요. 앱에서 일정을 완료해 주세요." }); }
+    catch { /* 일부 모바일 브라우저에서는 화면 안의 종료 알림만 표시한다. */ }
   }
   trackCompanionEvent("focus_timer_finished", { taskKey: focusSession.taskKey });
 }
 
 function tickFocusTimer() {
-  if (focusSession.status !== "running" || !focusSession.endAt) return;
-  focusSession.remainingSeconds = Math.max(0, Math.ceil((focusSession.endAt - Date.now()) / 1000));
-  if (focusSession.remainingSeconds <= 0) {
+  if (focusSession.status !== "running") return;
+  if (focusSession.mode === "timer" && focusSession.endAt <= Date.now()) {
     notifyFocusFinished();
     return;
   }
@@ -8605,16 +8662,19 @@ function tickFocusTimer() {
 }
 
 function startFocusTimer() {
-  if (focusSession.status === "finished" || focusSession.remainingSeconds <= 0) {
+  if (!focusSession.taskKey || focusSession.status === "running") return;
+  const countdown = focusSession.mode === "timer";
+  if (countdown && (focusSession.status === "finished" || focusSession.remainingSeconds <= 0)) {
     focusSession.remainingSeconds = focusSession.durationSeconds;
   }
   focusSession.status = "running";
-  focusSession.endAt = Date.now() + focusSession.remainingSeconds * 1000;
+  focusSession.startedAt = Date.now();
+  focusSession.endAt = countdown ? focusSession.startedAt + focusSession.remainingSeconds * 1000 : null;
   saveFocusSession();
   clearFocusTimerInterval();
   focusTimerInterval = window.setInterval(tickFocusTimer, 250);
   renderFocusTimer();
-  if ("Notification" in window && Notification.permission === "default") {
+  if (countdown && "Notification" in window && Notification.permission === "default") {
     try {
       const permissionRequest = Notification.requestPermission();
       permissionRequest?.catch?.(() => {});
@@ -8622,26 +8682,38 @@ function startFocusTimer() {
       console.warn("Unable to request focus notification permission", error);
     }
   }
-  trackCompanionEvent("focus_timer_started", { taskKey: focusSession.taskKey, seconds: focusSession.remainingSeconds });
+  trackCompanionEvent("focus_timer_started", { taskKey: focusSession.taskKey, mode: focusSession.mode });
   trackCompanionEvent("first_action_started", { taskKey: focusSession.taskKey });
+  updateFocusChoice();
 }
 
 function pauseFocusTimer() {
   if (focusSession.status !== "running") return;
-  focusSession.remainingSeconds = Math.max(1, Math.ceil((focusSession.endAt - Date.now()) / 1000));
+  if (focusSession.mode === "timer") {
+    if (focusSession.endAt <= Date.now()) { notifyFocusFinished(); return; }
+    focusSession.remainingSeconds = Math.ceil((focusSession.endAt - Date.now()) / 1000);
+  }
+  focusSession.elapsedMs = elapsedFocusMs();
   focusSession.status = "paused";
   focusSession.endAt = null;
   clearFocusTimerInterval();
   saveFocusSession();
   renderFocusTimer();
-  trackCompanionEvent("focus_timer_paused", { taskKey: focusSession.taskKey, seconds: focusSession.remainingSeconds });
+  persistFocusTime(getPlanBundle());
+  updateFocusChoice();
+  trackCompanionEvent("focus_timer_paused", { taskKey: focusSession.taskKey, mode: focusSession.mode });
 }
 
 function setFocusMinutes(minutes) {
+  if (focusSession.mode !== "timer") return;
   const safeMinutes = Math.max(1, Math.min(180, Number(minutes) || 1));
+  if (focusSession.status === "running") {
+    focusSession.elapsedMs = elapsedFocusMs();
+    focusSession.startedAt = Date.now();
+    focusSession.endAt = focusSession.startedAt + safeMinutes * 60000;
+  }
   focusSession.durationSeconds = safeMinutes * 60;
   focusSession.remainingSeconds = safeMinutes * 60;
-  if (focusSession.status === "running") focusSession.endAt = Date.now() + focusSession.remainingSeconds * 1000;
   if (focusSession.status === "finished") focusSession.status = "idle";
   saveFocusSession();
   renderFocusTimer();
@@ -8652,57 +8724,70 @@ function adjustFocusMinutes(delta) {
   setFocusMinutes(currentMinutes + delta);
 }
 
-function nextDiaryFocus(dayPlan, state, date) {
+function diaryFocusChoices(dayPlan, state, date) {
+  const choices = [];
   const checked = state.checkedByDay[String(dayPlan?.day)] || [];
-  const index = dayPlan?.tasks.findIndex((_, i) => !checked[i]) ?? -1;
-  if (index >= 0) {
-    const task = dayPlan.tasks[index];
-    const position = dayPlan.scheduleMode === "priority" ? `${index + 1}순위` : task.time || "시간 자유";
-    return { task, position, key: getTaskKey(dayPlan.day, index, task) };
+  dayPlan?.tasks.forEach((task, index) => {
+    const key = getTaskKey(dayPlan.day, index, task);
+    const position = dayPlan.scheduleMode === "priority" ? String(index + 1) + "순위" : task.time || "시간 자유";
+    choices.push({ key, task, position, group: "목표를 위한 할 일", done: checked[index], planned: true });
+  });
+  for (const task of diaryTasksForDate(state, date)) {
+    choices.push({ key: "diary:" + date + ":" + task.id, task, position: task.time || "시간 자유",
+      group: task.goalIdentity ? "목표를 위한 할 일" : "개인 일정", done: task.done });
   }
-  const task = diaryTasksForDate(state, date).find((entry) => !entry.done);
-  return task ? { task, position: task.time || "시간 자유", key: `diary:${date}:${task.id}` } : null;
+  return choices.filter((choice) => !choice.done || matchesFocusSession(choice.key, date, state.planIdentity));
 }
 
-function openFocusMode() {
-  const { date, dayPlan, bundle } = getDiaryContext();
-  if (date !== getTodayKey() || date !== calendarDayDetail.dataset.date) return;
-  if (dayPlan && !requireCurrentRenderedToday(bundle)) return;
-  const next = nextDiaryFocus(dayPlan, bundle.state, date);
-  if (!next) return;
-  const { task, position, key: taskKey } = next;
-  const suggestedMinutes = getSuggestedFocusMinutes(task);
-  focusModeTitle.textContent = task.text;
-  focusCriteria.textContent = `${position} · 한 가지에 집중해 보세요.`;
+function matchesFocusSession(key, date, planIdentity) {
+  return focusSession.taskKey === key && (!focusSession.date || focusSession.date === date)
+    && (!focusSession.scope || focusSession.scope === diaryScope())
+    && (key.startsWith("diary:") || !focusSession.planIdentity || focusSession.planIdentity === planIdentity);
+}
 
+function persistFocusTime(bundle) {
   try {
-    const stored = safeJsonParse(localStorage.getItem(focusSessionKey), null);
-    if (stored?.taskKey === taskKey && (!stored.scope || stored.scope === diaryScope())) focusSession = { ...focusSession, ...stored };
+    if (recordFocusTime(bundle)) savePlanBundleState(bundle.state);
+    return true;
   } catch (error) {
-    console.warn("Unable to restore focus session", error);
+    showToast(error.message || "집중 시간을 저장하지 못했어요. 다시 눌러 주세요.");
+    return false;
   }
+}
 
-  if (focusSession.taskKey !== taskKey || (focusSession.date && focusSession.date !== date) || (focusSession.scope && focusSession.scope !== diaryScope())) {
+function openFocusMode(mode = "stopwatch", minutes) {
+  const { date, dayPlan, bundle } = getDiaryContext();
+  if (date !== calendarDayDetail.dataset.date) return;
+  const selectedKey = focusTaskSelect.value;
+  restoreFocusSession();
+  const item = diaryFocusChoices(dayPlan, bundle.state, date).find((choice) => choice.key === selectedKey);
+  if (!item) { renderExecutionPage(bundle); return; }
+  const { state } = bundle;
+  if (!matchesFocusSession(item.key, date, state.planIdentity) || focusSession.mode !== mode) {
+    if (!persistFocusTime(bundle)) return;
     clearFocusTimerInterval();
-    focusSession = { taskKey, scope: diaryScope(), date, status: "idle", durationSeconds: suggestedMinutes * 60, remainingSeconds: suggestedMinutes * 60, endAt: null };
+    const duration = (minutes || getSuggestedFocusMinutes(item.task)) * 60;
+    const key = focusRecordKey(date, item.key, state.planIdentity);
+    focusSession = { taskKey: item.key, scope: diaryScope(), planIdentity: state.planIdentity, date, mode, status: "idle",
+      durationSeconds: duration, remainingSeconds: duration, elapsedMs: 0, baseSeconds: recordedFocusSeconds(state, key) };
     saveFocusSession();
   }
-  if (focusSession.status === "running") {
-    const remaining = Math.ceil((Number(focusSession.endAt) - Date.now()) / 1000);
-    if (remaining <= 0) notifyFocusFinished();
-    else {
-      focusSession.remainingSeconds = remaining;
-      clearFocusTimerInterval();
-      focusTimerInterval = window.setInterval(tickFocusTimer, 250);
-    }
-  }
-  renderFocusTimer();
+  focusModeTitle.textContent = item.task.text;
+  const dayLabel = date === getTodayKey() ? "" : formatDayPageDate(date) + " · ";
+  focusCriteria.textContent = dayLabel + item.position + " · " + (mode === "stopwatch" ? "스톱워치" : "카운트다운 타이머");
+  if (mode === "stopwatch" && focusSession.status !== "running") startFocusTimer();
+  else renderFocusTimer();
+  updateFocusChoice();
   setSheetOpen(focusMode, focusModeOverlay, true);
-  trackCompanionEvent("focus_opened", { day: dayPlan?.day || 0, source: taskKey.startsWith("diary:") ? "diary" : "plan" });
+  trackCompanionEvent("focus_opened", { day: dayPlan?.day || 0, source: item.planned ? "plan" : "diary" });
 }
 
-function closeFocusMode() {
+function closeFocusMode(refresh = true) {
   setSheetOpen(focusMode, focusModeOverlay, false);
+  if (refresh) {
+    const bundle = getPlanBundle();
+    renderCalendarDayDetail(bundle.schedule, bundle.state, bundle.plan);
+  }
 }
 
 function getTaskKey(day, taskIndex, task) {
@@ -8823,33 +8908,38 @@ function finishFocusSession() {
   } catch (error) {
     console.warn("Unable to clear focus session", error);
   }
-  focusSession = { taskKey: "", status: "idle", durationSeconds: 15 * 60, remainingSeconds: 15 * 60, endAt: null };
-  closeFocusMode();
+  focusSession = { taskKey: "", status: "idle" };
+  closeFocusMode(false);
 }
 
 function completeFocusTask() {
-  const { bundle: current, date, dayPlan: selectedPlan } = getDiaryContext();
-  if (date !== getTodayKey() || date !== calendarDayDetail.dataset.date || (focusSession.date && focusSession.date !== date) || (focusSession.scope && focusSession.scope !== diaryScope())) {
+  if (!focusSession.taskKey || (focusSession.scope && focusSession.scope !== diaryScope())) {
     closeFocusMode();
     showToast("다이어리가 바뀌었어요. 현재 날짜의 할 일을 다시 선택해 주세요.");
     return;
   }
+  const bundle = getPlanBundle();
+  const date = focusSession.date || getTodayKey();
   if (focusSession.taskKey.startsWith("diary:")) {
     const id = focusSession.taskKey.slice(`diary:${date}:`.length);
-    const changed = changeDiaryTask(current.state, date, id, { done: true });
+    const changed = changeDiaryTask(bundle.state, date, id, { done: true });
     if (changed) {
-      try { savePlanBundleState(current.state); }
+      recordFocusTime(bundle);
+      try { savePlanBundleState(bundle.state); }
       catch (error) { showToast(error.message || "할 일을 저장하지 못했어요."); return; }
     }
     finishFocusSession();
-    renderExecutionPage(current);
+    renderExecutionPage(bundle);
     showToast(changed ? "다이어리의 할 일을 완료했어요." : "집중하던 할 일이 바뀌었어요.");
     return;
   }
-  if (!selectedPlan) { closeFocusMode(); return; }
-  const context = requireCurrentRenderedToday(current);
-  if (!context?.dayPlan) return;
-  const { bundle, dayPlan } = context;
+  const day = resolvePlanDayForDate(bundle.plan, bundle.state, date, bundle.schedule.length);
+  const dayPlan = bundle.schedule[day - 1];
+  if (!dayPlan || (focusSession.planIdentity && focusSession.planIdentity !== bundle.state.planIdentity)) {
+    finishFocusSession();
+    showToast("집중하던 계획이 바뀌었어요. 일정을 다시 선택해 주세요.");
+    return;
+  }
   const focusDayPrefix = `${dayPlan.day}:`;
   if (!String(focusSession.taskKey || "").startsWith(focusDayPrefix)) {
     closeFocusMode();
@@ -8868,10 +8958,11 @@ function completeFocusTask() {
   const wasUnchecked = !checked[taskIndex];
 
   setTaskCheckedState(bundle.state, dayPlan, taskIndex, true);
-  const elapsedMinutes = Math.max(1, Math.round((focusSession.durationSeconds - focusSession.remainingSeconds) / 60));
+  const elapsedMinutes = Math.max(1, Math.round(recordFocusTime(bundle) / 60));
   const newlyRecorded = wasUnchecked && recordTaskCompletion(bundle.state, dayPlan, taskIndex, { actualMinutes: elapsedMinutes });
   const completionBonus = wasUnchecked ? claimDailyCompletionBonus(bundle.state, dayPlan) : 0;
-  savePlanBundleState(bundle.state);
+  try { savePlanBundleState(bundle.state); }
+  catch (error) { showToast(error.message || "할 일을 저장하지 못했어요."); return; }
   if (newlyRecorded || completionBonus) addCompanionXp((newlyRecorded ? 10 : 0) + completionBonus, "happy");
   if (newlyRecorded) {
     trackCompanionEvent("first_action_completed", { day: dayPlan.day, actualMinutes: elapsedMinutes });
@@ -8889,12 +8980,42 @@ function completeFocusTask() {
   if (newlyRecorded) openCompletionReflection(bundle.state, dayPlan, taskIndex, startFocusButton.closest("[hidden]") ? calendarDayDetailTitle : startFocusButton);
 }
 
-function renderFocusTask(next) {
+function renderFocusTask(dayPlan, state, date) {
   const action = document.querySelector("#diaryFocusAction");
-  action.hidden = !next;
-  if (!next) return;
-  focusTaskTitle.textContent = next.task.text;
-  focusTaskMeta.textContent = `${next.position} · 집중 ${getSuggestedFocusMinutes(next.task)}분`;
+  const choices = diaryFocusChoices(dayPlan, state, date);
+  const context = JSON.stringify([diaryScope(), date, state.planIdentity]);
+  const previousKey = focusTaskSelect.dataset.context === context ? focusTaskSelect.value : "";
+  const selected = choices.find((item) => item.key === previousKey)
+    || choices.find((item) => matchesFocusSession(item.key, date, state.planIdentity)) || choices[0];
+  action.hidden = !selected;
+  focusTaskSelect.replaceChildren();
+  focusTaskSelect.dataset.context = context;
+  if (!selected) return;
+  for (const label of ["목표를 위한 할 일", "개인 일정"]) {
+    const group = document.createElement("optgroup");
+    group.label = label;
+    for (const { task, position, key, planned } of choices.filter((item) => item.group === label)) {
+      const option = new Option(task.text + (task.time ? " · " + task.time : ""), key);
+      option.dataset.title = task.text;
+      option.dataset.meta = position + (planned ? " · 예상 " + getSuggestedFocusMinutes(task) + "분" : "");
+      group.append(option);
+    }
+    if (group.children.length) focusTaskSelect.append(group);
+  }
+  focusTaskSelect.value = selected.key;
+  updateFocusChoice();
+}
+
+function updateFocusChoice() {
+  const option = focusTaskSelect?.selectedOptions[0];
+  if (!option) return;
+  focusTaskTitle.textContent = option.dataset.title;
+  focusTaskMeta.textContent = option.dataset.meta;
+  const [, date, identity] = JSON.parse(focusTaskSelect.dataset.context);
+  const active = matchesFocusSession(option.value, date, identity);
+  const stopwatch = active && focusSession.mode === "stopwatch";
+  startFocusButton.textContent = !stopwatch ? "스톱워치 시작" : focusSession.status === "running" ? "스톱워치 보기" : "스톱워치 이어하기";
+  openFocusCountdown.textContent = active && focusSession.mode === "timer" ? "타이머 보기" : "타이머 설정";
 }
 
 function getTaskPeriod(time) {
@@ -8914,7 +9035,7 @@ function getTaskEndTime(time, durationMinutes) {
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 }
 
-function renderChecklist(dayPlan, state) {
+function renderChecklist(dayPlan, state, date) {
   if (!executionChecklist) return;
 
   executionChecklist.innerHTML = "";
@@ -8994,6 +9115,7 @@ function renderChecklist(dayPlan, state) {
     minimum.textContent = task.completionRule
       ? `예상 ${getSuggestedFocusMinutes(task)}분 · 완료: ${task.completionRule}`
       : `예상 ${getSuggestedFocusMinutes(task)}분`;
+    appendRecordedFocus(minimum, state, focusRecordKey(date, getTaskKey(dayPlan.day, index, task), state.planIdentity));
 
     const editButton = document.createElement("button");
     editButton.type = "button";
@@ -9344,13 +9466,13 @@ function renderCalendarDayDetail(schedule, state, plan) {
   const focusedPlanKey = document.activeElement?.closest("#executionChecklist .task-row")?.dataset.taskKey;
   const restorePlanCheck = focusedPlanKey && document.activeElement.matches(".execution-check");
   if (showPlanTools) {
-    renderChecklist(dayPlan, state);
+    renderChecklist(dayPlan, state, date);
     if (restorePlanCheck) executionChecklist.querySelector(`[data-task-key="${CSS.escape(focusedPlanKey)}"] .execution-check`)?.focus({ preventScroll: true });
   } else {
     executionChecklist.replaceChildren();
     delete executionChecklist.dataset.planDay;
   }
-  renderFocusTask(isToday ? nextDiaryFocus(dayPlan, state, date) : null);
+  renderFocusTask(dayPlan, state, date);
   const progress = document.querySelector("#diaryTaskProgress");
   progress.hidden = !completion.total;
   progress.max = completion.total || 1;
@@ -9391,6 +9513,7 @@ function renderCalendarDayDetail(schedule, state, plan) {
     const copy = document.createElement("span");
     const time = document.createElement("small");
     time.textContent = dayPlan.scheduleMode === "priority" ? `${index + 1}순위` : task.time || "시간 미정";
+    appendRecordedFocus(time, state, focusRecordKey(date, getTaskKey(dayPlan.day, index, task), state.planIdentity));
     const text = document.createElement("strong");
     text.textContent = task.text;
     copy.append(time, text);
@@ -9414,6 +9537,7 @@ function renderCalendarDayDetail(schedule, state, plan) {
     const copy = document.createElement("span");
     const time = document.createElement("small");
     time.textContent = [task.goalIdentity && task.goalIdentity !== identity ? "이전 목표" : "", task.time || "시간 자유"].filter(Boolean).join(" · ");
+    appendRecordedFocus(time, state, "diary:" + date + ":" + task.id);
     const title = document.createElement("strong");
     title.textContent = task.text;
     copy.append(time, title);
@@ -12108,6 +12232,8 @@ function applyExecutionTheme(themeName) {
 function initializeExecutionPage() {
   if (!executionGoal) return;
 
+  restoreFocusSession();
+  delete focusTaskSelect.dataset.context;
   const bundle = getPlanBundle();
   renderExecutionPage(bundle);
 
@@ -12120,18 +12246,6 @@ function initializeExecutionPage() {
   if (savedTheme !== "buddy") savedTheme = "buddy";
   applyExecutionTheme(savedTheme);
 
-  try {
-    const storedFocus = safeJsonParse(localStorage.getItem(focusSessionKey), null);
-    if (storedFocus?.taskKey) {
-      focusSession = { ...focusSession, ...storedFocus };
-      if (focusSession.status === "running") {
-        if (Number(focusSession.endAt) <= Date.now()) window.setTimeout(notifyFocusFinished, 0);
-        else focusTimerInterval = window.setInterval(tickFocusTimer, 250);
-      }
-    }
-  } catch (error) {
-    console.warn("Unable to restore background focus timer", error);
-  }
 }
 
 function refreshTodayAfterDateChange() {
@@ -12788,14 +12902,20 @@ function guestPlansForReset(scope) {
 
 function diaryAfterPlanReset(state, keepPersonalTasks) {
   const diaryTasksByDate = {};
+  const focusSecondsByTask = {};
   if (keepPersonalTasks) {
     for (const [date, tasks] of Object.entries(state.diaryTasksByDate)) {
       const personal = tasks.filter((task) => !task.goalIdentity);
       if (personal.length) diaryTasksByDate[date] = personal;
+      for (const task of personal) {
+        const key = "diary:" + date + ":" + task.id;
+        const seconds = recordedFocusSeconds(state, key);
+        if (seconds) focusSecondsByTask[key] = seconds;
+      }
     }
   }
   return {
-    dailyMemories: state.dailyMemories, diaryHasPhotos: state.diaryHasPhotos, diaryTasksByDate,
+    dailyMemories: state.dailyMemories, diaryHasPhotos: state.diaryHasPhotos, diaryTasksByDate, focusSecondsByTask,
     completedLog: state.completedLog, ollieGrowthState: state.ollieGrowthState, lastSeenDate: state.lastSeenDate,
   };
 }
@@ -12893,7 +13013,7 @@ document.querySelector("#confirmPlanReset")?.addEventListener("click", async () 
     .flatMap(([date, tasks]) => tasks.map((task) => "diary:" + date + ":" + task.id)));
   if (!personalFocusKeys.has(focusSession.taskKey)) {
     clearFocusTimerInterval();
-    focusSession = { taskKey: "", status: "idle", durationSeconds: 900, remainingSeconds: 900, endAt: null };
+    focusSession = { taskKey: "", status: "idle" };
   }
   if (!personalFocusKeys.has(readStorageObject(focusSessionKey, {})?.taskKey)) localStorage.removeItem(focusSessionKey);
   revisionDetailDraftLoaded = false;
@@ -13380,9 +13500,30 @@ sendCompanionMessage?.addEventListener("click", async () => {
   }
 });
 
-startFocusButton?.addEventListener("click", openFocusMode);
-focusModeOverlay?.addEventListener("click", closeFocusMode);
-closeFocusModeButton?.addEventListener("click", closeFocusMode);
+focusTaskSelect?.addEventListener("change", updateFocusChoice);
+startFocusButton?.addEventListener("click", () => openFocusMode("stopwatch"));
+openFocusCountdown?.addEventListener("click", () => openFocusMode("timer"));
+document.querySelector("#saveFocusTime")?.addEventListener("click", () => {
+  const bundle = getPlanBundle();
+  if (!persistFocusTime(bundle)) return;
+  finishFocusSession();
+  renderCalendarDayDetail(bundle.schedule, bundle.state, bundle.plan);
+  showToast("집중 시간을 기록했어요.");
+});
+window.addEventListener("storage", (event) => {
+  if (!focusTaskSelect || (event.key !== focusSessionKey && event.key !== ACCOUNT_STORAGE_SCOPE_KEY)) return;
+  const previous = focusSession;
+  restoreFocusSession();
+  if (!focusMode.hidden && (previous.taskKey !== focusSession.taskKey || previous.scope !== focusSession.scope ||
+      previous.date !== focusSession.date || previous.planIdentity !== focusSession.planIdentity || previous.mode !== focusSession.mode)) {
+    closeFocusMode();
+  } else {
+    if (!focusMode.hidden) renderFocusTimer();
+    updateFocusChoice();
+  }
+});
+focusModeOverlay?.addEventListener("click", () => closeFocusMode());
+closeFocusModeButton?.addEventListener("click", () => closeFocusMode());
 finishFocusButton?.addEventListener("click", completeFocusTask);
 focusTimerStartButton?.addEventListener("click", startFocusTimer);
 focusTimerPauseButton?.addEventListener("click", pauseFocusTimer);

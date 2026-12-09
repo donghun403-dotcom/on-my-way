@@ -16407,6 +16407,18 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   background: #eaf1e899;
 }
 #diaryFocusAction h2 { margin: 3px 0; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }
+#diaryFocusAction { gap: 12px; }
+#diaryFocusAction > div:first-child { flex: 1; min-width: 0; }
+#diaryFocusAction label { color: var(--diary-cover); font-size: 12px; font-weight: 700; }
+.focus-task-picker { position: relative; display: flex; align-items: center; gap: 8px; min-height: 44px; padding-inline: 8px; border: 1px solid var(--diary-line); border-radius: 5px; background: var(--diary-paper, #fffdf7); }
+.focus-task-picker::after { content: "▾"; margin-left: auto; color: var(--diary-cover); }
+.focus-task-picker select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.focus-task-picker:focus-within { outline: 2px solid var(--diary-cover); outline-offset: 2px; }
+#diaryFocusAction p { margin-top: 3px; }
+.diary-focus-buttons { display: grid; gap: 3px; }
+#openFocusCountdown { min-height: 40px; color: var(--diary-cover); background: transparent; border: 0; font: inherit; font-size: 12px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+#focusTimeAdjust[hidden] { display: none; }
+#focusMode .focus-mode-actions .focus-complete-button { grid-column: auto; }
 #diaryFocusAction .focus-start-button { flex: 0 0 auto; width: auto; min-height: 44px; padding-inline: 11px; font-size: 13px; color: white; background: var(--diary-cover); border-radius: 5px; box-shadow: none; }
 .diary-plan-heading, .diary-plan-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .diary-plan-heading { justify-content: space-between; margin-top: 16px; }

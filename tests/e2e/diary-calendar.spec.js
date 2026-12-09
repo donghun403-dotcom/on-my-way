@@ -235,6 +235,87 @@ test("달력은 일정 있는 날을 구분하고 선택한 날짜의 일정만 
   diagnostics.expectClean();
 });
 
+test("선택한 일정의 스톱워치는 일시정지와 재접속을 거쳐 날짜별로 시간을 기록한다", async ({ page }) => {
+  await page.goto("/app.html?tab=today");
+  await waitForAppReady(page);
+  await page.evaluate((date) => {
+    const bundle = getPlanBundle();
+    bundle.state.goalTaskPeriods.push({ id: "every-day", goalIdentity: bundle.state.planIdentity,
+      text: "영어 회화", time: "", start: date, end: "2026-12-07", days: {} });
+    savePlanBundleState(bundle.state);
+    renderExecutionPage(bundle);
+  }, today);
+  await page.locator("#diaryTaskText").fill("도서관에서 읽기");
+  await page.locator("#diaryTaskForm button").click();
+  const picker = page.getByLabel("집중할 일정", { exact: true });
+  const personal = page.locator("#calendarDayDetailList li").filter({ hasText: "도서관에서 읽기" });
+  const goal = page.locator("#diaryGoalTaskList li").filter({ hasText: "영어 회화" });
+  await picker.selectOption({ label: "도서관에서 읽기" });
+  await page.getByRole("button", { name: "스톱워치 시작", exact: true }).click();
+  await expect(page.locator("#focusModeTitle")).toHaveText("도서관에서 읽기");
+  await expect(page.locator("#focusTimer")).toHaveText("00:00");
+  await expect(page.locator("#focusTimeAdjust")).toBeHidden();
+  const setTime = async (time) => page.clock.setFixedTime(new Date(today + "T" + time + "Z"));
+  await setTime("03:16:04");
+  await expect(page.locator("#focusTimer")).toHaveText("16:04");
+  await page.locator("#focusTimerPauseButton").click();
+  await setTime("03:25:00");
+  await expect(page.locator("#focusTimer")).toHaveText("16:04");
+  await page.locator("#focusTimerStartButton").click();
+  await page.locator("#closeFocusMode").click();
+  await page.reload();
+  await waitForAppReady(page);
+  await expect(page.locator("#focusTaskTitle")).toHaveText("도서관에서 읽기");
+  await page.getByRole("button", { name: "스톱워치 보기" }).click();
+  await setTime("03:25:07");
+  await expect(page.locator("#focusTimer")).toHaveText("16:11");
+  await page.locator("#closeFocusMode").click();
+  await picker.selectOption({ label: "영어 회화" });
+  await page.locator("#startFocusButton").click();
+  await expect(page.locator("#focusTimer")).toHaveText("00:00");
+  await setTime("03:27:07");
+  await page.locator("#finishFocusButton").click();
+  await expect(personal).toContainText("집중 16:11");
+  await expect(personal.getByRole("checkbox")).not.toBeChecked();
+  await expect(goal).toContainText("집중 02:00");
+  await expect(goal.getByRole("checkbox")).toBeChecked();
+  await expect(page.locator("#executionChecklist input:checked")).toHaveCount(0);
+  await page.locator("#diaryOpenCalendar").click();
+  await page.locator("#scheduleCalendar [data-date='2026-12-06']").click();
+  await expect(goal.getByRole("checkbox")).not.toBeChecked();
+  await expect(goal).not.toContainText("집중");
+  await picker.selectOption({ label: "영어 회화" });
+  await page.locator("#startFocusButton").click();
+  await setTime("03:27:30");
+  await page.locator("#saveFocusTime").click();
+  await expect(goal).toContainText("집중 00:23");
+  await expect(goal.getByRole("checkbox")).not.toBeChecked();
+});
+
+test("기존 집중 타이머를 복원하고 시간을 바꿔 같은 일정에 기록한다", async ({ page }) => {
+  await page.goto("/app.html?tab=today");
+  await waitForAppReady(page);
+  await page.evaluate((date) => {
+    const taskKey = document.querySelector("#focusTaskSelect").value;
+    localStorage.setItem("omwFocusSession", JSON.stringify({ taskKey, date, scope: diaryScope(),
+      status: "running", durationSeconds: 300, remainingSeconds: 300, endAt: Date.now() + 180000 }));
+  }, today);
+  await page.reload();
+  await waitForAppReady(page);
+  await page.getByRole("button", { name: "타이머 보기" }).click();
+  await expect(page.locator("#focusTimer")).toHaveText("03:00");
+  await page.locator("#focusTimerPauseButton").click();
+  await page.locator("#focusMinutesInput").fill("1");
+  await page.locator("#focusMinutesInput").press("Tab");
+  await expect(page.locator("#focusTimer")).toHaveText("01:00");
+  await page.locator("#focusTimerStartButton").click();
+  await page.clock.setFixedTime(new Date(today + "T03:01:05Z"));
+  await expect(page.locator("#focusTimeupMessage")).toBeVisible();
+  await page.locator("#saveFocusTime").click();
+  await expect(page.locator("#executionChecklist .task-row").first()).toContainText("집중 03:00");
+  await expect(page.locator("#executionChecklist .execution-check").first()).not.toBeChecked();
+});
+
 test("오늘의 계획과 직접 쓴 할 일을 한 번씩 세고 집중 완료를 같은 날짜에 저장한다", async ({ page }) => {
   await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
