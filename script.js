@@ -1909,11 +1909,11 @@ function authRedirectTarget() {
   return path;
 }
 
-let tossPaymentsSdkPromise = null;
+const billingSdkLoads = new Map();
 let billingConfirmationPromise = null;
 let billingStartPromise = null;
 
-function confirmPaidSubscription(environment) {
+function confirmPaidSubscription(config) {
   const price = proPriceKRW();
   // 청구할 금액을 확인하지 못한 채로 결제 동의를 받지 않는다.
   if (price === null) {
@@ -1921,11 +1921,22 @@ function confirmPaidSubscription(environment) {
     return Promise.resolve(false);
   }
   if (!billingConfirmDialog || typeof billingConfirmDialog.showModal !== "function") {
+    if (config.provider === "portone") throw new Error("카드 등록을 위해 최신 브라우저에서 열어 주세요.");
     return Promise.resolve(window.confirm(`오늘 ${formatWonText(price)}을 결제하고 매월 자동 갱신합니다. 마이페이지에서 언제든 해지할 수 있어요. Pro를 시작할까요?`));
   }
   if (billingConfirmationPromise) return billingConfirmationPromise;
   const testNotice = billingConfirmDialog.querySelector("#billingTestNotice");
-  if (testNotice) testNotice.hidden = environment !== "test";
+  if (testNotice) testNotice.hidden = config.environment !== "test";
+  const buyerFields = billingConfirmDialog.querySelector("#billingBuyerFields");
+  const needBuyer = config.provider === "portone";
+  const nameInput = buyerFields.querySelector("#billingBuyerName");
+  const emailInput = buyerFields.querySelector("#billingBuyerEmail");
+  const phoneInput = buyerFields.querySelector("#billingBuyerPhone");
+  buyerFields.hidden = !needBuyer;
+  for (const input of buyerFields.querySelectorAll("input")) input.disabled = !needBuyer;
+  nameInput.value = needBuyer ? authUiState.user?.name || "" : "";
+  emailInput.value = needBuyer ? authUiState.user?.email || "" : "";
+  phoneInput.value = "";
 
   let resolveConfirmation;
   const confirmation = new Promise((resolve) => {
@@ -1934,7 +1945,11 @@ function confirmPaidSubscription(environment) {
   const handleClose = () => {
     const confirmed = billingConfirmDialog.returnValue === "confirm";
     billingConfirmationPromise = null;
-    resolveConfirmation(confirmed);
+    const buyer = confirmed && needBuyer ? {
+      fullName: nameInput.value.trim(), email: emailInput.value.trim(), phoneNumber: phoneInput.value.replace(/\D/g, ""),
+    } : confirmed;
+    for (const input of buyerFields.querySelectorAll("input")) input.value = "";
+    resolveConfirmation(buyer);
   };
   billingConfirmationPromise = confirmation;
   billingConfirmDialog.returnValue = "";
@@ -1957,21 +1972,24 @@ function setBillingStartPending(pending) {
   });
 }
 
-function loadTossPaymentsSdk() {
-  if (typeof window.TossPayments === "function") return Promise.resolve();
-  if (tossPaymentsSdkPromise) return tossPaymentsSdkPromise;
-  tossPaymentsSdkPromise = new Promise((resolve, reject) => {
+function loadBillingSdk(portOne) {
+  const source = portOne ? "https://cdn.portone.io/v2/browser-sdk.js" : "https://js.tosspayments.com/v2/standard";
+  const loaded = () => portOne ? typeof window.PortOne?.requestIssueBillingKey === "function" : typeof window.TossPayments === "function";
+  if (loaded()) return Promise.resolve();
+  if (billingSdkLoads.has(source)) return billingSdkLoads.get(source);
+  const loading = new Promise((resolve, reject) => {
     const script = document.createElement("script");
-    script.src = "https://js.tosspayments.com/v2/standard";
+    script.src = source;
     script.async = true;
-    script.onload = () => typeof window.TossPayments === "function" ? resolve() : reject(new Error("결제 모듈을 확인하지 못했습니다."));
+    script.onload = () => loaded() ? resolve() : reject(new Error("결제 모듈을 확인하지 못했습니다."));
     script.onerror = () => reject(new Error("결제 모듈을 불러오지 못했습니다."));
     document.head.append(script);
   }).catch((error) => {
-    tossPaymentsSdkPromise = null;
+    billingSdkLoads.delete(source);
     throw error;
   });
-  return tossPaymentsSdkPromise;
+  billingSdkLoads.set(source, loading);
+  return loading;
 }
 
 async function performStartSubscription() {
@@ -1989,7 +2007,8 @@ async function performStartSubscription() {
   }
   try {
     const config = await accountRequest("/api/billing/config");
-    if (config.enabled && config.configured && config.clientKey) {
+    const portOne = config.provider === "portone";
+    if (config.enabled && config.configured && (portOne || config.clientKey)) {
       const status = await accountRequest("/api/billing/status");
       if (status.user) authUiState.user = status.user;
       if (status.pending) throw new Error("이전 결제 결과를 확인하고 있어요. 새로고침 후 다시 확인해 주세요.");
@@ -1997,8 +2016,21 @@ async function performStartSubscription() {
         showToast("이미 Pro를 이용 중이에요.");
         return;
       }
-      if (!await confirmPaidSubscription(config.environment)) return;
-      await loadTossPaymentsSdk();
+      const confirmed = await confirmPaidSubscription(config);
+      if (!confirmed) return;
+      await loadBillingSdk(portOne);
+      if (portOne) {
+        const result = await window.PortOne.requestIssueBillingKey({
+          storeId: config.storeId, channelKey: config.channelKey, billingKeyMethod: "CARD",
+          issueId: config.issueId, issueName: "On My Way Pro 월 구독", displayAmount: proPriceKRW(), currency: "KRW",
+          offerPeriod: { interval: "1m" },
+          customer: { id: config.customerKey, ...confirmed },
+          redirectUrl: `${location.origin}/app.html?billing=portone&issueId=${encodeURIComponent(config.issueId)}`,
+        });
+        if (result?.code) throw new Error(result.message || "카드 등록이 취소되었어요.");
+        if (result?.billingKey) await activateWebSubscription({ billingKey: result.billingKey, issueId: config.issueId });
+        return;
+      }
       if (typeof window.TossPayments !== "function") throw new Error("결제 모듈을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.");
       const tossPayments = window.TossPayments(config.clientKey);
       const payment = tossPayments.payment({ customerKey: config.customerKey });
@@ -2134,27 +2166,30 @@ function handleAuthQueryParams() {
   window.history.replaceState(null, "", `${location.pathname}${query ? `?${query}` : ""}${location.hash}`);
 }
 
+async function activateWebSubscription(body) {
+  const data = await accountRequest("/api/billing/activate", { method: "POST", body: JSON.stringify(body) });
+  authUiState.user = data.user;
+  aiUsageState = null;
+  await loadAiUsage({ force: true }).catch(() => null);
+  syncServerPlanToLocal();
+  renderAccountUi();
+  showToast(data.alreadyActive ? "이미 Pro를 이용 중이에요." : "Pro 월정액이 시작되었어요!");
+}
+
 async function handleBillingQueryParams() {
   const params = new URLSearchParams(location.search);
   const billing = params.get("billing");
   if (!billing) return;
   // 인증 정보는 승인 요청 동안에도 주소나 이후 페이지의 referrer에 남기지 않는다.
   const cleanParams = new URLSearchParams(params);
-  ["billing", "authKey", "customerKey", "code", "message"].forEach((key) => cleanParams.delete(key));
+  ["billing", "authKey", "customerKey", "billingKey", "issueId", "txType", "pgCode", "pgMessage", "billingIssueToken", "code", "message"].forEach((key) => cleanParams.delete(key));
   const cleanQuery = cleanParams.toString();
   window.history.replaceState(null, "", `${location.pathname}${cleanQuery ? `?${cleanQuery}` : ""}${location.hash}`);
   try {
     if (billing === "success") {
-      const data = await accountRequest("/api/billing/activate", {
-        method: "POST",
-        body: JSON.stringify({ authKey: params.get("authKey"), customerKey: params.get("customerKey") }),
-      });
-      authUiState.user = data.user;
-      aiUsageState = null;
-      await loadAiUsage({ force: true }).catch(() => null);
-      syncServerPlanToLocal();
-      renderAccountUi();
-      showToast(data.alreadyActive ? "이미 Pro를 이용 중이에요." : "Pro 월정액이 시작되었어요!");
+      await activateWebSubscription({ authKey: params.get("authKey"), customerKey: params.get("customerKey") });
+    } else if (billing === "portone" && !params.has("code") && params.get("billingKey")) {
+      await activateWebSubscription({ billingKey: params.get("billingKey"), issueId: params.get("issueId") });
     } else {
       showToast(params.get("message") || "결제가 취소되었어요. 다시 시도할 수 있어요.");
     }

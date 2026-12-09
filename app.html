@@ -1341,9 +1341,15 @@
         <h2 id="billingConfirmTitle">월 <span data-policy-plan="pro" data-policy-field="price-won">—</span>으로 Pro를 시작할까요?</h2>
         <p>오늘 첫 결제가 승인되면 Pro가 바로 시작돼요. 이후 1개월마다 자동 결제됩니다.</p>
         <p>마이페이지에서 언제든 해지할 수 있으며, 해지 후에도 결제한 기간까지 이용할 수 있어요. <a href="/terms" target="_blank" rel="noopener">이용약관·환불 안내</a></p>
+        <div class="billing-contact" id="billingBuyerFields" hidden>
+          <p>포트원·KG이니시스 카드 등록에 필요한 정보입니다.</p>
+          <label>구매자 이름<input id="billingBuyerName" autocomplete="name" maxlength="80" required></label>
+          <label>휴대폰 번호<input id="billingBuyerPhone" type="tel" autocomplete="tel" inputmode="tel" placeholder="010-1234-5678" pattern="0[0-9\- ]{8,13}[0-9]" required></label>
+          <label>이메일<input id="billingBuyerEmail" type="email" autocomplete="email" maxlength="254" required></label>
+        </div>
         <div class="billing-confirm-actions">
           <button class="primary" id="billingConfirmButton" type="submit" value="confirm"><span data-policy-plan="pro" data-policy-field="price-won">—</span> 결제하고 Pro 시작</button>
-          <button id="billingContinueTrialButton" type="submit" value="cancel">나중에 하기</button>
+          <button id="billingContinueTrialButton" type="submit" value="cancel" formnovalidate>나중에 하기</button>
         </div>
       </form>
     </dialog>

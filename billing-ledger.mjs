@@ -26,8 +26,8 @@ function randomToken(prefix) {
   return `${prefix}${token}`;
 }
 
-function orderId() {
-  return `omw_${Date.now()}_${randomToken("").slice(0, 10)}`;
+function orderId(provider) {
+  return `${provider === "portone" ? "omw_p1_" : "omw_"}${Date.now()}_${randomToken("").slice(0, 10)}`;
 }
 
 export async function fingerprint(value) {
@@ -404,7 +404,7 @@ export function createBillingLedger(db) {
       return normalizeAccount(await adapter.getAccountByUserId(userId));
     },
 
-    async createOrReusePaymentOrder({ userId, customerKey, purpose = "initial_subscription", amount, currency = "KRW", logicalRequestKey, now = Date.now() }) {
+    async createOrReusePaymentOrder({ userId, customerKey, provider = "toss", purpose = "initial_subscription", amount, currency = "KRW", logicalRequestKey, now = Date.now() }) {
       const normalizedUserId = assertText(userId, "userId");
       const normalizedCustomerKey = assertText(customerKey, "customerKey");
       if (!VALID_PURPOSES.has(purpose)) throw new TypeError("invalid billing order purpose");
@@ -427,7 +427,7 @@ export function createBillingLedger(db) {
         throw error;
       }
       const values = {
-        orderId: orderId(),
+        orderId: orderId(provider),
         userId: normalizedUserId,
         customerKey: normalizedCustomerKey,
         purpose,

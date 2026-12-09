@@ -30,6 +30,8 @@
     "ALLOW_DEV_LOGIN": "false",
     "ALLOW_DEMO_BILLING": "false",
     "PAYMENTS_ENABLED": "false",
+    "BILLING_PROVIDER": "portone",
+    "PORTONE_CHANNEL_MODE": "live",
     "HARD_PAYWALL_ENABLED": "false",
     "GOOGLE_PLAY_PACKAGE_NAME": "com.olivenrich.onmyway"
   },

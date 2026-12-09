@@ -12,6 +12,44 @@ const {
   waitForAppReady,
 } = require("./helpers");
 
+test("KG이니시스 결제창에 동의한 구매자 정보와 월 구독 금액을 전달한다", async ({ page }) => {
+  const user = { id: "portone-test", name: "테스트", email: "payer@example.com", provider: "google", plan: "free", role: "member" };
+  await mockAccountExperience(page, { user, paymentsEnabled: true });
+  await page.addInitScript(() => {
+    window.PortOne = { requestIssueBillingKey: async (options) => {
+      window.__portOneRequest = options;
+      return { billingKey: "issued-fixture" };
+    } };
+  });
+  const config = { enabled: true, configured: true, provider: "portone", environment: "test",
+    customerKey: "buyer", issueId: "server-issued", storeId: "store-test", channelKey: "channel-test" };
+  await page.route("**/api/billing/config", route => route.fulfill({ json: config }));
+  const activations = [];
+  await page.route("**/api/billing/activate", route => {
+    activations.push(route.request().postDataJSON());
+    return route.fulfill({ json: { user: { ...user, plan: "pro" } } });
+  });
+  await page.goto("/index.html#pricing");
+  await waitForBootstrap(page);
+  await page.locator("#pricingProCta").click();
+  await page.locator("#billingContinueTrialButton").click();
+  await expect(page.locator("#billingConfirmDialog")).toBeHidden();
+  await page.locator("#pricingProCta").click();
+  await page.getByLabel("휴대폰 번호").fill("010-0000-0000");
+  await page.locator("#billingConfirmButton").click();
+  await expect.poll(() => activations.length).toBe(1);
+  const request = await page.evaluate(() => window.__portOneRequest);
+  expect(request).toMatchObject({ issueId: config.issueId, displayAmount: 3900, currency: "KRW", billingKeyMethod: "CARD", offerPeriod: { interval: "1m" },
+    channelKey: config.channelKey, customer: { id: config.customerKey, fullName: user.name, phoneNumber: "01000000000", email: user.email } });
+  expect(new URL(request.redirectUrl).searchParams.get("issueId")).toBe(config.issueId);
+  expect(activations[0]).toEqual({ billingKey: "issued-fixture", issueId: config.issueId });
+  await page.goto("/app.html?billing=portone&issueId=return-id&billingKey=return-card&txType=ISSUE_BILLING_KEY");
+  await waitForAppReady(page);
+  await expect.poll(() => activations.length).toBe(2);
+  expect(activations[1]).toEqual({ billingKey: "return-card", issueId: "return-id" });
+  expect(page.url()).not.toMatch(/return-card|return-id|txType/);
+});
+
 async function expectWebProCtaLocked(page, proCta) {
   await expect(proCta).toHaveText("웹 결제 준비 중");
   await expect(proCta).toBeDisabled();

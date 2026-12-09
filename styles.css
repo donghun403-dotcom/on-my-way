@@ -8179,6 +8179,13 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   line-height: 1.6;
 }
 
+.billing-contact:not([hidden]) {
+  display: grid;
+  gap: 8px;
+  text-align: left;
+}
+.billing-contact label { display: grid; gap: 3px; font-size: 13px; }
+.billing-contact input { min-height: 40px; width: 100%; padding: 6px 10px; }
 .billing-confirm-actions {
   display: grid;
   gap: 9px;

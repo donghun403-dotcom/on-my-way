@@ -445,14 +445,14 @@ const server = http.createServer(async (request, response) => {
   }
 
   if (pathname === "/api/health" && request.method === "GET") {
-    const billingConfigured = Boolean(localEnv.TOSS_CLIENT_KEY && localEnv.TOSS_SECRET_KEY);
+    const { billingStatus } = await authServiceModule;
     sendJson(response, 200, {
       ok: true,
       environment: String(localEnv.APP_ENV || "local"),
       services: {
         accountStorage: true,
         ai: Boolean(localEnv.OPENAI_API_KEY),
-        payments: billingConfigured && String(localEnv.PAYMENTS_ENABLED || "").toLowerCase() === "true",
+        payments: billingStatus(localEnv).enabled,
       },
     });
     return;

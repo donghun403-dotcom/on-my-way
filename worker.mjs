@@ -53,7 +53,7 @@ const CONTENT_SECURITY_POLICY = [
   "object-src 'none'",
   "frame-ancestors 'none'",
   "form-action 'self'",
-  "script-src 'self' 'unsafe-inline' https://js.tosspayments.com https://static.cloudflareinsights.com/beacon.min.js https://static.cloudflareinsights.com/beacon.min.js/",
+  "script-src 'self' 'unsafe-inline' https://js.tosspayments.com https://cdn.portone.io https://static.cloudflareinsights.com/beacon.min.js https://static.cloudflareinsights.com/beacon.min.js/",
   "style-src 'self' 'unsafe-inline' https://fastly.jsdelivr.net",
   "font-src 'self' data: https://fastly.jsdelivr.net",
   "img-src 'self' data: blob: https:",
@@ -64,8 +64,8 @@ const CONTENT_SECURITY_POLICY = [
      2026-08-03 실기기 2회차에서 이 한 토큰이 없어 .md 내보내기가 실패하는 것을 확인했다. */
   /* cloudflareinsights.com 은 Web Analytics 비콘의 수집 엔드포인트다. script-src 는 이미 비콘 스크립트를
      허용하고 있었지만 connect-src 가 막혀 있으면 POST 가 떨어져 집계가 0 이 된다 (2026-10-13). */
-  "connect-src 'self' blob: https://*.tosspayments.com https://cloudflareinsights.com",
-  "frame-src https://*.tosspayments.com",
+  "connect-src 'self' blob: https://*.tosspayments.com https://checkout-service.prod.iamport.co https://tx-gateway-service.prod.iamport.co https://payment-bridge.prod.iamport.co https://coretelemetry.prod.iamport.co https://service.iamport.kr https://cloudflareinsights.com",
+  "frame-src https://*.tosspayments.com https://checkout-service.prod.iamport.co https://payment-bridge.prod.iamport.co https://service.iamport.kr https://*.inicis.com",
   "upgrade-insecure-requests",
 ].join("; ");
 
