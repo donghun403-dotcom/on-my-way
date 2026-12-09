@@ -16801,6 +16801,25 @@ body.home-page {
   box-shadow: none;
   backdrop-filter: none;
 }
+.footer-merchant {
+  grid-column: 1 / -1;
+  padding-top: 16px;
+  border-top: 1px solid var(--home-line);
+  color: var(--home-ink);
+}
+.footer-merchant h2 { margin: 0 0 8px; font-size: 16px; }
+.footer-merchant dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 22px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.footer-merchant dl > div { display: flex; gap: 0.5em; }
+.footer-merchant dt { flex: none; color: var(--home-muted); font-weight: 600; }
+.footer-merchant dd { margin: 0; overflow-wrap: anywhere; }
+.footer-merchant a { color: inherit; text-underline-offset: 3px; }
 
 .home-page :is(#appTour, #pricing, #designFlow) {
   margin-top: 20px;
