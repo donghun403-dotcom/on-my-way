@@ -605,7 +605,7 @@ test("다이어리에서 오늘 일정을 완료하면 올리가 직접 축하�
   await page.locator("#executionChecklist .execution-check").first().check();
   await expect(celebration).toBeVisible();
   await expect(page.locator("#ollieCelebrationStamp")).toHaveText("참 잘했어요");
-  await expect(page.locator("#ollieCelebrationImage")).toHaveAttribute("src", /ollie-celebrate\.png/);
+  await expect(page.locator("#ollieCelebrationImage")).toHaveAttribute("src", /ollie-celebrate\.webp/);
   await expect(page.locator("#ollieCelebrationMessage")).not.toBeEmpty();
   // 화면을 막지 않는다 — 축하가 떠 있는 동안에도 다음 일정을 바로 체크할 수 있어야 한다.
   await expect(celebration).toHaveCSS("pointer-events", "none");

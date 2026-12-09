@@ -117,6 +117,10 @@ const FUNNEL_STEPS = new Set([
   "ai_credit_insufficient",
   "ai_credit_charged",
   "usage_details_opened",
+  /* SNS 유입과 첫 기록. 익명 횟수만 남긴다. 전체 방문 수는 Web Analytics가 이미 세므로 visit_other는 두지 않는다.
+     ponytail: 방문마다 KV 쓰기 1회. 광고로 SNS 방문이 하루 수백 건이 되면 Analytics Engine으로 옮긴다. */
+  ...["instagram", "facebook", "threads", "youtube"].flatMap((source) => [`visit_${source}`, `first_diary_${source}`]),
+  "first_diary_other",
 ]);
 
 /* Capacitor 셸의 WebView 출처. androidScheme이 https라 앱 안의 페이지는 이 출처로 뜬다. */
@@ -581,6 +585,12 @@ async function fetchStaticAsset(request, env) {
 
 async function handleFetch(request, env) {
     const url = new URL(request.url);
+
+    // 페이스북은 스킴 없는 주소를 http로 연결하고, 앱 안 브라우저는 https로 올려 주지 않는다.
+    if (url.protocol === "http:" && env.APP_ENV === "production") {
+      url.protocol = "https:";
+      return Response.redirect(url.toString(), 308);
+    }
 
     if (url.pathname.startsWith("/api/")) {
       const origin = request.headers.get("origin");

@@ -70,7 +70,14 @@
         <div class="diary-notebook home-diary-cover">
           <div class="home-cover-copy">
             <h1><span>새 다이어리를 펼치듯,</span><strong>오늘 한 줄부터.</strong></h1>
-            <p>오늘의 생각을 적고, 기억하고 싶은 순간을 남겨요.<br />할 일과 목표는 쓰다가 하나씩 더해요.</p>
+            <p>쓸 말 없는 날엔 기분 스티커 하나만 붙여요.<br />할 일과 목표는 쓰다가 하나씩 더해요.</p>
+            <div class="home-mood-stickers" aria-hidden="true">
+              <img src="assets/diary-stickers/joy.webp" width="240" height="240" alt="" />
+              <img src="assets/diary-stickers/calm.webp" width="240" height="240" alt="" />
+              <img src="assets/diary-stickers/love.webp" width="240" height="240" alt="" />
+              <img src="assets/diary-stickers/angry.webp" width="240" height="240" alt="" />
+              <img src="assets/diary-stickers/sleepy.webp" width="240" height="240" alt="" />
+            </div>
             <div class="hero-cta">
               <div class="home-diary-actions">
                 <a class="hero-trial-button" id="heroPrimaryCta" href="app.html?tab=memory">내 다이어리 펼치기</a>
@@ -146,7 +153,7 @@
 
             <section class="diagnosis-step active wizard-step" data-step-title="무엇을 시작해볼까요?">
               <div class="ollie-message compact-ollie-message">
-                <img class="mascot-art mascot-avatar" src="assets/ollie-thinking.png" alt="" />
+                <img class="mascot-art mascot-avatar" src="assets/ollie-thinking.webp" alt="" />
                 <div>
                   <span>올리</span>
                   <p>이루고 싶은 일을 편하게 적어 주세요. 계획은 올리가 아니라 내가 직접 만들어요.</p>
@@ -222,7 +229,7 @@
 
             <section class="diagnosis-step wizard-step" data-step-title="어떤 일을 하면 될까요?" hidden>
               <div class="ollie-message compact-ollie-message">
-                <img class="mascot-art mascot-avatar" src="assets/ollie-thinking.png" alt="" />
+                <img class="mascot-art mascot-avatar" src="assets/ollie-thinking.webp" alt="" />
                 <div>
                   <span>올리</span>
                   <p>목표에 맞는 초안을 채워뒀어요. 내 상황에 맞게 자유롭게 고쳐주세요.</p>
@@ -242,7 +249,7 @@
 
             <section class="diagnosis-step wizard-step" data-step-title="이대로 시작해볼까요?" hidden>
               <div class="ollie-message compact-ollie-message">
-                <img class="mascot-art mascot-avatar" src="assets/ollie-celebrate.png" alt="" />
+                <img class="mascot-art mascot-avatar" src="assets/ollie-celebrate.webp" alt="" />
                 <div>
                   <span>올리</span>
                   <p>거의 다 왔어요! 가진 자료가 있다면 적어두면 나중에 조언할 때 참고할게요.</p>
@@ -267,7 +274,7 @@
                 <span>Live Preview</span>
                 <b id="wizardStepLabel">목표 설정 중</b>
               </div>
-              <img src="assets/ollie-thinking.png" alt="" />
+              <img src="assets/ollie-thinking.webp" alt="" />
               <p>내가 담는 만큼 계획이 구체적으로 완성돼요.</p>
               <dl>
                 <div><dt>목표</dt><dd id="wizardLiveGoal">목표를 입력해 주세요</dd></div>
@@ -340,7 +347,7 @@
                       <div class="result-card-head"><span>첫 행동</span><b id="previewDuration">15분</b></div><strong id="previewAction">첫 행동</strong><p id="previewCompletionRule">완료 기준</p>
                     </article>
                     <article class="ollie-chat-preview result-ollie-card">
-                      <img src="assets/ollie-celebrate.png" alt="" />
+                      <img src="assets/ollie-celebrate.webp" alt="" />
                       <div><span>올리의 한마디</span><p id="aiCoachMessage">목표를 작게 쪼개면 오늘 바로 시작할 수 있습니다.</p></div>
                     </article>
                     <article class="draft-understanding-card roadmap-understanding-card" aria-labelledby="draftUnderstandingTitle">
@@ -400,7 +407,7 @@
               <div class="feature-phone-card">
                 <div class="feature-phone-top">
                   <div><span>오늘의 한 걸음</span><strong id="dashboardGoalPreview">영어 인터뷰 15분</strong></div>
-                  <img src="assets/ollie-action.png" alt="" />
+                  <img src="assets/ollie-action.webp" alt="" />
                 </div>
                 <div class="feature-schedule-mini" aria-hidden="true">
                   <div class="mini-schedule-row current"><span>07:00</span><p>단어 40개 + LC 1세트</p><button type="button">집중 시작</button></div>
@@ -423,7 +430,7 @@
                 <ul><li>오늘 상태별 빠른 계획 조정</li><li>AI 변경안, 확인한 뒤에만 적용</li><li>진행 달력에서 하루씩 되돌아보기</li></ul>
               </div>
               <div class="feature-chat-card">
-                <div class="chat-ollie-head"><img src="assets/ollie-comfort.png" alt="" /><div><span>올리</span><strong>지금 상태를 알려주세요</strong></div></div>
+                <div class="chat-ollie-head"><img src="assets/ollie-comfort.webp" alt="" /><div><span>올리</span><strong>지금 상태를 알려주세요</strong></div></div>
                 <div class="chat-user-message">오늘 회의가 길어서 너무 지쳤어.</div>
                 <div class="chat-ollie-message">저녁 계획을 10분으로 줄인 변경안을 만들었어요. 확인해 보고 결정해 주세요.</div>
                 <div class="chat-choice-row"><span>적용하기</span><span>기존 유지</span></div>
@@ -439,7 +446,7 @@
               </div>
               <div class="feature-world-card">
                 <div class="world-sky-preview"><span></span><span></span></div>
-                <img src="assets/ollie-celebrate.png" alt="" />
+                <img src="assets/ollie-celebrate.webp" alt="" />
                 <div class="world-stage-copy"><span>현재 장소</span><strong>작은 숲 · Lv. 3</strong><p>별꽃 정원까지 가는 길의 절반을 넘었어요!</p></div>
                 <div class="world-route"><span class="done">방</span><span class="done">길</span><span class="current">숲</span><span>언덕</span><span>정원</span></div>
               </div>
@@ -453,7 +460,7 @@
                 <ul><li>감정 다이어리와 올리의 공감 한 줄</li><li>내일의 가장 작은 행동 연결</li><li>기록 패턴에서 성공 단서 발견</li></ul>
               </div>
               <div class="feature-memory-board">
-                <div class="memory-board-head"><img src="assets/ollie-thinking.png" alt="" /><div><span>차곡차곡 쌓인 다이어리</span><strong>이번 주 3장</strong></div></div>
+                <div class="memory-board-head"><img src="assets/ollie-thinking.webp" alt="" /><div><span>차곡차곡 쌓인 다이어리</span><strong>이번 주 3장</strong></div></div>
                 <article><span>MON</span><p>😊 기쁨 · 망설였지만 시작한 날</p><b>✓</b></article>
                 <article><span>WED</span><p>🌙 지침 · 5분만 하고 쉬어간 날</p><b>♡</b></article>
                 <article><span>FRI</span><p>✏️ 홀가분함 · 내 단어로 남긴 날</p><b>✦</b></article>
@@ -630,7 +637,7 @@
       </section>
 
       <section class="final-cta pricing-final-cta section-band" data-page-view="pricing" aria-labelledby="pricingFinalTitle" hidden>
-        <img class="final-cta-mascot" src="assets/ollie-comfort.png" alt="" aria-hidden="true" />
+        <img class="final-cta-mascot" src="assets/ollie-comfort.webp" alt="" aria-hidden="true" />
         <div>
           <p class="eyebrow">Start Your Way</p>
           <h2 id="pricingFinalTitle">작은 한 걸음부터 시작해 보세요</h2>
@@ -666,7 +673,7 @@
         <button id="closePlanChoice" type="button" aria-label="나중에 고르기">×</button>
       </div>
       <div class="plan-choice-ollie">
-        <img class="mascot-art" src="assets/ollie-thinking.png" alt="" />
+        <img class="mascot-art" src="assets/ollie-thinking.webp" alt="" />
         <p id="planChoiceMessage">로그인 전에 만든 계획과 계정에 저장된 계획이 둘 다 있어요. 고른 쪽으로 이어갈게요.</p>
       </div>
       <div class="plan-choice-options">
@@ -694,7 +701,7 @@
         </div>
         <div class="auth-ollie-visual" aria-hidden="true">
           <span>반가워요!</span>
-          <img src="assets/ollie-comfort.png" alt="" />
+          <img src="assets/ollie-comfort.webp" alt="" />
         </div>
         <button class="account-sheet-close" type="button" id="closeAuthSheet" aria-label="로그인 닫기">×</button>
       </div>

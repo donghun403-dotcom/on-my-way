@@ -16684,6 +16684,8 @@ body.home-page {
   font-weight: 400;
   word-break: keep-all;
 }
+.home-mood-stickers { display: flex; gap: 6px; margin-top: 12px; }
+.home-mood-stickers img { width: clamp(44px, 13vw, 52px); height: auto; }
 .home-cover-copy .hero-cta { gap: 6px; margin-top: 24px; }
 .home-diary-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 [data-pwa-install][hidden] { display: none !important; }
