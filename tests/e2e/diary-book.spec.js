@@ -171,6 +171,7 @@ test("체험 계정에는 생성 폼 대신 잠금 안내와 샘플이 뜬다", 
   await page.locator("#diaryBookSampleOpen").click();
   await expect(page.locator("#sampleBookDialog")).toBeVisible();
   await expect(page.locator(".sample-book-badge")).toHaveText("샘플");
+  await expect(page.locator("#sampleBookNote")).toContainText("가상 인물 올리버의 한 달 기록");
   // 실제 생성은 한 번도 시도하지 않는다.
   expect(calls).toEqual([]);
   expect(await page.evaluate(() => window.__printCalls)).toBe(0);
@@ -232,7 +233,7 @@ test("내 책 뷰어에는 샘플 배지와 Pro 유도가 붙지 않는다", asy
   await expect(page.locator("#sampleBookFoot")).toBeHidden();
   await expect(page.locator("#sampleBookTitle")).toHaveText("작게 시작한 달");
   await expect(page.locator("#sampleBookNote")).toContainText("2026년 6월");
-  await expect(page.locator("#sampleBookDialog")).not.toContainText("가상의 한 달");
+  await expect(page.locator("#sampleBookDialog")).not.toContainText("올리버");
 
   // 닫았다가 "책 다시 보기"로 같은 책을 다시 연다.
   await page.locator("#sampleBookClose").click();
