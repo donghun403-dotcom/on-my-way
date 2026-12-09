@@ -14474,14 +14474,15 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   transform: translate(-50%, -50%);
 }
 
-/* Footer legal nav: links sit in a row, so the inline exemption does not
-   apply. Keep the type size, expand the target. */
-.footer-legal-links a {
+/* Keep the footer text compact while giving each link a 44px hit area. */
+.footer-legal-links a,
+.footer-merchant a {
   position: relative;
   display: inline-block;
 }
 
-.footer-legal-links a::after {
+.footer-legal-links a::after,
+.footer-merchant a::after {
   content: "";
   position: absolute;
   top: 50%;
