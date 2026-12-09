@@ -690,7 +690,7 @@ function snapshotHasDiary(snapshot) {
   try {
     const state = diaryFromSnapshot(snapshot);
     return Boolean(state.diaryGoal || state.diaryHasPhotos || (state.dailyMemories || []).some((memory) => !memory.autoCreated)
-      || Object.values(state.diaryTasksByDate || {}).some((tasks) => Array.isArray(tasks) && tasks.length));
+      || state.goalTaskPeriods?.length || Object.values(state.diaryTasksByDate || {}).some((tasks) => Array.isArray(tasks) && tasks.length));
   } catch { return false; }
 }
 function importDiarySnapshot(snapshot, scope) {
@@ -706,6 +706,10 @@ function importDiarySnapshot(snapshot, scope) {
     const current = state.diaryTasksByDate[date] || [];
     state.diaryTasksByDate[date] = [...current, ...tasks.map((task) => ({ ...task, id: `${prefix}${task.id}` }))
       .filter((task) => !current.some((item) => item.id === task.id))];
+  }
+  for (const period of normalizeGoalTaskPeriods(guest.goalTaskPeriods)) {
+    const id = prefix + period.id;
+    if (!state.goalTaskPeriods.some((item) => item.id === id)) state.goalTaskPeriods.push({ ...period, id });
   }
   if (guest.diaryGoal && !state.diaryGoal) state.diaryGoal = guest.diaryGoal;
   else if (guest.diaryGoal && guest.diaryGoal !== state.diaryGoal && !state.dailyMemories.some((item) => item.id === `${prefix}goal`)) {
@@ -1172,13 +1176,16 @@ function collectExportDays() {
   const chatDays = readChatLog().days || {};
   const keys = new Set([...memoriesByDate.keys()]);
   for (const [date, tasks] of Object.entries(state.diaryTasksByDate || {})) if (tasks.length) keys.add(date);
+  for (const period of state.goalTaskPeriods) {
+    for (const date of Object.keys(period.days)) if (date >= period.start && date <= period.end) keys.add(date);
+  }
   for (const [key, turns] of Object.entries(chatDays)) {
     if (Array.isArray(turns) && turns.length) keys.add(key);
   }
   return [...keys].sort().map((dateKey) => ({
     dateKey,
     memory: memoriesByDate.get(dateKey) || null,
-    tasks: state.diaryTasksByDate?.[dateKey] || [],
+    tasks: diaryTasksForDate(state, dateKey),
     turns: Array.isArray(chatDays[dateKey]) ? chatDays[dateKey] : [],
   }));
 }
@@ -1189,14 +1196,24 @@ function exportHandwriting(lines, ink, label) {
   lines.push(`![${label}](<data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}>)`, "");
 }
 function buildRecordsMarkdown(days = collectExportDays()) {
-  const goal = readExecutionPlan().goal || getExecutionState().diaryGoal || "";
+  const state = getExecutionState();
+  const goal = readExecutionPlan().goal || state.diaryGoal || "";
   const lines = ["# 내 기록 원본", ""];
   lines.push(`내보낸 날: ${new Date().toISOString().slice(0, 10)}`);
   if (goal) lines.push(`목표: ${goal}`);
   lines.push("");
+  if (state.goalTaskPeriods.length) {
+    lines.push("## 매일 반복하는 목표 할 일", "");
+    for (const period of state.goalTaskPeriods) {
+      lines.push(`- ${period.start} ~ ${period.end} 매일 · ${period.time ? period.time + " " : ""}${period.text}`);
+      const skipped = Object.keys(period.days).filter((date) => period.days[date]?.skip).sort();
+      if (skipped.length) lines.push(`  - 제외한 날: ${skipped.join(", ")}`);
+    }
+    lines.push("");
+  }
 
   if (!days.length) {
-    lines.push("아직 남긴 기록이 없어요.", "");
+    if (!state.goalTaskPeriods.length) lines.push("아직 남긴 기록이 없어요.", "");
     return lines.join("\n");
   }
 
@@ -3907,7 +3924,7 @@ function collectChatDiary(bundle, today) {
     const day = plan.goal ? resolvePlanDayForDate(plan, state, date, schedule.length) : 0;
     const dayPlan = day ? schedule[day - 1] : null;
     const checks = state.checkedByDay[String(day)] || [];
-    const personal = state.diaryTasksByDate[date] || [];
+    const personal = diaryTasksForDate(state, date);
     const scheduled = (dayPlan?.tasks || []).map((task, index) => ({ text: task.text, done: Boolean(checks[index]) }));
     if (activity.length < 3 && (offset === 0 || personal.length || scheduled.length)) {
       const tasks = [...personal, ...scheduled];
@@ -5867,6 +5884,7 @@ function migrateExecutionState(rawState, plan = null) {
     checkedByDay,
     customTasksByDay: normalizeCustomTasks(state.customTasksByDay),
     diaryTasksByDate: normalizeDiaryTasks(state.diaryTasksByDate),
+    goalTaskPeriods: normalizeGoalTaskPeriods(state.goalTaskPeriods),
     diaryGoal: String(state.diaryGoal || "").slice(0, 200),
     diaryHasPhotos: Boolean(state.diaryHasPhotos),
     taskEditsByDay: isPlainObject(state.taskEditsByDay)
@@ -6061,6 +6079,7 @@ function resetExecutionStateForActivatedPlan(plan, previous = getExecutionState(
     completedLog: previous.completedLog,
     dailyMemories: previous.dailyMemories,
     diaryTasksByDate: previous.diaryTasksByDate,
+    goalTaskPeriods: previous.goalTaskPeriods,
     diaryGoal: previous.diaryGoal,
     diaryHasPhotos: previous.diaryHasPhotos,
     ollieGrowthState: previous.ollieGrowthState,
@@ -6708,6 +6727,7 @@ function getPlanBundle({
         completedLog: previous.completedLog,
         dailyMemories: previous.dailyMemories,
         diaryTasksByDate: previous.diaryTasksByDate,
+        goalTaskPeriods: previous.goalTaskPeriods,
         diaryGoal: previous.diaryGoal,
         diaryHasPhotos: previous.diaryHasPhotos,
         ollieGrowthState: previous.ollieGrowthState,
@@ -6818,6 +6838,7 @@ function getPlanBundle({
         completedOccurrences: stateSource.completedOccurrences || [],
         dailyMemories: stateSource.dailyMemories || [],
         diaryTasksByDate: stateSource.diaryTasksByDate || {},
+        goalTaskPeriods: stateSource.goalTaskPeriods || [],
         goalWeekDraft: stateSource.goalWeekDraft || null,
         diaryGoal: stateSource.diaryGoal || "",
         diaryHasPhotos: Boolean(stateSource.diaryHasPhotos),
@@ -6992,9 +7013,46 @@ function normalizeDiaryTasks(value) {
         time: /^([01]\d|2[0-3]):[0-5]\d$/.test(task.time) ? task.time : "", done: Boolean(task.done),
         ...(task.goalIdentity ? { goalIdentity: String(task.goalIdentity) } : {}) }))]));
 }
+function normalizeGoalTaskPeriods(value) {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item) => isPlainObject(item) && item.id && item.goalIdentity && String(item.text || "").trim()
+    && validLocalScheduleDateKey(item.start) && validLocalScheduleDateKey(item.end) && item.start <= item.end)
+    .map((item) => ({ id: String(item.id).slice(0, 200), goalIdentity: String(item.goalIdentity),
+      text: String(item.text).trim().slice(0, 160), time: /^([01]\d|2[0-3]):[0-5]\d$/.test(item.time) ? item.time : "",
+      start: item.start, end: item.end, days: isPlainObject(item.days) ? item.days : {} }));
+}
+function goalTaskOnDate(period, date) {
+  const change = period.days[date];
+  if (date < period.start || date > period.end || change?.skip) return null;
+  return { id: period.id, goalIdentity: period.goalIdentity, text: change?.text ?? period.text,
+    time: change?.time ?? period.time, done: change?.done === true };
+}
+function diaryTasksForDate(state, date) {
+  const oneDay = state.diaryTasksByDate?.[date] || [];
+  if (!state.goalTaskPeriods?.length) return oneDay;
+  return oneDay.concat(state.goalTaskPeriods.map((period) => goalTaskOnDate(period, date)).filter(Boolean));
+}
+function changeDiaryTask(state, date, id, changes) {
+  const period = state.goalTaskPeriods.find((item) => item.id === id);
+  if (period && goalTaskOnDate(period, date)) {
+    const change = changes ? { ...period.days[date], ...changes } : { skip: true };
+    if (!change.done) delete change.done;
+    if (change.text === period.text) delete change.text;
+    if (change.time === period.time) delete change.time;
+    if (Object.keys(change).length) period.days[date] = change;
+    else delete period.days[date];
+    return true;
+  }
+  const tasks = state.diaryTasksByDate[date] || [];
+  const index = tasks.findIndex((item) => item.id === id);
+  if (index < 0) return false;
+  if (changes) Object.assign(tasks[index], changes);
+  else tasks.splice(index, 1);
+  return true;
+}
 function getDiaryCompletion(dayPlan, state, date) {
   const planned = dayPlan ? getDayCompletion(dayPlan, state.checkedByDay) : { total: 0, completed: 0 };
-  const tasks = state.diaryTasksByDate?.[date] || [];
+  const tasks = diaryTasksForDate(state, date);
   const total = planned.total + tasks.length;
   const completed = planned.completed + tasks.filter((task) => task.done).length;
   return { total, completed, percent: total ? Math.round(completed / total * 100) : 0 };
@@ -8572,7 +8630,7 @@ function nextDiaryFocus(dayPlan, state, date) {
     const position = dayPlan.scheduleMode === "priority" ? `${index + 1}순위` : task.time || "시간 자유";
     return { task, position, key: getTaskKey(dayPlan.day, index, task) };
   }
-  const task = state.diaryTasksByDate[date]?.find((entry) => !entry.done);
+  const task = diaryTasksForDate(state, date).find((entry) => !entry.done);
   return task ? { task, position: task.time || "시간 자유", key: `diary:${date}:${task.id}` } : null;
 }
 
@@ -8747,15 +8805,15 @@ function completeFocusTask() {
     return;
   }
   if (focusSession.taskKey.startsWith("diary:")) {
-    const task = current.state.diaryTasksByDate[date]?.find((item) => focusSession.taskKey === `diary:${date}:${item.id}`);
-    if (task) {
-      task.done = true;
+    const id = focusSession.taskKey.slice(`diary:${date}:`.length);
+    const changed = changeDiaryTask(current.state, date, id, { done: true });
+    if (changed) {
       try { savePlanBundleState(current.state); }
       catch (error) { showToast(error.message || "할 일을 저장하지 못했어요."); return; }
     }
     finishFocusSession();
     renderExecutionPage(current);
-    showToast(task ? "다이어리의 할 일을 완료했어요." : "집중하던 할 일이 바뀌었어요.");
+    showToast(changed ? "다이어리의 할 일을 완료했어요." : "집중하던 할 일이 바뀌었어요.");
     return;
   }
   if (!selectedPlan) { closeFocusMode(); return; }
@@ -9131,7 +9189,7 @@ function renderCalendar(schedule, state, plan) {
     const planDayNumber = getCalendarDayDifference(actualDate, planStartDate) + 1;
     const dayPlan = planDayNumber >= 1 && planDayNumber <= schedule.length ? schedule[planDayNumber - 1] : null;
     const date = getLocalDateKey(actualDate);
-    const diaryTasks = state.diaryTasksByDate?.[date] || [];
+    const diaryTasks = diaryTasksForDate(state, date);
     const completion = getDiaryCompletion(dayPlan, state, date);
     const taskCount = completion.total;
     const button = document.createElement("button");
@@ -9245,7 +9303,7 @@ function renderCalendarDayDetail(schedule, state, plan) {
   const completion = getDiaryCompletion(dayPlan, state, date);
   const checked = state.checkedByDay[String(day)] || [];
   const isToday = date === getTodayKey();
-  const tasks = state.diaryTasksByDate?.[date] || [];
+  const tasks = diaryTasksForDate(state, date);
   const identity = getExecutionPlanIdentity(plan);
   const showPlanTools = Boolean(isToday && dayPlan && (dayPlan.tasks.length || plan.planSource !== "diary-manual"));
   document.querySelector("#diaryGoalSchedule").hidden = !plan.goal && !tasks.some((task) => task.goalIdentity);
@@ -9479,7 +9537,7 @@ function updateGoalWeekDraft(action) {
       const tasks = bundle.state.diaryTasksByDate[date] ||= [];
       const day = resolvePlanDayForDate(bundle.plan, bundle.state, date, bundle.schedule.length);
       const same = (task) => task.text === row.text && task.time === row.time;
-      if (tasks.some((task) => task.id === row.id || (task.goalIdentity === goalIdentity && same(task)))
+      if (diaryTasksForDate(bundle.state, date).some((task) => task.id === row.id || (task.goalIdentity === goalIdentity && same(task)))
           || bundle.schedule[day - 1]?.tasks.some(same)) continue;
       tasks.push({ ...row, goalIdentity, done: false });
       added++;
@@ -9508,23 +9566,43 @@ document.getElementById("goalWeekRows")?.addEventListener("click", (event) => {
 });
 document.getElementById("goalWeekDiscard")?.addEventListener("click", () => updateGoalWeekDraft("discard"));
 
+function resetGoalTaskForm(date = getTodayKey()) {
+  const form = document.getElementById("goalTaskForm");
+  form.reset();
+  delete form.dataset.editId;
+  delete form.dataset.editDate;
+  document.getElementById("goalTaskText").readOnly = false;
+  document.getElementById("goalTaskTime").disabled = false;
+  document.getElementById("goalTaskDate").value = date;
+  document.getElementById("goalTaskEnd").min = date;
+  document.getElementById("goalTaskEnd").setCustomValidity("");
+  form.querySelector("button").textContent = "할 일 추가";
+  document.getElementById("goalTaskPeriodCancel").hidden = true;
+}
+
 function renderGoalTasks(plan, state, schedule) {
   const identity = getExecutionPlanIdentity(plan);
   const form = document.querySelector("#goalTaskForm");
   document.querySelector("#openPlanReset").hidden = !(plan.goal || state.diaryGoal
-    || Object.values(state.diaryTasksByDate).some((tasks) => tasks.length) || guestPlansForReset(diaryScope()).length);
+    || state.goalTaskPeriods.length || Object.values(state.diaryTasksByDate).some((tasks) => tasks.length) || guestPlansForReset(diaryScope()).length);
   if (form.dataset.identity !== identity || form.dataset.scope !== diaryScope()) {
     goalTaskLimit = 14;
-    form.reset();
+    resetGoalTaskForm();
     form.dataset.scope = diaryScope();
     form.dataset.identity = identity;
-    document.querySelector("#goalTaskDate").value = getTodayKey();
     document.querySelector("#goalTaskStatus").textContent = "";
     document.querySelector("#diaryGoalStatus").textContent = "";
     showGoalEditor(plan.goal ? "" : "first", state.diaryGoal);
   }
   renderGoalWeekDraft(plan, state.goalWeekDraft);
   const rows = [];
+  const today = getTodayKey();
+  for (const period of state.goalTaskPeriods) {
+    if (period.goalIdentity !== identity) continue;
+    const date = today < period.start ? period.start : today > period.end ? period.end : today;
+    const task = goalTaskOnDate(period, date);
+    rows.push({ ...(task || period), date, period, skipped: !task });
+  }
   for (const [date, tasks] of Object.entries(state.diaryTasksByDate)) {
     for (const task of tasks) {
       if (task.goalIdentity !== identity) continue;
@@ -9539,7 +9617,6 @@ function renderGoalTasks(plan, state, schedule) {
       done: Boolean(state.checkedByDay[day.day]?.[index]),
     }));
   }
-  const today = getTodayKey();
   rows.sort((a, b) => {
     const pastA = a.date < today;
     const pastB = b.date < today;
@@ -9555,6 +9632,7 @@ function renderGoalTasks(plan, state, schedule) {
     const check = document.createElement("input");
     check.type = "checkbox";
     check.checked = task.done;
+    check.disabled = Boolean(task.skipped);
     if (task.planTask) {
       check.dataset.goalPlanTask = task.planTask;
       check.dataset.day = String(task.day);
@@ -9564,10 +9642,23 @@ function renderGoalTasks(plan, state, schedule) {
     const title = document.createElement("strong");
     title.textContent = task.text;
     const when = document.createElement("small");
-    when.textContent = [task.date, task.time].filter(Boolean).join(" · ");
+    if (task.period) {
+      const dayLabel = task.skipped ? "이날 제외" : task.date === today ? "오늘" : task.date === task.period.start ? "첫날" : "마지막 날";
+      when.textContent = [`${task.period.start} ~ ${task.period.end} 매일`, dayLabel, task.time].filter(Boolean).join(" · ");
+    } else when.textContent = [task.date, task.time].filter(Boolean).join(" · ");
     copy.append(title, when);
     label.append(check, copy);
     row.append(label);
+    if (!task.planTask) {
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "goal-period-edit";
+      edit.dataset.periodTask = task.id;
+      edit.dataset.taskDate = task.date;
+      edit.textContent = task.period ? "기간 변경" : "기간 설정";
+      edit.setAttribute("aria-label", task.text + " " + edit.textContent);
+      row.append(edit);
+    }
     if (!task.planTask) manualItems.append(row.cloneNode(true));
     if (index < goalTaskLimit) items.append(row);
   });
@@ -9580,6 +9671,40 @@ document.getElementById("goalMoreTasks")?.addEventListener("click", () => {
   goalTaskLimit += 28;
   const { plan, state, schedule } = getPlanBundle();
   renderGoalTasks(plan, state, schedule);
+});
+document.getElementById("view-plan")?.addEventListener("click", (event) => {
+  const edit = event.target.closest("[data-period-task]");
+  if (!edit) return;
+  const { state, plan } = getPlanBundle();
+  const id = edit.dataset.periodTask;
+  const date = edit.dataset.taskDate;
+  const period = state.goalTaskPeriods.find((item) => item.id === id);
+  const task = period || state.diaryTasksByDate[date]?.find((item) => item.id === id);
+  if (!task || task.goalIdentity !== getExecutionPlanIdentity(plan)) return;
+  openPlanHomePage("goal");
+  resetGoalTaskForm(period?.start || date);
+  const form = document.getElementById("goalTaskForm");
+  form.dataset.editId = id;
+  form.dataset.editDate = date;
+  document.getElementById("goalTaskText").value = task.text;
+  document.getElementById("goalTaskText").readOnly = true;
+  document.getElementById("goalTaskTime").value = task.time;
+  document.getElementById("goalTaskTime").disabled = true;
+  document.getElementById("goalTaskEnd").value = period?.end || "";
+  form.querySelector("button").textContent = "기간 저장";
+  document.getElementById("goalTaskPeriodCancel").hidden = false;
+  document.getElementById("goalTaskStatus").textContent = "";
+  document.getElementById("goalTaskEnd").focus();
+});
+document.getElementById("goalTaskPeriodCancel")?.addEventListener("click", () => {
+  resetGoalTaskForm();
+  document.getElementById("goalTaskStatus").textContent = "";
+  document.getElementById("goalTaskText").focus();
+});
+document.getElementById("goalTaskForm")?.addEventListener("input", () => {
+  const end = document.getElementById("goalTaskEnd");
+  end.min = document.getElementById("goalTaskDate").value;
+  end.setCustomValidity(end.value && end.value < end.min ? "종료일은 시작일과 같거나 뒤여야 해요." : "");
 });
 
 function renderPlanOverview(plan, schedule, state) {
@@ -10313,9 +10438,12 @@ async function eraseDayPageRecords(dateKey) {
   const state = getExecutionState();
   const memories = state.dailyMemories || [];
   const removedIds = new Set(memories.filter((item) => memoryDateKey(item) === dateKey).map((item) => item.id));
-  if (removedIds.size || state.diaryTasksByDate?.[dateKey]?.length) {
+  if (removedIds.size || diaryTasksForDate(state, dateKey).length) {
     state.dailyMemories = memories.filter((item) => !removedIds.has(item.id));
     delete state.diaryTasksByDate[dateKey];
+    for (const period of state.goalTaskPeriods) {
+      if (goalTaskOnDate(period, dateKey)) period.days[dateKey] = { skip: true };
+    }
     savePlanBundleState(state);
     if (memoryForm?.dataset.editingMemoryId && removedIds.has(memoryForm.dataset.editingMemoryId)) {
       delete memoryForm.dataset.editingMemoryId;
@@ -12616,7 +12744,7 @@ function guestPlansForReset(scope) {
       let goal = plan?.goal || shadow?.goal;
       if (!goal) {
         const state = safeJsonParse(snapshot.omwExecutionState, null);
-        const hasGoalTasks = Object.values(state?.diaryTasksByDate || {}).some((tasks) =>
+        const hasGoalTasks = state?.goalTaskPeriods?.length || Object.values(state?.diaryTasksByDate || {}).some((tasks) =>
           Array.isArray(tasks) && tasks.some((task) => task?.goalIdentity));
         goal = state?.diaryGoal || (hasGoalTasks && "이전 목표에 연결된 할 일");
       }
@@ -12760,7 +12888,7 @@ document.querySelector("#goalCancelButton")?.addEventListener("click", () => {
 document.querySelector("#diaryAddGoalTask")?.addEventListener("click", () => {
   const date = getDiaryDate();
   openPlanHomePage("goal");
-  document.querySelector("#goalTaskDate").value = date;
+  resetGoalTaskForm(date);
   document.querySelector("#goalTaskText").focus();
 });
 document.querySelector("#diaryGoalForm")?.addEventListener("submit", (event) => {
@@ -12809,6 +12937,56 @@ document.querySelector("#diaryGoalForm")?.addEventListener("submit", (event) => 
   if (recommend) recommendGoalWeek();
   else document.querySelector("#goalTaskText").focus();
 });
+function setGoalTaskPeriod(state, task, start, end, editId, editDate) {
+  const period = editId && state.goalTaskPeriods.find((item) => item.id === editId && item.goalIdentity === task.goalIdentity);
+  const original = editId && state.diaryTasksByDate[editDate]?.find((item) =>
+    item.id === editId && item.goalIdentity === task.goalIdentity);
+  if (editId && !period && !original) throw new Error("할 일이 바뀌었어요. 목록에서 다시 선택해 주세요.");
+  if (original) task = { ...task, text: original.text, time: original.time };
+  if (period) task = { ...task, text: period.text, time: period.time };
+  const same = (item) => item.goalIdentity === task.goalIdentity && item.text === task.text && item.time === task.time;
+  if (state.goalTaskPeriods.some((item) => item !== period && same(item) && item.start <= end && item.end >= start)) {
+    throw new Error("같은 할 일의 기간이 겹쳐요. 목록에서 ‘기간 변경’을 눌러주세요.");
+  }
+  const existing = Object.entries(state.diaryTasksByDate)
+    .filter(([date]) => date >= start && date <= end)
+    .flatMap(([date, tasks]) => tasks.filter(same).map((item) => ({ date, item })));
+  if (!editId && start === end && existing.length) throw new Error("같은 날짜와 시간에 이미 추가한 할 일이에요.");
+  if (original?.done && (editDate < start || editDate > end)) {
+    throw new Error("체크한 날짜를 기간에 포함해 주세요. 완료 기록을 그대로 이어갈 수 있어요.");
+  }
+  if (!period && start === end && !existing.length && !original) {
+    (state.diaryTasksByDate[start] ||= []).push({ ...task, done: false });
+    return;
+  }
+  if (period) {
+    for (const [date, change] of Object.entries(period.days)) {
+      if (date >= start && date <= end) continue;
+      const previous = goalTaskOnDate(period, date);
+      if (previous && (change.done || change.text !== undefined || change.time !== undefined)) {
+        (state.diaryTasksByDate[date] ||= []).push({ ...previous, id: crypto.randomUUID() });
+      }
+      delete period.days[date];
+    }
+  }
+  const updated = period || { ...task, days: {} };
+  updated.start = start;
+  updated.end = end;
+  for (const { date, item } of existing) {
+    if (updated.days[date]?.skip) delete updated.days[date];
+    if (item.done) updated.days[date] = { ...updated.days[date], done: true };
+    state.diaryTasksByDate[date] = state.diaryTasksByDate[date].filter((other) => other.id !== item.id);
+  }
+  if (original && (editDate < start || editDate > end)) {
+    state.diaryTasksByDate[editDate] = state.diaryTasksByDate[editDate].filter((item) => item.id !== editId);
+  }
+  if (start === end) {
+    if (period) state.goalTaskPeriods = state.goalTaskPeriods.filter((item) => item !== period);
+    const single = goalTaskOnDate(updated, start);
+    if (single) (state.diaryTasksByDate[start] ||= []).push(single);
+  } else if (!period) state.goalTaskPeriods.push(updated);
+}
+
 document.querySelector("#goalTaskForm")?.addEventListener("submit", (event) => {
   event.preventDefault();
   const bundle = getPlanBundle();
@@ -12816,6 +12994,8 @@ document.querySelector("#goalTaskForm")?.addEventListener("submit", (event) => {
   const input = document.querySelector("#goalTaskText");
   const text = input.value.trim();
   const date = validLocalScheduleDateKey(document.querySelector("#goalTaskDate").value);
+  const endValue = document.querySelector("#goalTaskEnd").value;
+  const end = endValue ? validLocalScheduleDateKey(endValue) : date;
   const time = document.querySelector("#goalTaskTime").value;
   const goalIdentity = getExecutionPlanIdentity(bundle.plan);
   if (!bundle.plan.goal || form.dataset.identity !== goalIdentity || form.dataset.scope !== diaryScope()) {
@@ -12823,18 +13003,22 @@ document.querySelector("#goalTaskForm")?.addEventListener("submit", (event) => {
     return;
   }
   if (!text || !date) { input.focus(); return; }
-  const tasks = bundle.state.diaryTasksByDate[date] ||= [];
   const status = document.querySelector("#goalTaskStatus");
-  if (tasks.some((task) => task.goalIdentity === goalIdentity && task.text === text && task.time === time)) {
-    status.textContent = "같은 날짜와 시간에 이미 추가한 할 일이에요.";
+  if (!end || end < date) {
+    status.textContent = "종료일은 시작일과 같거나 뒤여야 해요.";
+    document.querySelector("#goalTaskEnd").focus();
     return;
   }
-  tasks.push({ id: crypto.randomUUID(), goalIdentity, text, time, done: false });
-  try { savePlanBundleState(bundle.state); }
+  const editId = form.dataset.editId;
+  try {
+    setGoalTaskPeriod(bundle.state, { id: editId || crypto.randomUUID(), goalIdentity, text, time }, date, end, editId, form.dataset.editDate);
+    savePlanBundleState(bundle.state);
+  }
   catch (error) { status.textContent = error.message || "할 일을 저장하지 못했어요."; return; }
+  if (editId) resetGoalTaskForm(date);
   input.value = "";
   renderExecutionPage(bundle);
-  status.textContent = `${date} 다이어리의 목표 할 일에 추가했어요.`;
+  status.textContent = date === end ? `${date} 다이어리에 목표 할 일을 저장했어요.` : `${date}부터 ${end}까지 매일 다이어리에서 체크할 수 있어요.`;
   input.focus();
 });
 document.querySelector("#view-plan")?.addEventListener("change", (event) => {
@@ -12851,10 +13035,10 @@ document.querySelector("#view-plan")?.addEventListener("change", (event) => {
     document.querySelector(`#goalTaskList [data-day="${dayPlan.day}"][data-goal-plan-task="${CSS.escape(check.dataset.goalPlanTask)}"]`)?.focus({ preventScroll: true });
     return;
   }
-  const task = bundle.state.diaryTasksByDate[check.dataset.date]?.find((item) =>
+  const task = diaryTasksForDate(bundle.state, check.dataset.date).find((item) =>
     item.id === check.dataset.goalTask && item.goalIdentity === getExecutionPlanIdentity(bundle.plan));
   if (task) {
-    task.done = check.checked;
+    changeDiaryTask(bundle.state, check.dataset.date, task.id, { done: check.checked });
     try { savePlanBundleState(bundle.state); }
     catch (error) { showToast(error.message || "할 일을 저장하지 못했어요."); }
   }
@@ -12871,15 +13055,15 @@ function saveDiaryTaskForm(event) {
   const text = input.value.trim();
   if (!text) { input.focus(); return; }
   const state = getExecutionState();
-  const tasks = state.diaryTasksByDate[date] || [];
-  const existing = tasks.find((task) => task.id === form.dataset.editingId);
+  const existing = diaryTasksForDate(state, date).find((task) => task.id === form.dataset.editingId);
   const goalEdit = form.id === "diaryGoalTaskEdit";
   if ((form.dataset.editingId && !existing) || goalEdit !== Boolean(existing?.goalIdentity)) {
     renderExecutionPage(getPlanBundle());
     return;
   }
   const task = { ...existing, id: existing?.id || crypto.randomUUID(), text, time: form.elements.namedItem("time").value, done: existing?.done || false };
-  state.diaryTasksByDate[date] = existing ? tasks.map((item) => item.id === existing.id ? task : item) : [...tasks, task];
+  if (existing) changeDiaryTask(state, date, existing.id, { text, time: task.time });
+  else (state.diaryTasksByDate[date] ||= []).push(task);
   try { savePlanBundleState(state); }
   catch (error) { document.querySelector("#diaryTaskStatus").textContent = error.message || "할 일을 저장하지 못했어요."; return; }
   form.reset();
@@ -12905,20 +13089,19 @@ function updateDiaryQuickTask(id, change) {
   const form = document.querySelector("#diaryTaskForm");
   if (form.dataset.date !== date || form.dataset.scope !== diaryScope()) return;
   const state = getExecutionState();
-  const tasks = state.diaryTasksByDate[date] || [];
-  state.diaryTasksByDate[date] = tasks.flatMap((task) => task.id === id ? change(task) : [task]);
+  if (!changeDiaryTask(state, date, id, change)) return;
   try { savePlanBundleState(state); }
   catch (error) { document.querySelector("#diaryTaskStatus").textContent = error.message || "할 일을 저장하지 못했어요."; }
   renderExecutionPage(getPlanBundle());
 }
 calendarDayDetail?.addEventListener("click", (event) => {
   const button = event.target.closest("[data-diary-remove-task]");
-  if (button) updateDiaryQuickTask(button.dataset.diaryRemoveTask, () => []);
+  if (button) updateDiaryQuickTask(button.dataset.diaryRemoveTask, null);
 });
 calendarDayDetail?.addEventListener("change", (event) => {
   const check = event.target.closest("[data-diary-quick-task]");
   if (!check) return;
-  updateDiaryQuickTask(check.dataset.diaryQuickTask, (task) => [{ ...task, done: check.checked }]);
+  updateDiaryQuickTask(check.dataset.diaryQuickTask, { done: check.checked });
 });
 
 diaryGoalTaskList?.addEventListener("change", (event) => {

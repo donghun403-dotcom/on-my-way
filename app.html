@@ -259,7 +259,7 @@
           <section class="execution-card diary-goal-card" id="goalEditorCard" aria-labelledby="diaryGoalTitle">
             <form id="diaryGoalForm">
               <h2 id="diaryGoalTitle"><label for="diaryGoalInput">목표 설정</label></h2>
-              <p id="goalReplaceNote" hidden>새 목표를 시작하면 이전 계획의 반복 일정은 끝나요. 지난 실천 기록과 직접 추가한 할 일은 다이어리에 남아요.</p>
+              <p id="goalReplaceNote" hidden>새 목표를 시작하면 이전 계획의 자동 일정은 끝나요. 직접 기간을 정한 할 일은 종료일까지 다이어리에 남아요.</p>
               <div class="goal-input-row">
                 <input id="diaryGoalInput" maxlength="200" required placeholder="예: 매일 10분씩 책 읽기" />
                 <button type="submit" id="goalSaveButton">목표 시작</button>
@@ -294,10 +294,13 @@
             <h2 id="goalTaskTitle">목표를 위한 할 일</h2>
             <form id="goalTaskForm" class="goal-task-form">
               <label for="goalTaskText">할 일<input id="goalTaskText" maxlength="160" required placeholder="예: 책 10쪽 읽기" /></label>
-              <label for="goalTaskDate">날짜<input id="goalTaskDate" type="date" required /></label>
+              <label for="goalTaskDate">시작일<input id="goalTaskDate" type="date" required /></label>
+              <label for="goalTaskEnd">종료일 (선택)<input id="goalTaskEnd" type="date" aria-describedby="goalTaskPeriodHint" /></label>
               <label for="goalTaskTime">시간 (선택)<input id="goalTaskTime" type="time" /></label>
               <button type="submit">할 일 추가</button>
             </form>
+            <p id="goalTaskPeriodHint">종료일까지 매일 체크할 수 있어요. 하루만 할 일은 시작일만 고르세요.</p>
+            <button type="button" class="plan-section-link" id="goalTaskPeriodCancel" hidden>기간 변경 취소</button>
             <p id="goalTaskStatus" role="status"></p>
             <ul id="goalTaskList" class="goal-task-list" aria-label="이 목표를 위한 할 일"></ul>
             <button type="button" id="goalMoreTasks" class="plan-section-link" hidden>할 일 더 보기</button>
