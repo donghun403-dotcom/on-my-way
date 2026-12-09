@@ -6982,6 +6982,13 @@ const diaryMonthScenes = {
   "2027-12": "선물 썰매에서 별을 건네는 산타 올리와 빨간 코에 사슴뿔 머리띠를 쓴 루돌프 리치",
 };
 
+// Position of a small detail within each full-page illustration, for the daily date heading.
+const diaryMonthDetails = {
+  "2026-12": "53% 12%", "2027-01": "78% 10%", "2027-02": "84% 7%", "2027-03": "45% 91%",
+  "2027-04": "7% 8%", "2027-06": "8% 76%", "2027-07": "15% 75%", "2027-08": "81% 15%",
+  "2027-09": "79% 12%", "2027-10": "20% 9%", "2027-11": "48% 88%", "2027-12": "52% 48%",
+};
+
 function setDiaryIllustration(image, date) {
   const yearMonth = date.slice(0, 7);
   const month = yearMonth > "2027-12" && !Object.hasOwn(diaryMonthScenes, yearMonth)
@@ -6990,7 +6997,11 @@ function setDiaryIllustration(image, date) {
   const scene = diaryMonthScenes[month];
   const src = scene ? `assets/diary-months/${month}.webp` : "assets/diary-ollie-rich.webp";
   if (image.getAttribute("src") === src) return;
-  image.alt = scene || "풀밭에서 일기를 쓰는 올리와 그 곁의 리치";
+  if (image.id === "diaryDayArt") {
+    image.style.setProperty("--motif-position", diaryMonthDetails[month] || "7% 9%");
+  } else {
+    image.alt = scene || "풀밭에서 일기를 쓰는 올리와 그 곁의 리치";
+  }
   image.src = src;
 }
 
@@ -9354,7 +9365,7 @@ function renderCalendar(schedule, state, plan) {
     const labels = [`${year}년 ${month + 1}월 ${dayNumber}일`];
     if (!taskCount) labels.push("일정 없음");
     if (personal.length) {
-      labels.push(`개인 일정 ${personal.length}개, ${personalDone}개 완료`, ...personal.map((task) => task.text));
+      labels.push(`개인 일정 ${personal.length}개, ${personalDone}개 완료`, ...personal.map((task) => [task.time, task.text].filter(Boolean).join(" ")));
     }
     if (goalTotal) labels.push(`목표 할 일 ${goalTotal}개 중 ${goalDone}개 완료`);
     button.setAttribute("aria-label", labels.join(", "));
@@ -9382,8 +9393,13 @@ function renderCalendar(schedule, state, plan) {
       const preview = document.createElement("span");
       preview.className = "diary-calendar-personal";
       preview.classList.toggle("is-complete", task.done);
-      preview.textContent = task.text;
       preview.title = [task.time, task.text].filter(Boolean).join(" ");
+      if (task.time) {
+        const time = document.createElement("time");
+        time.dateTime = time.textContent = task.time;
+        preview.append(time, " ");
+      }
+      preview.append(task.text);
       button.append(preview);
     }
     if (personal.length > previews.length) {
