@@ -437,3 +437,38 @@ test("다이어리 사진의 로컬 blob 미리보기를 이미지에만 허용�
   assert.doesNotMatch(csp, /script-src[^;]*\bblob:/);
   assert.match(csp, /object-src 'none'/);
 });
+
+/* ---------- SNS 유입 ----------
+   2026-12-09 확인: 페이스북은 스킴 없는 주소를 http://로 연결하고, 앱 안 브라우저는 https로
+   올려 주지 않는다. 그 화면에서는 글꼴·로그인·가격 요청이 전부 다른 출처가 되어 실패했다. */
+test("운영에 http로 들어온 방문자를 같은 주소의 https로 보낸다", async () => {
+  const response = await worker.fetch(
+    new Request("http://onmyway.example/app.html?tab=memory"),
+    { APP_ENV: "production", ...htmlAssets() },
+  );
+  assert.equal(response.status, 308);
+  assert.equal(response.headers.get("location"), "https://onmyway.example/app.html?tab=memory");
+});
+
+test("운영이 아닌 환경의 http는 그대로 응답한다", async () => {
+  const response = await worker.fetch(new Request("http://127.0.0.1:8787/"), { APP_ENV: "preview", ...htmlAssets() });
+  assert.equal(response.status, 200);
+});
+
+test("SNS 방문과 첫 기록은 정해 둔 출처만 집계한다", async () => {
+  const fixture = funnelFixture();
+  for (const step of ["visit_instagram", "first_diary_facebook", "first_diary_other", "visit_other", "visit_evil"]) {
+    await worker.fetch(
+      new Request("https://onmyway.example/api/funnel", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ step }),
+      }),
+      fixture.env,
+    );
+  }
+  assert.deepEqual(
+    fixture.puts.map(({ value }) => Object.keys(JSON.parse(value))[0]),
+    ["visit_instagram", "first_diary_facebook", "first_diary_other"],
+  );
+});

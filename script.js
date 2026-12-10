@@ -796,7 +796,7 @@ function renderPlanChoiceSheet(guest, account) {
   } : account ? PLAN_CHOICE_COPY.choose : PLAN_CHOICE_COPY.import;
   // 이전 시도의 오류·진행 상태를 지우고 처음 상태로 그린다.
   if (planChoiceSheet) planChoiceSheet.dataset.planChoiceState = "";
-  setImageSource(planChoiceSheet?.querySelector(".plan-choice-ollie img"), "assets/ollie-thinking.png");
+  setImageSource(planChoiceSheet?.querySelector(".plan-choice-ollie img"), "assets/ollie-thinking.webp");
   if (planChoiceKicker) planChoiceKicker.textContent = copy.kicker;
   if (planChoiceTitle) planChoiceTitle.textContent = copy.title;
   if (planChoiceMessage) planChoiceMessage.textContent = copy.message;
@@ -887,7 +887,7 @@ function showPlanChoiceRetry() {
       label.textContent = "다시 시도";
     }
   });
-  setImageSource(planChoiceSheet?.querySelector(".plan-choice-ollie img"), "assets/ollie-comfort.png");
+  setImageSource(planChoiceSheet?.querySelector(".plan-choice-ollie img"), "assets/ollie-comfort.webp");
 }
 
 async function applyPlanChoice(choice) {
@@ -1020,6 +1020,27 @@ function sendFunnelEvent(step) {
     /* 수집 실패는 무시 */
   }
 }
+
+/* 어느 SNS에서 왔는지. 링크의 utm_source, 직전 사이트, 앱 안 브라우저 이름 순으로 본다.
+   탭에 한 번 적어 두고 방문 1회로 세며, 이름 외에는 저장하거나 보내지 않는다. */
+const VISIT_SOURCES = { instagram: /instagram/i, facebook: /facebook|FBAN|FBAV|FB_IAB/i, threads: /threads|barcelona/i, youtube: /youtube/i };
+function detectVisitSource() {
+  const hints = [new URLSearchParams(location.search).get("utm_source"), document.referrer.split("/")[2], navigator.userAgent];
+  for (const hint of hints) {
+    const source = Object.keys(VISIT_SOURCES).find((name) => VISIT_SOURCES[name].test(hint || ""));
+    if (source) return source;
+  }
+  return "other";
+}
+let visitSource = "other";
+try {
+  const known = sessionStorage.getItem("omwVisitSource");
+  visitSource = known || detectVisitSource();
+  if (!known) {
+    sessionStorage.setItem("omwVisitSource", visitSource);
+    if (visitSource !== "other") sendFunnelEvent(`visit_${visitSource}`);
+  }
+} catch { /* 저장소가 막힌 브라우저에서는 방문을 세지 않는다 */ }
 
 /* ===== 스토어 구매 (안드로이드 셸 전용) =====
    네이티브 다리(OmwBillingBridge)가 구글 결제창을 열고, 결과를 window.__omwBilling으로
@@ -3824,14 +3845,14 @@ const CHAT_CONTEXT_TURN_CHARS = 180;
    서버가 이미 8종으로 정규화해 주지만, 오래된 로그나 손댄 저장소를 대비해 여기서도
    모르는 값은 평온으로 떨어뜨린다. */
 const CHAT_EMOTION_FACES = {
-  평온: "assets/ollie-action.png",
-  기쁨: "assets/ollie-celebrate.png",
-  뿌듯함: "assets/ollie-celebrate.png",
-  슬픔공감: "assets/ollie-comfort.png",
-  피곤위로: "assets/ollie-comfort.png",
-  불안공감: "assets/ollie-comfort.png",
-  부끄러움: "assets/ollie-action.png",
-  결심: "assets/ollie-action.png",
+  평온: "assets/ollie-action.webp",
+  기쁨: "assets/ollie-celebrate.webp",
+  뿌듯함: "assets/ollie-celebrate.webp",
+  슬픔공감: "assets/ollie-comfort.webp",
+  피곤위로: "assets/ollie-comfort.webp",
+  불안공감: "assets/ollie-comfort.webp",
+  부끄러움: "assets/ollie-action.webp",
+  결심: "assets/ollie-action.webp",
 };
 const DEFAULT_CHAT_EMOTION = "평온";
 
@@ -4077,7 +4098,7 @@ function cheerKicker(eventType) {
 }
 
 function cheerImage(eventType) {
-  return eventType === "celebrate" ? "assets/ollie-celebrate.png" : "assets/ollie-comfort.png";
+  return eventType === "celebrate" ? "assets/ollie-celebrate.webp" : "assets/ollie-comfort.webp";
 }
 
 function readCheerState() {
@@ -4538,6 +4559,15 @@ async function loadAdminMembers({ append = false } = {}) {
 }
 
 const ADMIN_FUNNEL_LABELS = [
+  ["visit_instagram", "방문 · 인스타그램"],
+  ["first_diary_instagram", "첫 기록 · 인스타그램"],
+  ["visit_facebook", "방문 · 페이스북"],
+  ["first_diary_facebook", "첫 기록 · 페이스북"],
+  ["visit_threads", "방문 · 스레드"],
+  ["first_diary_threads", "첫 기록 · 스레드"],
+  ["visit_youtube", "방문 · 유튜브"],
+  ["first_diary_youtube", "첫 기록 · 유튜브"],
+  ["first_diary_other", "첫 기록 · 그 외"],
   ["step1_enter", "온보딩 1단계 진입"],
   ["step2_enter", "온보딩 2단계 진입"],
   ["step3_enter", "온보딩 3단계 진입"],
@@ -7634,7 +7664,7 @@ function hideOllieCelebration() {
   ollieCelebration.hidden = true;
 }
 
-function showOllieCelebration({ stamp = "참 잘했어요", message = "", image = "assets/ollie-celebrate.png" } = {}) {
+function showOllieCelebration({ stamp = "참 잘했어요", message = "", image = "assets/ollie-celebrate.webp" } = {}) {
   if (!ollieCelebration) return;
   if (ollieCelebrationStamp) ollieCelebrationStamp.textContent = stamp;
   if (ollieCelebrationMessage) ollieCelebrationMessage.textContent = message;
@@ -8189,7 +8219,7 @@ function applyCompanionChatEntry(entry) {
 function setCompanionChatThinking(thinking) {
   if (companionChatThinking) companionChatThinking.hidden = !thinking;
   if (thinking) {
-    setImageSource(companionChatOllieImage, "assets/ollie-thinking.png");
+    setImageSource(companionChatOllieImage, "assets/ollie-thinking.webp");
     chatThread?.append(companionChatThinking);
     scrollChatThreadToEnd();
   }
@@ -10086,7 +10116,7 @@ function renderJourneyMap(overallProgress) {
         <span class="scene-cloud scene-cloud-two"></span>
         <span class="scene-landmark">${stop.icon}</span>
         <span class="scene-ground"></span>
-        ${index === currentIndex ? '<span class="journey-ollie"><img src="assets/ollie-celebrate.png" alt=""><b>여기!</b></span>' : ""}
+        ${index === currentIndex ? '<span class="journey-ollie"><img src="assets/ollie-celebrate.webp" alt=""><b>여기!</b></span>' : ""}
       </div>
       <div class="journey-stop-copy">
         <small>STEP ${index + 1}</small>
@@ -10449,7 +10479,7 @@ function createDayPageEmptyState({ dateKey, keys, todayKey }) {
 
   if (!keys.length) {
     empty.classList.add("is-first");
-    image.src = "assets/ollie-action.png";
+    image.src = "assets/ollie-action.webp";
     title.textContent = "아직 펼칠 페이지가 없어요";
     text.textContent = "오늘의 마음 하나만 남겨도 여기에 첫 페이지가 생겨요. 기록이 쌓이면 지난 날을 넘겨보며 그때의 나를 다시 만날 수 있어요.";
     const compose = document.createElement("button");
@@ -10464,7 +10494,7 @@ function createDayPageEmptyState({ dateKey, keys, todayKey }) {
     talk.textContent = "올리와 이야기하기";
     actions.append(compose, talk);
   } else if (dateKey === todayKey) {
-    image.src = "assets/ollie-action.png";
+    image.src = "assets/ollie-action.webp";
     title.textContent = "오늘 페이지는 아직 비어 있어요";
     text.textContent = "지금 마음 한 줄만 남겨도 오늘의 페이지가 채워져요.";
     const compose = document.createElement("button");
@@ -10473,7 +10503,7 @@ function createDayPageEmptyState({ dateKey, keys, todayKey }) {
     compose.textContent = "오늘의 한 장 남기기";
     actions.append(compose);
   } else {
-    image.src = "assets/ollie-comfort.png";
+    image.src = "assets/ollie-comfort.webp";
     title.textContent = "이 날은 조용히 지나갔어요";
     text.textContent = "기록이 없는 날도 하루의 일부예요. 비어 있는 날을 굳이 채우지 않아도 괜찮아요.";
   }
@@ -10980,7 +11010,7 @@ function buildDiaryBookPages(book) {
 
   const cover = createBookPage("book-cover");
   const coverArt = document.createElement("img");
-  coverArt.src = "assets/ollie-celebrate.png";
+  coverArt.src = "assets/ollie-celebrate.webp";
   coverArt.alt = "";
   appendBookLine(cover, "small", "book-cover-brand", "올리 다이어리 북");
   cover.append(coverArt);
@@ -10991,7 +11021,7 @@ function buildDiaryBookPages(book) {
 
   const foreword = createBookPage("book-foreword");
   const forewordArt = document.createElement("img");
-  forewordArt.src = "assets/ollie-action.png";
+  forewordArt.src = "assets/ollie-action.webp";
   forewordArt.alt = "";
   appendBookLine(foreword, "h2", "", "올리의 머리말");
   foreword.append(forewordArt);
@@ -11058,7 +11088,7 @@ function buildDiaryBookPages(book) {
 
   const letter = createBookPage("book-letter");
   const letterArt = document.createElement("img");
-  letterArt.src = "assets/ollie-comfort.png";
+  letterArt.src = "assets/ollie-comfort.webp";
   letterArt.alt = "";
   appendBookLine(letter, "h2", "", "올리가 보내는 편지");
   letter.append(letterArt);
@@ -11328,7 +11358,7 @@ function renderMemoryCards({ selectedCompletion }) {
     const empty = document.createElement("article");
     empty.className = "memory-empty-state";
     const image = document.createElement("img");
-    image.src = "assets/ollie-comfort.png";
+    image.src = "assets/ollie-comfort.webp";
     image.alt = "";
     const copy = document.createElement("div");
     const title = document.createElement("strong");
@@ -11796,6 +11826,7 @@ memoryForm?.addEventListener("submit", (event) => {
     if (ink.length) memory.ink = ink;
     else delete memory.ink;
   }
+  const firstDiary = bundle.state.dailyMemories.every((item) => item.autoCreated);
   bundle.state.dailyMemories = [...bundle.state.dailyMemories.filter((item) => item.id !== memory.id), memory];
   try { savePlanBundleState(bundle.state); }
   catch (error) {
@@ -11806,6 +11837,7 @@ memoryForm?.addEventListener("submit", (event) => {
   diaryDrafts.delete(diaryDraftKey());
   delete memoryForm.dataset.editingMemoryId;
   trackCompanionEvent("daily_memory_saved", { day: memory.day, mood, completion, obstacle });
+  if (firstDiary) sendFunnelEvent(`first_diary_${visitSource}`);
   showToast("다이어리를 저장했어요");
   renderExecutionPage(getPlanBundle());
   memorySaveHint.textContent = "저장 완료";
@@ -11902,12 +11934,12 @@ function renderCompanionExperience({ plan, selectedCompletion, remainingTasks, c
 
   const ollieMoodImage =
     companionState.mood === "happy"
-      ? "assets/ollie-celebrate.png"
+      ? "assets/ollie-celebrate.webp"
       : companionState.mood === "caring" || companionState.energy === "tired"
-        ? "assets/ollie-comfort.png"
+        ? "assets/ollie-comfort.webp"
         : companionState.mood === "ready" || companionState.energy === "good"
-          ? "assets/ollie-action.png"
-          : "assets/ollie-thinking.png";
+          ? "assets/ollie-action.webp"
+          : "assets/ollie-thinking.webp";
 
   if (companionName) companionName.textContent = companionState.name || "올리";
   setImageSource(companionHomeImage, ollieMoodImage);
@@ -12064,13 +12096,13 @@ function renderDailyCoach(state, selectedCompletion, dayPlan) {
     .find((memory) => memory.diaryDate === yesterdayKey || String(memory.id || "").startsWith(yesterdayKey));
 
   const dailyMessages = [
-    { title: "오늘의 첫 체크가 이번 주의 방향을 만들어요.", message: "가장 먼저 보이는 일정 하나를 끝내고, 나머지는 그다음에 생각해도 충분해요.", image: "assets/ollie-action.png" },
-    { title: "시작한 순간부터 오늘 계획은 이미 움직이고 있어요.", message: "완벽한 시간보다 정해둔 시간에 첫 일정을 여는 것이 더 중요해요.", image: "assets/ollie-thinking.png" },
-    { title: "중간에 속도가 달라도, 체크한 기록은 사라지지 않아요.", message: "지금 가능한 일정부터 완료하고 어려웠던 항목은 올리에게 알려주세요.", image: "assets/ollie-comfort.png" },
-    { title: "오늘의 한 번이 목표까지 가는 리듬을 만들어요.", message: "타이머를 켜고 첫 일정에만 집중하면 다음 행동이 훨씬 선명해져요.", image: "assets/ollie-action.png" },
-    { title: "이번 주에 쌓은 실행을 오늘 한 칸 더 이어가요.", message: "남은 일정 수보다 지금 체크할 수 있는 한 가지를 먼저 골라보세요.", image: "assets/ollie-celebrate.png" },
-    { title: "오늘은 유지하는 것만으로도 충분히 좋은 실행이에요.", message: "가장 중요한 일정 하나를 지키고, 다음 주에 이어갈 기록을 남겨보세요.", image: "assets/ollie-comfort.png" },
-    { title: "오늘의 기록이 다음 주 계획을 더 정확하게 만들어요.", message: "완료 여부와 기분을 남기면 올리가 다음 스케줄의 시간과 난이도를 맞출게요.", image: "assets/ollie-thinking.png" },
+    { title: "오늘의 첫 체크가 이번 주의 방향을 만들어요.", message: "가장 먼저 보이는 일정 하나를 끝내고, 나머지는 그다음에 생각해도 충분해요.", image: "assets/ollie-action.webp" },
+    { title: "시작한 순간부터 오늘 계획은 이미 움직이고 있어요.", message: "완벽한 시간보다 정해둔 시간에 첫 일정을 여는 것이 더 중요해요.", image: "assets/ollie-thinking.webp" },
+    { title: "중간에 속도가 달라도, 체크한 기록은 사라지지 않아요.", message: "지금 가능한 일정부터 완료하고 어려웠던 항목은 올리에게 알려주세요.", image: "assets/ollie-comfort.webp" },
+    { title: "오늘의 한 번이 목표까지 가는 리듬을 만들어요.", message: "타이머를 켜고 첫 일정에만 집중하면 다음 행동이 훨씬 선명해져요.", image: "assets/ollie-action.webp" },
+    { title: "이번 주에 쌓은 실행을 오늘 한 칸 더 이어가요.", message: "남은 일정 수보다 지금 체크할 수 있는 한 가지를 먼저 골라보세요.", image: "assets/ollie-celebrate.webp" },
+    { title: "오늘은 유지하는 것만으로도 충분히 좋은 실행이에요.", message: "가장 중요한 일정 하나를 지키고, 다음 주에 이어갈 기록을 남겨보세요.", image: "assets/ollie-comfort.webp" },
+    { title: "오늘의 기록이 다음 주 계획을 더 정확하게 만들어요.", message: "완료 여부와 기분을 남기면 올리가 다음 스케줄의 시간과 난이도를 맞출게요.", image: "assets/ollie-thinking.webp" },
   ];
 
   let copy = dailyMessages[new Date().getDay()];
@@ -12085,27 +12117,27 @@ function renderDailyCoach(state, selectedCompletion, dayPlan) {
       copy = {
         title: `어제 정한 “${nextStep}”부터 시작해 볼까요?`,
         message: `어제의 실행률은 ${Number(yesterdayMemory.completion || 0)}%였어요. 오늘은 스케줄의 첫 행동으로 연결해 흐름을 이어가요.`,
-        image: "assets/ollie-action.png",
+        image: "assets/ollie-action.webp",
       };
     } else if (obstacle === "time") {
-      copy = { title: "어제 시간이 부족했으니, 오늘은 중요한 일정부터 지켜요.", message: "첫 일정에 타이머를 맞추고 끝낸 뒤 남은 시간에 따라 다음 일정을 선택해도 괜찮아요.", image: "assets/ollie-thinking.png" };
+      copy = { title: "어제 시간이 부족했으니, 오늘은 중요한 일정부터 지켜요.", message: "첫 일정에 타이머를 맞추고 끝낸 뒤 남은 시간에 따라 다음 일정을 선택해도 괜찮아요.", image: "assets/ollie-thinking.webp" };
     } else if (obstacle === "energy" || isLowMemoryMood(yesterdayMemory.mood)) {
-      copy = { title: "어제 마음이 무거웠던 만큼, 오늘은 첫 일정 하나에 집중해요.", message: "컨디션을 확인하면서 한 가지를 완료하고, 힘이 남으면 다음 일정으로 넘어가요.", image: "assets/ollie-comfort.png" };
+      copy = { title: "어제 마음이 무거웠던 만큼, 오늘은 첫 일정 하나에 집중해요.", message: "컨디션을 확인하면서 한 가지를 완료하고, 힘이 남으면 다음 일정으로 넘어가요.", image: "assets/ollie-comfort.webp" };
     } else if (obstacle === "difficulty") {
-      copy = { title: "어제 어려웠던 일은 오늘 완료 기준부터 확인해요.", message: "한 번에 전부 하려 하지 말고, 스케줄에 적힌 시간과 분량까지만 끝내보세요.", image: "assets/ollie-thinking.png" };
+      copy = { title: "어제 어려웠던 일은 오늘 완료 기준부터 확인해요.", message: "한 번에 전부 하려 하지 말고, 스케줄에 적힌 시간과 분량까지만 끝내보세요.", image: "assets/ollie-thinking.webp" };
     } else if (Number(yesterdayMemory.completion || 0) >= 80) {
-      copy = { title: "어제 만든 좋은 흐름을 오늘도 같은 순서로 이어가요.", message: "잘 맞았던 실행 시간과 순서를 유지하면 오늘의 체크도 자연스럽게 쌓일 거예요.", image: "assets/ollie-celebrate.png" };
+      copy = { title: "어제 만든 좋은 흐름을 오늘도 같은 순서로 이어가요.", message: "잘 맞았던 실행 시간과 순서를 유지하면 오늘의 체크도 자연스럽게 쌓일 거예요.", image: "assets/ollie-celebrate.webp" };
     } else {
-      copy = { title: "어제 남긴 기록 덕분에 오늘의 시작점이 선명해졌어요.", message: "가장 먼저 보이는 일정 하나부터 가볍게 체크해보세요.", image: "assets/ollie-action.png" };
+      copy = { title: "어제 남긴 기록 덕분에 오늘의 시작점이 선명해졌어요.", message: "가장 먼저 보이는 일정 하나부터 가볍게 체크해보세요.", image: "assets/ollie-action.webp" };
     }
   }
 
   if (!dayPlan?.tasks?.length) {
     kicker = "OLLIE COACH · 계획된 휴식일";
-    copy = { title: "오늘은 쉬어도 계획대로 가고 있어요.", message: "선택한 학습 가능 요일에 맞춰 비워둔 날이에요. 다음 학습일에 사용할 교재만 확인해 두세요.", image: "assets/ollie-comfort.png" };
+    copy = { title: "오늘은 쉬어도 계획대로 가고 있어요.", message: "선택한 학습 가능 요일에 맞춰 비워둔 날이에요. 다음 학습일에 사용할 교재만 확인해 두세요.", image: "assets/ollie-comfort.webp" };
   } else if (selectedCompletion.percent === 100) {
     kicker = "OLLIE COACH · 오늘 일정 완료";
-    copy = { title: "오늘 스케줄을 모두 해냈어요. 이 흐름을 올리가 기억할게요!", message: "오늘의 기분과 잘된 점을 추억 카드에 남기면 내일 계획을 더 정확하게 맞출 수 있어요.", image: "assets/ollie-celebrate.png" };
+    copy = { title: "오늘 스케줄을 모두 해냈어요. 이 흐름을 올리가 기억할게요!", message: "오늘의 기분과 잘된 점을 추억 카드에 남기면 내일 계획을 더 정확하게 맞출 수 있어요.", image: "assets/ollie-celebrate.webp" };
   }
 
   // 오늘 이미 전한 올리의 축하·위로가 있으면 코치 카드에 유지한다 (새로고침·재렌더에도 사라지지 않게)
@@ -12197,7 +12229,7 @@ const themes = {
     title: "목표 메이트 올리",
     path: "작은 방 → 산책길 → 숲 → 별빛 언덕",
     text: "올리는 계획이 커졌을 때 다시 시작할 수 있는 크기로 줄여주는 여정 파트너입니다.",
-    image: "assets/ollie-action.png",
+    image: "assets/ollie-action.webp",
     alt: "목표 메이트 올리",
   },
 };

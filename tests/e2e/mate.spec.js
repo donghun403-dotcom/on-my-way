@@ -233,7 +233,7 @@ test("대화 시트는 진입점과 무관하게 같은 헤더를 쓰고 답을 
   await expect(lastUserBubble(page)).toHaveText("저녁 일정이 너무 길어. 줄여줘.");
   await expect(thinking).toBeVisible();
   await expect(sheet).toBeVisible();
-  await expect(page.locator("#companionChatOllieImage")).toHaveAttribute("src", /ollie-thinking\.png/);
+  await expect(page.locator("#companionChatOllieImage")).toHaveAttribute("src", /ollie-thinking\.webp/);
 
   releaseReply();
   await expect(lastOllieBubble(page)).toContainText("30분 안으로 줄여볼게요");

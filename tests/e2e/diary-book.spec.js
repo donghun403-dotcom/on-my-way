@@ -215,7 +215,7 @@ test("한 권을 만들면 표지·머리말·통계·본문·편지가 조판�
 
   // 표지·머리말·편지에 올리 일러스트가 들어간다 (기존 에셋).
   const covers = await book.locator("img").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("src")));
-  expect(covers).toEqual(["assets/ollie-celebrate.png", "assets/ollie-action.png", "assets/ollie-comfort.png"]);
+  expect(covers).toEqual(["assets/ollie-celebrate.webp", "assets/ollie-action.webp", "assets/ollie-comfort.webp"]);
 
   // 인쇄는 어느 경로로도 되살아나지 않는다.
   expect(await page.evaluate(() => window.__printCalls)).toBe(0);
