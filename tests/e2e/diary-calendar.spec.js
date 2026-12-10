@@ -41,7 +41,9 @@ test("첫 화면은 다이어리이며 명시한 탭과 마지막 탭은 유지�
   if (page.viewportSize().width >= 760) expect(artBox.x + artBox.width).toBeLessThanOrEqual(monthBox.x + 1);
   else expect(artBox.y + artBox.height).toBeLessThanOrEqual(monthBox.y + 1);
   await page.screenshot({ path: testInfo.outputPath("illustrated-month.png") });
-  await expect(page.locator(`#scheduleCalendar [data-date='${today}']`)).toContainText("공원");
+  const todayCell = page.locator(`#scheduleCalendar [data-date='${today}']`);
+  await expect(todayCell.locator(".diary-calendar-goal")).toHaveText(/^목표 0\/[1-9]\d*$/);
+  await expect(todayCell).not.toContainText("공원");
   await expect(page.locator("#memoryForm")).toBeHidden();
   await page.locator("#tab-plan").click();
   await page.reload({ waitUntil: "domcontentloaded" });
@@ -69,9 +71,17 @@ test("달마다 다른 삽화를 펼치고 하루 페이지에는 선택한 날�
   const firstWinter = "assets/diary-months/2026-12.webp";
   const picnic = "assets/diary-ollie-rich.webp";
   await expect(daily).toHaveAttribute("src", firstWinter);
-  await expect(daily).toHaveAttribute("alt", /트리에 별을 다는 올리/);
+  await expect(daily).toHaveAttribute("alt", "");
+  const motif = page.locator(".diary-day-detail");
+  const artDetail = () => daily.evaluate((img) => getComputedStyle(img).objectPosition);
+  const decemberDetail = await artDetail();
+  await expect(motif).toBeVisible();
+  const detailBox = await motif.boundingBox();
+  expect(detailBox.width).toBeLessThanOrEqual(100);
+  expect(detailBox.y + detailBox.height).toBeLessThanOrEqual((await page.locator("#diaryPaperSurface").boundingBox()).y);
   await page.locator("#diaryOpenCalendar").click();
   await expect(monthly).toHaveAttribute("src", firstWinter);
+  await expect(monthly).toHaveAttribute("alt", /트리에 별을 다는 올리/);
   await page.locator("#previousCalendarMonth").click();
   await expect(monthly).toHaveAttribute("src", picnic);
   await page.locator("#currentCalendarMonth").click();
@@ -87,7 +97,8 @@ test("달마다 다른 삽화를 펼치고 하루 페이지에는 선택한 날�
   await page.locator("#scheduleCalendar [data-date='2027-12-01']").click();
   await page.locator("#diaryWriteSelected").click();
   await expect(daily).toHaveAttribute("src", "assets/diary-months/2027-12.webp");
-  await expect(daily).toHaveAttribute("alt", /산타 올리.*루돌프 리치/);
+  expect(await artDetail()).not.toBe(decemberDetail);
+  await expect(monthly).toHaveAttribute("alt", /산타 올리.*루돌프 리치/);
   await page.getByRole("button", { name: "이전 날짜", exact: true }).click();
   await expect(daily).toHaveAttribute("src", "assets/diary-months/2027-11.webp");
 });
@@ -190,15 +201,15 @@ test("달력은 일정 있는 날을 구분하고 선택한 날짜의 일정만 
   await expect(page.locator("#calendarDayDetailTitle")).toBeInViewport();
   await expect(list.locator("li").first()).toBeInViewport();
   await expect(page.locator("#calendarDayDetail")).toHaveAttribute("data-date", "2026-12-04");
-  await expect(date(today).locator(".diary-calendar-count")).toHaveText("일정 2");
+  await expect(date(today).locator(".diary-calendar-goal")).toHaveText("목표 0/2");
   await expect(date("2026-12-06")).not.toHaveClass(/has-schedule/);
   await expect(date("2026-12-06")).not.toHaveClass(/done/);
   await expect(date("2026-12-06")).toHaveCSS("--day-progress", "0%");
-  await expect(date("2026-12-06").locator(".diary-calendar-count")).toHaveCount(0);
+  await expect(date("2026-12-06").locator(".diary-calendar-goal, .diary-calendar-personal")).toHaveCount(0);
   await expect(page.locator("#calendarSummary")).toContainText("일정 있는 날 3일");
   await list.locator("input").check();
   await expect(date("2026-12-04")).toHaveClass(/done/);
-  await expect(date("2026-12-04").locator(".diary-calendar-count")).toHaveText("일정 1");
+  await expect(date("2026-12-04").locator(".diary-calendar-goal")).toHaveText("목표 1/1");
   await page.locator("#tab-plan").click();
   await page.locator("#planOpenGoal").click();
   const goalDone = page.locator("#goalTaskList").getByRole("checkbox", { name: /어제 산책/ });
@@ -233,6 +244,50 @@ test("달력은 일정 있는 날을 구분하고 선택한 날짜의 일정만 
   await expect(list.locator("li")).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
   diagnostics.expectClean();
+});
+
+test("월간 달력은 개인 약속을 먼저 보여주고 목표 할 일만 진행 수로 묶는다", async ({ page }) => {
+  await page.goto("/app.html?tab=memory");
+  await waitForAppReady(page);
+  const goalCount = await page.evaluate((date) => {
+    const { bundle, dayPlan } = getDiaryContext();
+    const { state } = bundle;
+    state.diaryTasksByDate[date] = [
+      { id: "goal", goalIdentity: state.planIdentity, text: "영어 복습", done: true },
+      { id: "anytime", text: "꽃집 들르기" },
+      { id: "dinner", text: "가족 저녁", time: "19:00" },
+      { id: "lunch", text: "친구와 점심", time: "12:00" },
+    ];
+    state.goalTaskPeriods.push({ id: "daily", goalIdentity: state.planIdentity, text: "매일 읽기",
+      start: date, end: "2026-12-06", days: {} });
+    savePlanBundleState(state);
+    return dayPlan.tasks.length + 2;
+  }, today);
+  await page.reload();
+  await waitForAppReady(page);
+  await page.locator("#diaryOpenCalendar").click();
+  const cell = page.locator(`#scheduleCalendar [data-date='${today}']`);
+  const previews = cell.locator(".diary-calendar-personal");
+  const goals = cell.locator(".diary-calendar-goal");
+  await expect(previews).toHaveText(["12:00 친구와 점심", "19:00 가족 저녁"]);
+  await expect(previews.first().locator("time")).toBeVisible();
+  await expect(previews.first()).toBeVisible();
+  await expect(cell.locator(".diary-calendar-more")).toHaveText("+1건");
+  await expect(goals).toHaveText(`목표 1/${goalCount}`);
+  await expect(cell).not.toContainText(/영어 복습|매일 읽기|공원/);
+  await expect(cell).toHaveAccessibleName(/개인 일정 3개.*12:00 친구와 점심.*꽃집 들르기.*목표 할 일/);
+  await cell.click();
+  const list = page.locator("#calendarDayDetailList");
+  await expect(list).toContainText("꽃집 들르기");
+  await list.getByRole("checkbox", { name: /친구와 점심/ }).check();
+  await expect(previews.first()).toHaveCSS("text-decoration-line", "line-through");
+  await expect(goals).toHaveText(`목표 1/${goalCount}`);
+  await page.locator("#diaryGoalTaskList").getByRole("checkbox", { name: /매일 읽기/ }).check();
+  await expect(goals).toHaveText(`목표 2/${goalCount}`);
+  const tomorrow = page.locator("#scheduleCalendar [data-date='2026-12-06']");
+  await expect(tomorrow.locator(".diary-calendar-goal")).toHaveText(/^목표 0\//);
+  await expect(tomorrow.locator(".diary-calendar-personal")).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
 });
 
 test("선택한 일정의 스톱워치는 일시정지와 재접속을 거쳐 날짜별로 시간을 기록한다", async ({ page }) => {

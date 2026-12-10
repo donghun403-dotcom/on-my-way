@@ -94,9 +94,53 @@
         </div>
       </section>
 
-      <section class="section-band diary-examples" data-page-view="home" aria-labelledby="diaryExamplesTitle">
-        <h2 id="diaryExamplesTitle">사계절 기록 예시</h2>
-        <div class="season-example-sheets">
+      <section class="section-band diary-examples" id="diary-examples" data-page-view="home" aria-labelledby="diaryExamplesTitle">
+        <h2 id="diaryExamplesTitle">올리버의 다이어리, 첫 일주일</h2>
+        <p class="week-example-intro">6월 14일–20일 · 가상 인물의 기록 예시</p>
+        <div class="week-example-sheets">
+          <article class="week-example" data-stationery="ruled">
+            <time datetime="2027-06-14">6.14 월요일</time>
+            <h3>한 정거장 먼저</h3>
+            <p>버스에서 한 정거장 먼저 내렸다. 집까지 걷는 데 딱 10분.</p>
+          </article>
+          <article class="week-example" data-stationery="ruled">
+            <time datetime="2027-06-16">6.16 수요일</time>
+            <h3>강변까지 걷는 날</h3>
+            <p>월요일에 찾은 길을 따라 강변까지 걸었다. 버드나무 아래 벤치에서 잠깐 쉬었다.</p>
+            <p class="week-appointment"><time datetime="2027-06-16T15:00">15:00</time> 강변 산책</p>
+            <p class="week-goal">목표 1/2</p>
+            <ul aria-label="목표를 위한 할 일">
+              <li class="is-done"><span class="sr-only">완료한 일 </span>10분 걷기</li>
+              <li><span class="sr-only">남은 일 </span>자기 전 스트레칭</li>
+            </ul>
+          </article>
+          <article class="week-example" data-stationery="ruled">
+            <time datetime="2027-06-19">6.19 토요일</time>
+            <h3>그 벤치에서</h3>
+            <p>수요일에 쉬었던 벤치에 다시 앉았다. 다음 주의 나에게 엽서를 한 장 썼다.</p>
+            <div class="week-keepsakes">
+              <img class="week-walk-photo" src="assets/diary-week-walk.webp" width="480" height="360" loading="lazy" alt="산책길에서 본 버드나무 아래 강변 벤치 예시 사진" />
+              <span class="postcard-art week-postcard">
+                <img src="assets/diary-stationery/postcard-summer.webp" width="480" height="320" loading="lazy" alt="여름 등대 엽서" />
+                <span class="postcard-writing">
+                  <svg viewBox="0 0 120 68" role="img" aria-label="엽서 손글씨. 또 걷자">
+                    <g fill="none" stroke="#4a4237" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M12 22 Q17 20 22 20 M12 22 L12 33 Q17 33 22 32 M25 20 L33 19 M25 20 L24 32 L33 31 M22 35 L22 42 M8 44 Q20 42 36 42" />
+                      <g transform="translate(5 0)">
+                        <path d="M44 18 Q51 16 56 16 L55 28 M57 23 L65 22 M66 14 L65 29 M46 34 L45 46 Q56 45 66 45 M46 34 Q55 32 64 33" />
+                        <path d="M76 21 Q84 20 94 19 M88 21 Q85 30 74 37 M85 27 L94 35 M101 13 L99 41 M100 25 L108 24" />
+                      </g>
+                    </g>
+                  </svg>
+                </span>
+              </span>
+            </div>
+            <small class="week-postcard-plan">여름 엽서 · Pro 문구 상자</small>
+          </article>
+        </div>
+        <details class="seasonal-archive">
+          <summary>사계절 기록 예시</summary>
+          <div class="season-example-sheets">
           <article class="season-example" data-season="spring" data-stationery="ruled">
             <header><time datetime="2027-04-12">04.12</time><img src="assets/diary-months/2027-04.webp" width="1080" height="608" loading="lazy" alt="" /></header>
             <h3>꽃잎이 책갈피가 된 날</h3>
@@ -125,7 +169,8 @@
             <ul><li class="is-done"><span class="sr-only">완료한 일 </span>보온병에 차 담기</li><li><span class="sr-only">남은 일 </span>내일의 나에게 메모</li></ul>
             <div class="example-keepsakes"><img class="example-sticker" src="assets/diary-stickers/hug.webp" width="240" height="240" loading="lazy" alt="" /></div>
           </article>
-        </div>
+          </div>
+        </details>
       </section>
 
       <section class="design-flow section-band story-flow" id="designFlow" data-page-view="trial" aria-live="polite" hidden>
@@ -660,6 +705,16 @@
         <nav class="footer-legal-links" aria-label="법적 문서"><a href="/privacy">개인정보 처리방침</a><a href="/terms">이용약관</a><a href="/support">고객지원</a><a href="/delete-account">계정 탈퇴</a></nav>
         <small>© 2026 Olive&amp;Rich. All rights reserved. On My Way is a service of Olive&amp;Rich.</small>
       </div>
+      <section class="footer-merchant" aria-labelledby="merchant-heading" itemscope itemtype="https://schema.org/Organization">
+        <h2 id="merchant-heading">사업자 정보</h2>
+        <address>
+          <p>상호명: <span itemprop="legalName">올리브앤리치</span></p>
+          <p>사업자등록번호: <span itemprop="taxID">699-16-02885</span></p>
+          <p>대표자명: 정동헌</p>
+          <p>고객센터 유선번호: <a href="tel:+827079543748" itemprop="telephone">070-7954-3748</a></p>
+          <p>사업장 주소: 경기도 용인시 수지구 용구대로2790번길 7, 302동 s72호(죽전동, 프라임조명)</p>
+        </address>
+      </section>
     </footer>
 
     <div class="sheet-overlay" id="planChoiceOverlay" hidden></div>

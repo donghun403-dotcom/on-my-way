@@ -1,5 +1,5 @@
 const { test, expect } = require("@playwright/test");
-const { prepareApp, mockAccountExperience, waitForAppReady, createUsageResponse } = require("./helpers");
+const { prepareApp, mockAccountExperience, waitForAppReady, createUsageResponse, expectNoHorizontalOverflow } = require("./helpers");
 const { stroke } = require("./pencil-input");
 test.use({ timezoneId: "Asia/Seoul" });
 
@@ -213,10 +213,22 @@ test("엽서에 쓴 글과 펜 획은 같은 그림의 다른 엽서와 독립�
   await expect(page.locator("#dayPage .postcard-caption")).toHaveText([message, "두 번째 엽서"]);
 });
 
-test("공개 홈에서 네 계절의 예시를 보고 빈 다이어리를 연다", async ({ page }) => {
+test("공개 홈에서 한 사람의 일주일과 사계절 예시를 보고 빈 다이어리를 연다", async ({ page }) => {
   await prepareApp(page);
   await mockAccountExperience(page);
   await page.goto("/");
+  await expect(page.getByRole("heading", { name: "올리버의 다이어리, 첫 일주일", exact: true })).toBeVisible();
+  const week = page.locator(".week-example");
+  await expect(week.locator(":scope > time")).toHaveText(["6.14 월요일", "6.16 수요일", "6.19 토요일"]);
+  await expect(week.nth(1).locator(".week-appointment")).toHaveText("15:00 강변 산책");
+  await expect(week.nth(1).locator(".week-goal")).toHaveText("목표 1/2");
+  await expect(week.last().getByRole("img", { name: /엽서 손글씨/ })).toBeVisible();
+  for (const img of await week.last().locator("img").all()) {
+    await img.scrollIntoViewIfNeeded();
+    await img.evaluate((node) => node.decode());
+  }
+  await expectNoHorizontalOverflow(page);
+  await page.getByText("사계절 기록 예시", { exact: true }).click();
   const examples = page.locator(".season-example");
   await expect(examples).toHaveCount(4);
   for (const season of ["spring", "summer", "autumn", "winter"]) {
