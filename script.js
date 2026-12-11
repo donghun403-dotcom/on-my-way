@@ -6996,43 +6996,47 @@ const diarySymbolStickers = {
 
 function getDiaryDate() { return diarySelectedDate || getTodayKey(); }
 
-// 2027년 5월과 월별 삽화가 없는 기간에는 기존 봄 소풍 삽화를 사용한다.
-const diaryMonthScenes = {
-  "2026-12": "트리에 별을 다는 올리와 빨간 리본 장식을 돕는 리치",
-  "2027-01": "새해 해돋이를 바라보는 올리와 리치",
-  "2027-02": "겨울 하늘에 연을 날리는 올리와 리치",
-  "2027-03": "새싹 곁에서 모종삽으로 흙을 모으는 올리와 물뿌리개를 물고 온 리치",
-  "2027-04": "벚꽃 다리 난간에서 물에 뜬 꽃잎을 내려다보는 올리와 리치",
-  "2027-06": "우산 뒤로 숨은 올리와 수국 사이에서 빗물을 터는 리치",
-  "2027-07": "해변에서 손을 뻗는 올리와 조개를 물고 헤엄치는 리치",
-  "2027-08": "돗자리에 누워 별똥별을 보는 올리와 리치",
-  "2027-09": "보름달 아래 송편을 빚는 올리와 앞발을 내미는 리치",
-  "2027-10": "낙엽에 파묻힌 올리와 낙엽 더미로 뛰어드는 리치",
-  "2027-11": "군고구마를 입으로 식히는 올리와 벤치에서 몸을 말고 잠든 리치",
-  "2027-12": "선물 썰매에서 별을 건네는 산타 올리와 빨간 코에 사슴뿔 머리띠를 쓴 루돌프 리치",
+const diaryMuseums = {
+  cma: { name: "클리블랜드 미술관", collection: "https://www.clevelandart.org/art/" },
+  nga: { name: "미국 국립미술관", collection: "https://www.nga.gov/artworks/" },
 };
 
-// Position of a small detail within each full-page illustration, for the daily date heading.
-const diaryMonthDetails = {
-  "2026-12": "53% 12%", "2027-01": "78% 10%", "2027-02": "84% 7%", "2027-03": "45% 91%",
-  "2027-04": "7% 8%", "2027-06": "8% 76%", "2027-07": "15% 75%", "2027-08": "81% 15%",
-  "2027-09": "79% 12%", "2027-10": "20% 9%", "2027-11": "48% 88%", "2027-12": "52% 48%",
+const diaryGallery = {
+  "2026-12": { title: "수련 (아가판투스)", date: "1915–1926년경", museum: "cma", work: "1960.81" },
+  "2027-01": { title: "빨간 스카프", date: "1868–1873년경", museum: "cma", work: "1958.39" },
+  "2027-02": { title: "워털루 다리, 흐린 날", date: "1903년", museum: "nga", work: "46658-waterloo-bridge-gray-day" },
+  "2027-03": { title: "봄꽃", date: "1864년", museum: "cma", work: "1953.155" },
+  "2027-04": { title: "양산을 든 여인", date: "1875년", museum: "nga", work: "61379-woman-parasol-madame-monet-and-her-son" },
+  "2027-05": { title: "앙티브의 정원사 집", date: "1888년", museum: "cma", work: "1916.1044" },
+  "2027-06": { title: "아르장퇴유의 다리", date: "1874년", museum: "nga", work: "61374-bridge-argenteuil" },
+  "2027-07": { title: "디에프 근처 푸르빌의 썰물", date: "1882년", museum: "cma", work: "1947.196" },
+  "2027-08": { title: "푸르빌의 절벽", date: "1882년", museum: "nga", work: "66425-cliffs-pourville" },
+  "2027-09": { title: "아르장퇴유의 화가 정원", date: "1873년", museum: "nga", work: "72138-artists-garden-argenteuil-corner-garden-dahlias" },
+  "2027-10": { title: "국회의사당, 해 질 녘", date: "1903년", museum: "nga", work: "46523-houses-parliament-sunset" },
+  "2027-11": { title: "지베르니의 센강", date: "1897년", museum: "nga", work: "46655-seine-giverny" },
+  "2027-12": { title: "저녁 식사 후의 실내", date: "1868–1869년", museum: "nga", work: "61376-interior-after-dinner" },
 };
 
 function setDiaryIllustration(image, date) {
   const yearMonth = date.slice(0, 7);
-  const month = yearMonth > "2027-12" && !Object.hasOwn(diaryMonthScenes, yearMonth)
-    ? "2027-" + yearMonth.slice(5)
-    : yearMonth;
-  const scene = diaryMonthScenes[month];
-  const src = scene ? `assets/diary-months/${month}.webp` : "assets/diary-ollie-rich.webp";
+  const month = Object.hasOwn(diaryGallery, yearMonth) ? yearMonth : "2027-" + yearMonth.slice(5);
+  const work = diaryGallery[month];
+  const daily = image.id === "diaryDayArt";
+  const src = `assets/diary-gallery/${month}${daily ? "-detail" : ""}.webp`;
   if (image.getAttribute("src") === src) return;
-  if (image.id === "diaryDayArt") {
-    image.style.setProperty("--motif-position", diaryMonthDetails[month] || "7% 9%");
-  } else {
-    image.alt = scene || "풀밭에서 일기를 쓰는 올리와 그 곁의 리치";
-  }
   image.src = src;
+  if (daily) return;
+
+  image.alt = `올리와 리치가 미술관에서 올리 그림체로 다시 그린 모네의 〈${work.title}〉을 바라보는 모습`;
+  const caption = image.closest("figure").querySelector("figcaption");
+  caption.querySelector("[data-art-original]").src = `assets/diary-gallery/${month}-original.webp`;
+  caption.querySelector("[data-art-title]").textContent = work.title;
+  caption.querySelector("[data-art-date]").textContent = work.date;
+  const museum = diaryMuseums[work.museum];
+  caption.querySelector("[data-art-museum]").textContent = museum.name;
+  const link = caption.querySelector("a");
+  link.href = museum.collection + work.work;
+  link.setAttribute("aria-label", `${museum.name}에서 〈${work.title}〉 원작 보기 (새 창)`);
 }
 
 const homeDiaryArt = document.getElementById("homeDiaryArt");
