@@ -23,8 +23,8 @@ test("첫 화면의 주 행동은 설치 없이 웹에서 시작한다", async (
   await page.clock.setFixedTime(new Date("2026-12-15T12:00:00+09:00"));
   await page.goto("/index.html");
   await waitForBootstrap(page);
-  const decemberArt = "assets/diary-months/2026-12.webp";
-  await expect(page.locator("#homeDiaryArt")).toHaveAttribute("src", decemberArt);
+  await expect(page.locator("#homeDiaryArt")).toHaveAttribute("src", "assets/diary-gallery/2026-12.webp");
+  await expect(page.locator(".home-cover-plate figcaption")).toContainText("클리블랜드 미술관");
   const cta = page.locator("#heroPrimaryCta");
   await expect(cta).toHaveText("내 다이어리 펼치기");
   await expect(cta).toHaveClass("hero-trial-button");
@@ -32,7 +32,7 @@ test("첫 화면의 주 행동은 설치 없이 웹에서 시작한다", async (
   await cta.click();
   await waitForAppReady(page);
   await expect(page.locator("#memoryNote")).toBeVisible();
-  await expect(page.locator("#diaryDayArt")).toHaveAttribute("src", decemberArt);
+  await expect(page.locator("#diaryDayArt")).toHaveAttribute("src", "assets/diary-gallery/2026-12-detail.webp");
   await expect(page).toHaveURL(/\/app\.html$/);
 });
 
@@ -43,16 +43,22 @@ test("홈 표지는 열어 둔 채 달이 넘어가도 다이어리의 월별 �
   await page.goto("/");
   await waitForBootstrap(page);
   const art = page.locator("#homeDiaryArt");
-  await expect(art).toHaveAttribute("src", "assets/diary-months/2026-12.webp");
+  const label = page.locator(".home-cover-plate figcaption");
+  await expect(art).toHaveAttribute("src", "assets/diary-gallery/2026-12.webp");
+  await expect(label.getByRole("link")).toHaveAttribute("href", "https://www.clevelandart.org/art/1960.81");
   expect(await page.locator(".home-cover-plate").innerText()).not.toContain("<img");
   await page.clock.fastForward(11_000);
-  await expect(art).toHaveAttribute("src", "assets/diary-months/2027-01.webp");
+  await expect(art).toHaveAttribute("src", "assets/diary-gallery/2027-01.webp");
+  await expect(label).toContainText("빨간 스카프");
+  await expect(label.locator("img")).toHaveAttribute("src", "assets/diary-gallery/2027-01-original.webp");
+  await expect(label.getByRole("link")).toHaveAttribute("href", "https://www.clevelandart.org/art/1958.39");
   await expect.poll(() => art.evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
   for (const year of [2027, 2028]) {
     const december = await page.evaluate((y) => new Date(y, 11, 1, 12).getTime(), year);
     await page.clock.setSystemTime(december);
     await page.evaluate(() => dispatchEvent(new Event("pageshow")));
-    await expect(art).toHaveAttribute("src", "assets/diary-months/2027-12.webp");
+    await expect(art).toHaveAttribute("src", "assets/diary-gallery/2027-12.webp");
+    await expect(label.getByRole("link")).toHaveAttribute("href", "https://www.nga.gov/artworks/61376-interior-after-dinner");
   }
 });
 
@@ -63,6 +69,10 @@ test("스크립트를 끈 브라우저에서도 표지의 대체 삽화가 보�
     await page.goto("/");
     const art = page.locator(".home-cover-plate noscript img");
     await expect(art).toBeVisible();
+    await expect(art).toHaveAttribute("alt", /수련/);
+    const label = page.locator(".home-cover-plate figcaption");
+    await expect(label.getByRole("link")).toHaveAttribute("href", "https://www.clevelandart.org/art/1960.81");
+    await expect.poll(() => label.locator("img").evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
     await expect.poll(() => art.evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
   } finally {
     await context.close();
