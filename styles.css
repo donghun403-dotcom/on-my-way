@@ -16023,7 +16023,7 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 .diary-art-label img { display: block; width: 54px; height: 43px; object-fit: contain; }
 .diary-art-credit { display: grid; gap: 2px; line-height: 1.35; }
 .diary-art-original, .diary-art-source { color: #555b54; font-size: 12px; }
-.diary-art-credit strong { color: #313832; font-size: 15px; font-weight: 650; word-break: keep-all; }
+.diary-art-credit strong { color: #313832; font-size: 15px; font-weight: var(--weight-title); word-break: keep-all; }
 .diary-art-arrow { color: #465c51; font-size: 15px; }
 .diary-date-head .diary-day-detail {
   grid-column: 2;
