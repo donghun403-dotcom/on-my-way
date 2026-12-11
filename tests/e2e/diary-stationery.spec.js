@@ -225,6 +225,7 @@ test("공개 홈에서 한 사람의 일주일과 사계절 예시를 보고 빈
   await expect(week.last().getByRole("img", { name: /엽서 손글씨/ })).toBeVisible();
   for (const img of await week.last().locator("img").all()) {
     await img.scrollIntoViewIfNeeded();
+    await expect.poll(() => img.evaluate((node) => node.complete && node.naturalWidth > 0)).toBe(true);
     await img.evaluate((node) => node.decode());
   }
   await expectNoHorizontalOverflow(page);
