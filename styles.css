@@ -16002,6 +16002,9 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   user-select: none;
 }
 .diary-month-art .diary-plate { width: 100%; }
+.home-cover-plate, .diary-month-art { position: relative; }
+/* 한 개의 전시 라벨 링크로 삽화까지 탭할 수 있게 한다. */
+.diary-art-label a::after { content: ""; position: absolute; inset: 0; }
 .diary-art-label {
   width: min(100%, 28rem);
   color: #373b38;
@@ -16031,7 +16034,6 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   justify-self: end;
   width: clamp(60px, 7vw, 85px);
   aspect-ratio: 4 / 3;
-  pointer-events: none;
 }
 .diary-day-detail .diary-plate {
   width: 100%;

@@ -7025,18 +7025,17 @@ function setDiaryIllustration(image, date) {
   const src = `assets/diary-gallery/${month}${daily ? "-detail" : ""}.webp`;
   if (image.getAttribute("src") === src) return;
   image.src = src;
+  const museum = diaryMuseums[work.museum];
+  const link = daily ? image.closest("a") : image.closest("figure").querySelector("figcaption a");
+  link.href = museum.collection + work.work;
+  link.setAttribute("aria-label", `${museum.name}에서 〈${work.title}〉 원작 보기`);
   if (daily) return;
 
   image.alt = `올리와 리치가 미술관에서 올리 그림체로 다시 그린 모네의 〈${work.title}〉을 바라보는 모습`;
-  const caption = image.closest("figure").querySelector("figcaption");
-  caption.querySelector("[data-art-original]").src = `assets/diary-gallery/${month}-original.webp`;
-  caption.querySelector("[data-art-title]").textContent = work.title;
-  caption.querySelector("[data-art-date]").textContent = work.date;
-  const museum = diaryMuseums[work.museum];
-  caption.querySelector("[data-art-museum]").textContent = museum.name;
-  const link = caption.querySelector("a");
-  link.href = museum.collection + work.work;
-  link.setAttribute("aria-label", `${museum.name}에서 〈${work.title}〉 원작 보기 (새 창)`);
+  link.querySelector("[data-art-original]").src = `assets/diary-gallery/${month}-original.webp`;
+  link.querySelector("[data-art-title]").textContent = work.title;
+  link.querySelector("[data-art-date]").textContent = work.date;
+  link.querySelector("[data-art-museum]").textContent = museum.name;
 }
 
 const homeDiaryArt = document.getElementById("homeDiaryArt");
