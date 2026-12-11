@@ -1,4 +1,4 @@
-const { test, expect } = require("@playwright/test");
+const { test, expect, devices } = require("@playwright/test");
 const { prepareApp, waitForAppReady, monitorPage, expectNoHorizontalOverflow } = require("./helpers");
 
 test.use({ timezoneId: "Asia/Seoul" });
@@ -14,6 +14,44 @@ test.beforeEach(async ({ page }) => {
       firstAction: "공원에서 10분 걷기", routineTime: "아침",
       planSource: "local-template", createdAt: `${today}T01:00:00Z`,
     },
+  });
+});
+
+test.describe("iPad 원작 링크", () => {
+  const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices["iPad Pro 11"];
+  test.use({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch });
+
+  test("표지·하루·월간 삽화와 라벨을 탭하면 현재 탭에서 해당 원작으로 이동한다", async ({ page, context, browserName }) => {
+    test.skip(browserName !== "webkit", "iPad WebKit 터치 검사");
+    const december = "https://www.clevelandart.org/art/1960.81";
+    const february = "https://www.nga.gov/artworks/46658-waterloo-bridge-gray-day";
+    for (const url of [december, february]) {
+      await context.route(url, (route) => route.fulfill({ contentType: "text/html", body: "<title>Museum artwork</title>" }));
+    }
+
+    async function tapArtwork(selector, url) {
+      const surface = page.locator(selector);
+      await surface.scrollIntoViewIfNeeded();
+      const box = await surface.boundingBox();
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+      await expect(page).toHaveURL(url);
+      expect(context.pages()).toHaveLength(1);
+      await page.goBack();
+    }
+
+    await page.goto("/");
+    await tapArtwork("#homeDiaryArt", december);
+    await tapArtwork(".home-cover-plate [data-art-original]", december);
+    await page.locator("#heroPrimaryCta").tap();
+    await waitForAppReady(page);
+    await tapArtwork("#diaryDayArt", december);
+    await page.locator("#diaryOpenCalendar").tap();
+    await tapArtwork(".diary-month-art .diary-art-arrow", december);
+    await page.locator("#diaryOpenCalendar").tap();
+    await page.locator("#nextCalendarMonth").tap();
+    await page.locator("#nextCalendarMonth").tap();
+    await expect(page.locator(".diary-month-art a")).toHaveAttribute("href", february);
+    await tapArtwork("#diaryMonthArt", february);
   });
 });
 
@@ -106,6 +144,7 @@ test("달마다 다른 삽화를 펼치고 하루 페이지에는 선택한 날�
   await page.locator("#scheduleCalendar [data-date='2027-12-01']").click();
   await page.locator("#diaryWriteSelected").click();
   await expect(daily).toHaveAttribute("src", `${gallery}/2027-12-detail.webp`);
+  await expect(motif).toHaveAttribute("href", "https://www.nga.gov/artworks/61376-interior-after-dinner");
   await daily.evaluate((image) => image.decode());
   await expect(monthly).toHaveAttribute("alt", /저녁 식사 후의 실내/);
   await page.getByRole("button", { name: "이전 날짜", exact: true }).click();
