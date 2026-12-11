@@ -4023,7 +4023,7 @@ async function requestCompanionReply(message, { eventType = "chat", history = nu
     const day = bundle.plan.goal ? resolvePlanDayForDate(bundle.plan, bundle.state, today, bundle.schedule.length) : 0;
     const dayPlan = day ? bundle.schedule[day - 1] : null;
     const completion = withDiary ? getDiaryCompletion(dayPlan, bundle.state, today)
-      : dayPlan ? getDayCompletion(dayPlan, bundle.state.checkedByDay) : { percent: 0 };
+      : dayPlan ? getDayCompletion(dayPlan, bundle.state.checkedByDay) : null;
     const response = await fetch(apiUrl("/api/ai/companion-chat"), {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json", "X-Request-ID": requestId },
@@ -4037,9 +4037,10 @@ async function requestCompanionReply(message, { eventType = "chat", history = nu
            그대로 모으면 방금 한 말이 "이전 대화"에 한 번 더 들어간다. */
         history: isCheer ? [] : (history || collectChatHistory(withDiary)),
         context: {
-          ...(!isCheer && { goal: String(bundle.plan?.goal || (withDiary && bundle.state.diaryGoal) || "").slice(0, 200), energy: companionState.energy || "" }),
-          todayCompletion: completion.percent,
-          streakDays: countCompletedStreakDays(bundle),
+          ...(!isCheer && { goal: String(bundle.plan?.goal || (withDiary && bundle.state.diaryGoal) || "").slice(0, 200) }),
+          ...(!isCheer && companionState.lastEnergyCheckInDate === today && { energy: companionState.energy }),
+          ...(completion?.total > 0 && { todayCompletion: completion.percent }),
+          ...(bundle.plan.goal && { streakDays: countCompletedStreakDays(bundle) }),
           ...(diary && { diary }),
           /* 성향 프로필(생년월일·MBTI)이 사라져 개인화에 남는 것은 계획 스타일뿐이다.
              그 값은 수동 온보딩의 준비도 답에서 나온다(getManualPlanStyle). */
@@ -13441,15 +13442,15 @@ energyButtons.forEach((button) => {
     const todayKey = getTodayKey();
     const shouldReward = state.lastEnergyCheckInDate !== todayKey;
     const copy = {
-      good: { headline: "좋은 흐름이에요!", message: "좋은 날이군요. 이 김에 첫 번째 것부터 톡 건드려볼까요?", emotion: "기쁨" },
-      normal: { headline: "무리하지 않아도 괜찮아요.", message: "보통인 날이 사실 제일 오래 가요. 기준만 작게 잡아요.", emotion: "평온" },
-      tired: { headline: "지친 날은 줄이는 것도 실행이에요.", message: "오늘은 저공비행이네요. 하나만 남기고 나머지는 내일로 보내도 돼요.", emotion: "피곤위로" },
+      good: { headline: "기분 좋은 날이네요.", message: "오늘 기분이 좋다니 저도 반가워요. 무슨 일 있었어요?", emotion: "기쁨" },
+      normal: { headline: "편하게 얘기해요.", message: "그렇군요. 특별한 일이 없어도 그냥 수다 떨어도 좋아요.", emotion: "평온" },
+      tired: { headline: "오늘 좀 힘들었군요.", message: "오늘 좀 힘들었군요. 하고 싶은 얘기가 있으면 들을게요.", emotion: "피곤위로" },
     }[energy];
     if (!copy) return;
 
     saveCompanionState({ ...state, energy, mood: energy === "tired" ? "caring" : "ready", lastEnergyCheckInDate: todayKey });
     energyButtons.forEach((item) => item.classList.toggle("active", item === button));
-    appendCompanionChatTurn({ role: "ollie", text: copy.message, headline: copy.headline, emotion: copy.emotion });
+    appendCompanionChatTurn({ role: "ollie", text: copy.message, emotion: copy.emotion });
     renderChatActionChips(copy.message);
     if (companionMessage) companionMessage.textContent = copy.message;
     if (companionMoodLine) companionMoodLine.textContent = copy.headline;

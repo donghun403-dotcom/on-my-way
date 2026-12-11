@@ -290,7 +290,9 @@ test("올리 개인화 문맥은 실제 Pro 사용자에게만 공급자로 전�
     assert.equal(free.response.status, 403);
   });
 
-  assert.match(calls[0].requestBody.input, /저녁 집중형/);
+  const [background, request] = calls[0].requestBody.input;
+  assert.match(background.content, /저녁 집중형/);
+  assert.deepEqual(request, { role: "user", content: input.message });
   assert.equal(calls.length, 1);
 });
 

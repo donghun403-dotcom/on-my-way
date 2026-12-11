@@ -1,4 +1,4 @@
-// 올리 대화의 계약: 감정 태그 8종, 최근 6턴 컨텍스트, 바이블 §7 말투, 위기 신호 고정 응답.
+// 올리 대화의 계약: 최근 대화의 화자와 순서, 채팅 말투, 감정 태그, 위기 신호 고정 응답.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -21,7 +21,7 @@ function replyResponse(payload, { usage = { input_tokens: 10, output_tokens: 20 
 }
 
 /* 요청 본문을 붙잡아 두는 mock. 프롬프트·입력에 무엇이 실려 나갔는지 검사한다. */
-function capturingFetch(payload = { headline: "좋아요", reply: "둥실.", emotion: "기쁨" }) {
+function capturingFetch(payload = { headline: "", reply: "반가워요!", emotion: "기쁨" }) {
   const calls = [];
   const fetchImpl = async (url, options = {}) => {
     calls.push({ url: String(url), body: JSON.parse(options.body || "{}") });
@@ -85,30 +85,37 @@ test("잘못된 모양의 대화 기록은 조용히 걸러진다", () => {
   assert.equal(turn.role, "user", "모르는 역할은 user로 고정한다");
 });
 
-test("최근 대화와 상황 요약이 함께 실려 나간다", async () => {
+test("응원 요청은 현재 발화로, 앞서 말한 발표와 올리의 답은 실제 화자 순서대로 전달한다", async () => {
   const { calls, fetchImpl } = capturingFetch();
   await createCompanionReply({
-    message: "그래서 오늘은 어떻게 할까",
-    context: { goal: "토익 900점", todayCompletion: 50 },
+    message: "응원해줘",
+    context: { goal: "매일 산책하기", todayCompletion: 0 },
     history: [
-      { role: "user", text: "어제 하나도 못 했어" },
-      { role: "ollie", text: "괜찮아요. 오늘 5분만 해볼까요?" },
+      { role: "user", text: "내일 발표가 있어" },
+      { role: "ollie", text: "어느 부분이 제일 떨려요?" },
+      { role: "user", text: "첫마디 할 때" },
     ],
   }, { apiKey: "k", fetchImpl });
 
-  const input = calls[0].body.input;
-  assert.match(input, /이전 대화\(오래된 순\)/);
-  assert.match(input, /어제 하나도 못 했어/);
-  assert.match(input, /괜찮아요/);
-  assert.match(input, /토익 900점/);
-  assert.match(input, /사용자의 말: 그래서 오늘은 어떻게 할까/);
-  assert.ok(input.indexOf("어제 하나도 못 했어") < input.indexOf("사용자의 말:"), "지난 턴이 이번 말보다 앞에 온다");
+  const [background, ...turns] = calls[0].body.input;
+  assert.equal(background.role, "user");
+  assert.match(background.content, /매일 산책하기/);
+  assert.match(background.content, /"todayCompletion":0/);
+  assert.deepEqual(turns, [
+    { role: "user", content: "내일 발표가 있어" },
+    { role: "assistant", content: "어느 부분이 제일 떨려요?" },
+    { role: "user", content: "첫마디 할 때" },
+    { role: "user", content: "응원해줘" },
+  ]);
 });
 
-test("대화 기록이 없으면 이전 대화 줄 자체를 보내지 않는다", async () => {
-  const { calls, fetchImpl } = capturingFetch();
-  await createCompanionReply({ message: "안녕" }, { apiKey: "k", fetchImpl });
-  assert.doesNotMatch(calls[0].body.input, /이전 대화/);
+test("처음 건넨 응원 요청에는 없는 컨디션이나 달성률을 채우지 않고 답변 한 개만 표시한다", async () => {
+  const { calls, fetchImpl } = capturingFetch({ headline: "응원의 한마디", reply: "제가 응원할게요!", emotion: "기쁨" });
+  const result = await createCompanionReply({ message: "응원해줘" }, { apiKey: "k", fetchImpl, allowPersonalization: true });
+  assert.deepEqual(calls[0].body.input, [{ role: "user", content: "응원해줘" }]);
+  assert.equal(result.headline, "");
+  assert.equal(result.reply, "제가 응원할게요!");
+  assert.equal(result.emotion, "기쁨");
 });
 
 test("선택 동의한 일반 대화만 날짜와 체크 상태를 모델에 전달하고 잘못된 날짜와 추가 데이터는 제외한다", async () => {
@@ -128,27 +135,33 @@ test("선택 동의한 일반 대화만 날짜와 체크 상태를 모델에 전
   for (const settings of [{}, { includeDiary: false }, { eventType: "comfort" }]) {
     await createCompanionReply({ ...input, ...settings }, { apiKey: "k", fetchImpl });
   }
-  assert.match(calls[0].body.input, /저녁 산책이 좋았다/);
-  assert.match(calls[0].body.input, /"checked":\["책 읽기"\],"unchecked":\["스트레칭"\]/);
-  assert.match(calls[0].body.input, /2026-12-04/);
-  assert.doesNotMatch(calls[0].body.input, /숨긴사진|오래된글|미래의글/);
-  for (const call of calls.slice(1)) assert.doesNotMatch(call.body.input, /저녁 산책이 좋았다|스트레칭|2026-12-04/);
+  const [background, previous, latest] = calls[0].body.input;
+  assert.equal(background.role, "user");
+  assert.match(background.content, /저녁 산책이 좋았다/);
+  assert.match(background.content, /"checked":\["책 읽기"\],"unchecked":\["스트레칭"\]/);
+  assert.deepEqual(previous, { role: "assistant", content: "[2026-12-04] 이어서 말해요" });
+  assert.deepEqual(latest, { role: "user", content: "어제 끝낸 일은?" });
+  assert.doesNotMatch(background.content, /숨긴사진|오래된글|미래의글/);
+  assert.deepEqual(calls[1].body.input, [{ role: "assistant", content: "이어서 말해요" }, latest]);
+  assert.doesNotMatch(calls[2].body.input, /저녁 산책이 좋았다|스트레칭|이어서 말해요|2026-12-04/);
   assert.equal(calls[0].body.store, false);
 });
 
-test("프롬프트에 캐릭터 바이블 §7 말투가 이식돼 있다", async () => {
+test("일반 대화는 직접 답하고 응원·경청·방법 요청을 구분하며 캐릭터의 반전을 강요하지 않는다", async () => {
   const { calls, fetchImpl } = capturingFetch();
   await createCompanionReply({ message: "안녕" }, { apiKey: "k", fetchImpl });
   const instructions = calls[0].body.instructions;
 
-  assert.match(instructions, /구름 생명체 '올리'/);
+  assert.match(instructions, /친구 올리/);
   assert.match(instructions, /짧고 솔직하게/);
-  assert.match(instructions, /혼잣말/);
-  assert.match(instructions, /25자 안팎/);
+  assert.match(instructions, /마지막 사용자 메시지에 바로 답/);
+  assert.match(instructions, /응원을 부탁하면 응원을/);
+  assert.match(instructions, /들어 달라고 하면 조언을 멈추고/);
+  assert.match(instructions, /방법을 물으면 바로/);
+  assert.match(instructions, /이번 말과 관계있을 때만/);
+  assert.doesNotMatch(instructions, /엉뚱한 반전|25자 안팎|둥실/);
   assert.match(instructions, /열심히 해야지/, "훈계 금지 예시가 들어 있다");
   assert.match(instructions, /별일 아니야/, "감정 경시 금지 예시가 들어 있다");
-  assert.match(instructions, /둥실/, "올리 세계의 의성어를 안내한다");
-  assert.match(instructions, /모든 답을 위로로 끝내지 마세요/);
   assert.match(instructions, /대명사/, "성별 대명사 금지가 들어 있다");
   assert.match(instructions, /109/, "위기 안내 번호가 지침에 있다");
   for (const emotion of COMPANION_EMOTIONS) assert.ok(instructions.includes(emotion), `${emotion}이 감정 목록에 있어야 한다`);
