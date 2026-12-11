@@ -43,8 +43,10 @@ test("올리 대화 실패를 안전하게 안내하고 계획을 자동 적용�
     allowedResponseUrls: ["/api/ai/companion-chat"],
   });
   let chatCalls = 0;
+  let sentEnergy;
   await page.route("**/api/ai/companion-chat", (route) => {
     chatCalls += 1;
+    sentEnergy = route.request().postDataJSON().context.energy;
     return route.fulfill({
       status: 503,
       contentType: "application/json",
@@ -66,6 +68,7 @@ test("올리 대화 실패를 안전하게 안내하고 계획을 자동 적용�
   await expect(page.locator("#companionChatSheet")).toBeVisible();
   await page.locator("[data-energy='tired']").click();
   await expect(page.locator("#companionChatSheet")).toBeVisible();
+  await expect(lastOllieBubble(page)).toContainText("하고 싶은 얘기가 있으면 들을게요");
   const beforePlan = await readStored(page, "omwExecutionPlan");
   await expect(page.locator("#ollieEnergyBalance")).toHaveText("249 / 250");
   const beforeCredits = await page.locator("#ollieEnergyBalance").innerText();
@@ -81,6 +84,7 @@ test("올리 대화 실패를 안전하게 안내하고 계획을 자동 적용�
   /* 더블탭이 두 번 보내면 에너지가 두 번 나간다. 전송이 끝나면 입력창이 비므로 보내기는
      다시 잠기고, 뒤늦게 도착한 두 번째 클릭이 빈 입력으로 또 무언가를 띄우지 못한다. */
   expect(chatCalls).toBe(1);
+  expect(sentEnergy).toBe("tired");
   expect(await page.locator('#chatThread [data-chat-role="user"]').count()).toBe(1);
   await expect(page.locator("#sendCompanionMessage")).toBeDisabled();
   const afterPlan = await readStored(page, "omwExecutionPlan");
@@ -421,6 +425,7 @@ test("최근 6턴만 컨텍스트로 실려 나간다", async ({ page }) => {
 
   // 오늘 이미 10턴을 나눈 상태를 만든다.
   await page.evaluate(() => {
+    saveCompanionState({ ...getCompanionState(), energy: "tired", lastEnergyCheckInDate: "2000-01-01" });
     const today = new Date().toLocaleDateString("en-CA");
     const days = { [today]: Array.from({ length: 10 }, (_, index) => ({
       role: index % 2 ? "ollie" : "user",
@@ -445,6 +450,7 @@ test("최근 6턴만 컨텍스트로 실려 나간다", async ({ page }) => {
   expect(sentBody.message).toBe("그래서 오늘은 어떻게 할까");
   // 상황 요약도 함께 나간다.
   expect(sentBody.context.goal).toBe("E2E 목표 완주하기");
+  expect(sentBody.context.energy).toBeUndefined();
   diagnostics.expectClean();
 });
 
