@@ -1026,7 +1026,7 @@ function sendFunnelEvent(step) {
   if (!repeatableFunnelEvents.has(step) && sentFunnelEvents.has(step)) return;
   if (!repeatableFunnelEvents.has(step)) sentFunnelEvents.add(step);
   try {
-    const body = JSON.stringify({ step });
+    const body = JSON.stringify(photoStartStep(step) ? { step, photoStart: true } : { step });
     if (!navigator.sendBeacon?.(FUNNEL_ENDPOINT, new Blob([body], { type: "application/json" }))) {
       fetch(FUNNEL_ENDPOINT, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body }).catch(() => {});
     }
@@ -1055,6 +1055,23 @@ try {
     if (visitSource !== "other") sendFunnelEvent(`visit_${visitSource}`);
   }
 } catch { /* 저장소가 막힌 브라우저에서는 방문을 세지 않는다 */ }
+
+// 사진으로 시작한 탭에서 첫 기록 뒤 요금 안내와 Pro 버튼까지 간 경우만 한 번씩 센다.
+// 같은 요청에 표시해 기존 출처 집계와 함께 저장한다. 사진이나 글은 읽지 않는다.
+function photoStartStep(step) {
+  if (!step.startsWith("first_diary_") && step !== "pricing_viewed" && step !== "pro_cta_clicked") return false;
+  try {
+    if (sessionStorage.getItem("omwPhotoStart") === "open" && step.startsWith("first_diary_")) {
+      sessionStorage.setItem("omwPhotoStart", "saved");
+      return true;
+    }
+    if (sessionStorage.getItem("omwPhotoStart") !== "saved" || step.startsWith("first_diary_")) return false;
+    const key = "omwPhotoStart:" + step;
+    if (sessionStorage.getItem(key)) return false;
+    sessionStorage.setItem(key, "1");
+    return true;
+  } catch { return false; }
+}
 
 /* ===== 스토어 구매 (안드로이드 셸 전용) =====
    네이티브 다리(OmwBillingBridge)가 구글 결제창을 열고, 결과를 window.__omwBilling으로
@@ -4670,6 +4687,10 @@ const ADMIN_FUNNEL_LABELS = [
   ["visit_youtube", "방문 · 유튜브"],
   ["first_diary_youtube", "첫 기록 · 유튜브"],
   ["first_diary_other", "첫 기록 · 그 외"],
+  ["photo_start", "사진으로 시작하기 열기"],
+  ["photo_first_diary", "사진으로 시작 · 첫 기록"],
+  ["photo_pricing_viewed", "사진으로 시작 · 첫 기록 후 요금 안내"],
+  ["photo_pro_cta_clicked", "사진으로 시작 · 첫 기록 후 Pro 클릭"],
   ["step1_enter", "온보딩 1단계 진입"],
   ["step2_enter", "온보딩 2단계 진입"],
   ["step3_enter", "온보딩 3단계 진입"],
@@ -10595,9 +10616,7 @@ function createDayPageEntry({ dateKey, memory, turns, todayKey }) {
       document.querySelector("#tab-memory")?.click();
       selectDiaryDate(dateKey);
       showDiaryPage("day");
-      openDiaryExtras();
-      document.querySelector("#diaryPhotoOptions").open = true;
-      document.querySelector("#diaryPhotosTitle").focus();
+      openDiaryPhotos();
     });
     entry.append(photos);
   }
@@ -11675,6 +11694,13 @@ function openDiaryExtras() {
   renderStationeryAccess();
   if (diaryExtras && !diaryExtras.open) diaryExtras.showModal();
 }
+function openDiaryPhotos() {
+  openDiaryExtras();
+  const options = document.querySelector("#diaryPhotoOptions");
+  options.open = true;
+  document.querySelector("#diaryPhotosTitle").focus({ preventScroll: true });
+  options.scrollIntoView({ block: "center", behavior: "instant" });
+}
 if (diaryExtras) {
   const choices = document.querySelector("#diaryStickerChoices");
   const more = document.querySelector("#diaryExtraStickerChoices");
@@ -11742,6 +11768,16 @@ function resumeDiaryPreview() {
       const message = placeDiarySticker(key);
       if (message) showToast(message);
     }
+  } else if (location.hash === "#photos") {
+    history.replaceState(null, "", location.pathname + location.search);
+    if (getDiaryDate() !== getTodayKey() || readPendingPlanChoice() || document.querySelector("dialog[open]")) return;
+    openDiaryPhotos();
+    try {
+      if (!sessionStorage.getItem("omwPhotoStart")) {
+        sessionStorage.setItem("omwPhotoStart", "open");
+        sendFunnelEvent("photo_start");
+      }
+    } catch { /* 사진 선택은 집계 없이도 쓸 수 있다. */ }
   } else if (location.hash === "#sample-book") {
     history.replaceState(null, "", location.pathname + location.search);
     if (sampleDiaryBook()) openSampleBook(memoryNote);

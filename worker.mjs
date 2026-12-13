@@ -131,6 +131,7 @@ const FUNNEL_STEPS = new Set([
      ponytail: 방문마다 KV 쓰기 1회. 광고로 SNS 방문이 하루 수백 건이 되면 Analytics Engine으로 옮긴다. */
   ...["instagram", "facebook", "threads", "youtube"].flatMap((source) => [`visit_${source}`, `first_diary_${source}`]),
   "first_diary_other",
+  "photo_start",
 ]);
 
 /* Capacitor 셸의 WebView 출처. androidScheme이 https라 앱 안의 페이지는 이 출처로 뜬다. */
@@ -197,7 +198,7 @@ export async function recordTrialStartByProvider({ provider, kv, now = Date.now(
   return { key, counts };
 }
 
-export async function recordFunnelEvent({ step, kv, now = Date.now() }) {
+export async function recordFunnelEvent({ step, photoStart, kv, now = Date.now() }) {
   const name = String(step || "").replace(/^funnel:/, "");
   if (!FUNNEL_STEPS.has(name)) return null;
   const key = `funnel:${funnelDateKey(now)}`;
@@ -208,6 +209,11 @@ export async function recordFunnelEvent({ step, kv, now = Date.now() }) {
     counts = {};
   }
   counts[name] = Number(counts[name] || 0) + 1;
+  if (photoStart === true) {
+    const photoStep = name.startsWith("first_diary_") ? "photo_first_diary"
+      : name === "pricing_viewed" || name === "pro_cta_clicked" ? "photo_" + name : null;
+    if (photoStep) counts[photoStep] = Number(counts[photoStep] || 0) + 1;
+  }
   // 근사 지표라 동시 요청 간 원자적 갱신은 생략
   await kv.put(key, JSON.stringify(counts), { expirationTtl: 60 * 60 * 24 * 90 });
   return { key, counts };
@@ -731,7 +737,7 @@ async function handleFetch(request, env) {
       if (request.method !== "POST") return json({ error: "POST 요청만 사용할 수 있어요." }, 405);
       try {
         const body = await request.json().catch(() => ({}));
-        if (env.USERS_KV) await recordFunnelEvent({ step: body.step, kv: env.USERS_KV });
+        if (env.USERS_KV) await recordFunnelEvent({ step: body.step, photoStart: body.photoStart, kv: env.USERS_KV });
       } catch (error) {
         console.error("Funnel event failed", error);
       }

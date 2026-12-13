@@ -489,3 +489,20 @@ test("SNS 방문과 첫 기록은 정해 둔 출처만 집계한다", async () =
     ["visit_instagram", "first_diary_facebook", "first_diary_other"],
   );
 });
+
+test("사진 시작은 기존 집계와 한 번에 저장하며 정해진 단계만 더한다", async () => {
+  const fixture = funnelFixture();
+  for (const step of ["photo_start", "visit_threads", "first_diary_threads", "pricing_viewed", "pro_cta_clicked", "photo_unknown"]) {
+    await worker.fetch(new Request("https://onmyway.example/api/funnel", {
+      method: "POST",
+      body: JSON.stringify({ step, photoStart: true }),
+    }), fixture.env);
+  }
+  assert.deepEqual(fixture.puts.map(({ value }) => JSON.parse(value)), [
+    { photo_start: 1 },
+    { visit_threads: 1 },
+    { first_diary_threads: 1, photo_first_diary: 1 },
+    { pricing_viewed: 1, photo_pricing_viewed: 1 },
+    { pro_cta_clicked: 1, photo_pro_cta_clicked: 1 },
+  ]);
+});

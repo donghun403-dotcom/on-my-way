@@ -99,9 +99,18 @@
     });
   }
 
+  async function supportedPhoto(file) {
+    if (file.type) return ["image/jpeg", "image/png", "image/webp"].includes(file.type);
+    // WebKit이 형식을 비워 둔 로컬 사진은 확장자 대신 파일 서명과 아래 이미지 디코딩으로 확인한다.
+    const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+    const matches = (offset, signature) => signature.every((value, i) => bytes[offset + i] === value);
+    return matches(0, [0xff, 0xd8, 0xff]) || matches(0, [137, 80, 78, 71, 13, 10, 26, 10])
+      || (matches(0, [82, 73, 70, 70]) && matches(8, [87, 69, 66, 80]));
+  }
+
   async function compress(file) {
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw new Error("JPG, PNG, WebP 사진을 선택해 주세요.");
     if (!file.size || file.size > 10 * 1024 * 1024) throw new Error("사진은 한 장당 10MB 이하로 선택해 주세요.");
+    if (!(await supportedPhoto(file))) throw new Error("JPG, PNG, WebP 사진을 선택해 주세요.");
     const url = URL.createObjectURL(file);
     try {
       const picture = new Image();
