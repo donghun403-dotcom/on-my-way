@@ -128,34 +128,48 @@ test("책 카드가 달 목록과 담기는 내용, 비용을 함께 보여준�
   await expect(page.locator("#diaryBookMonth")).toHaveValue(BOOK_MONTH);
   await expect(page.locator("#diaryBookContents")).toContainText("2일의 기록");
   await expect(page.locator("#diaryBookContents")).toContainText("4마디");
-  await expect(page.locator("#diaryBookCost")).toHaveText("에너지 10");
+  await expect(page.locator("#diaryBookCost")).toHaveText("10크레딧");
   await expect(page.locator("#diaryBookDone")).toBeHidden();
   diagnostics.expectClean();
 });
 
-/* 스펙 4장·7장: 무엇이 담기고 파일이 어디에 남는지 만들기 전에 밝힌다. */
-test("생성 전에 담기는 내용과 저장 위치를 밝힌다", async ({ page }) => {
+test("생성 전에 담기는 내용과 책이 사라지는 시점을 밝힌다", async ({ page }) => {
   await prepareBook(page);
   await openBookCard(page);
   const notice = page.locator("#diaryBookCard .diary-book-notice");
   await expect(notice).toContainText("감정 기록과 올리와 나눈 대화");
-  await expect(notice).toContainText("이 기기에 저장");
-  await expect(notice).toContainText("서버에는 올라가지 않아요");
+  await expect(notice).toContainText("자동 저장되지 않아요");
+  await expect(notice).toContainText("새로고침하거나 다른 책을 만들면 사라져요");
 });
 
 /* 무료 권은 폐지됐다. 몇 권째든 값은 항상 10이라 "이번 달 무료"가 뜰 자리가 없다. */
-test("두 번째 권도 값이 에너지 10으로 그대로다", async ({ page }) => {
+test("권당 10크레딧을 안내하고 실제 차감액을 표시한다", async ({ page }) => {
   await prepareBook(page);
   await openBookCard(page);
-  await expect(page.locator("#diaryBookCost")).toHaveText("에너지 10");
+  await expect(page.locator("#diaryBookCost")).toHaveText("10크레딧");
 
   await page.locator("#diaryBookCreate").click();
   await expect(page.locator("#diaryBookStatus")).toContainText("한 권이 완성됐어요");
-  await expect(page.locator("#diaryBookStatus")).toContainText("에너지를 10 썼어요");
-  await expect(page.locator("#diaryBookCost")).toHaveText("에너지 10");
+  await expect(page.locator("#diaryBookStatus")).toContainText("AI 크레딧 10개를 사용했어요");
+  await expect(page.locator("#diaryBookCost")).toHaveText("10크레딧");
 });
 
-/* §E — 체험 계정의 북 진입점은 실제 생성을 시도하지 않고 샘플만 연다. */
+test("새로 만든 다른 달의 책은 이전 달 본문을 재사용하지 않는다", async ({ page }) => {
+  await prepareBook(page);
+  await openBookCard(page);
+  const create = page.locator("#diaryBookCreate");
+  const month = page.locator("#diaryBookMonth");
+  const cover = page.locator("#sampleBookPages .book-cover-month");
+  await month.selectOption(BOOK_MONTH);
+  await create.click();
+  await expect(cover).toHaveText("2026년 6월");
+  await page.locator("#sampleBookClose").click();
+  await month.selectOption(OTHER_MONTH);
+  await create.click();
+  await expect(cover).toHaveText("2026년 5월");
+  await expect(page.locator("#sampleBookPages")).toContainText("지난달의 기록.");
+});
+
 test("체험 계정에는 생성 폼 대신 잠금 안내와 샘플이 뜬다", async ({ page }) => {
   const calls = await prepareBook(page, {
     usage: createUsageResponse({ plan: "trial", trialEligible: false }),
@@ -243,7 +257,7 @@ test("내 책 뷰어에는 샘플 배지와 Pro 유도가 붙지 않는다", asy
   await expect(page.locator("#sampleBookPages .book-cover-title")).toHaveText("작게 시작한 달");
 });
 
-test("만들기에 실패하면 에너지가 확정 차감되지 않는다고 알린다", async ({ page }) => {
+test("만들기에 실패하면 크레딧이 확정 차감되지 않는다고 알린다", async ({ page }) => {
   await prepareBook(page, { status: 503 });
   const diagnostics = monitorPage(page, {
     allowedConsoleMessages: ["status of 503"],
@@ -278,7 +292,8 @@ test("만료 임박 안내에서 그 달의 책 만들기로 바로 이어진다
   await openBookCard(page);
 
   const retention = page.locator("#dayPageRetention");
-  await expect(retention).toContainText("사라지기 전에 다이어리 북 한 권으로 간직할 수 있어요");
+  await expect(retention).toContainText("원본을 내보내세요");
+  await expect(retention).toContainText("다이어리 북은 자동 저장되지 않아요");
   // 클릭 전에는 그 달이 아니어야 클릭이 옮긴 것임을 증명한다.
   await expect(page.locator("#diaryBookMonth")).not.toHaveValue(expiringMonth);
   await page.locator("#diaryBookDetails > summary").click();

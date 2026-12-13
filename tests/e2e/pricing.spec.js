@@ -43,6 +43,7 @@ test("비로그인 가격표는 무료·Pro 이용 조건을 표시하고 결제
   const proCard = page.locator("#pricingProCard");
   await expect(pricing).toBeVisible();
   await expect(page.locator("#pricingPolicyStatus")).toContainText("무료와 Pro 이용 안내");
+  await expect.poll(() => page.evaluate(() => document.querySelector("#pricingTitle").getBoundingClientRect().top >= document.querySelector(".site-header").getBoundingClientRect().bottom)).toBe(true);
   const proPrice = await readProPriceKRW(page);
   await expect(page.locator("#pricingFreePrice")).toHaveText("₩0");
   await expect(page.locator("#pricingProPrice")).toHaveText(formatPriceSymbol(proPrice));
@@ -71,12 +72,79 @@ test("비로그인 가격표는 무료·Pro 이용 조건을 표시하고 결제
   // 가격표에 보이는 금액은 전부 정책 값이어야 한다. 다른 숫자가 남아 있으면 여기서 걸린다.
   expect(pricingCopy.match(VISIBLE_PRICE) || []).toEqual([formatPriceSymbol(proPrice)]);
   await expectWebPaymentStateCopy(page);
+  await expect(page.locator("#pricingPlayLink")).toBeHidden();
   await expectWebProCtaLocked(page, page.locator("#pricingProCta"));
   await expectNoHorizontalOverflow(page);
   await page.locator("#pricingFreeCta").click();
   await waitForAppReady(page);
   await expect(page.locator("#memoryNote")).toBeVisible();
   diagnostics.expectClean();
+});
+
+test("웹 결제를 준비하는 동안 Play 연동이 확인될 때만 앱을 안내한다", async ({ page }) => {
+  const account = await mockAccountExperience(page);
+  await page.route("**/api/health", (route) => route.fulfill({ json: { ok: true, services: { payments: false, storeBilling: true } } }));
+  await page.goto("/#pricing");
+  await waitForBootstrap(page);
+  const play = page.locator("#pricingPlayLink");
+  await expect(play).toBeVisible();
+  await expect(play).toHaveAttribute("href", "https://play.google.com/store/apps/details?id=com.olivenrich.onmyway");
+  await expect(page.locator("#pricingProCtaStatus")).toContainText("같은 계정");
+  await expect(page.locator("#pricingProCta")).toBeHidden();
+  account.user = { id: "paid", provider: "google", name: "올리버", plan: "pro", role: "member" };
+  account.usage = createUsageResponse({ plan: "pro" });
+  await page.reload();
+  await waitForBootstrap(page);
+  await expect(page.locator("#pricingProCta")).toHaveText("현재 이용 중");
+  await expect(play).toBeHidden();
+});
+
+test("가격표에서 계절별 문구와 샘플 북을 결제나 AI 호출 없이 미리 본다", async ({ page }) => {
+  await mockAccountExperience(page);
+  const calls = [];
+  page.on("request", (r) => {
+    if (/\/api\/(ai|billing)\//.test(r.url()) && r.method() === "POST") calls.push(r.url());
+  });
+  await page.goto("/#pricing");
+  await waitForBootstrap(page);
+  for (const name of ["winter", "spring", "summer", "autumn"]) {
+    const pick = page.locator(`[data-season-preview="${name}"]`);
+    await pick.click();
+    await expect(pick).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("#seasonPostcard")).toHaveAttribute("src", `assets/diary-stationery/postcard-${name}.webp`);
+    await page.locator(".season-print img").evaluateAll((images) => Promise.all(images.map((img) => img.decode())));
+  }
+  await page.locator("#pricingProCard .diary-preview-link").click();
+  await waitForAppReady(page);
+  await expect(page.locator("#sampleBookDialog")).toBeVisible();
+  await expect(page.locator("#sampleBookNote")).toContainText("올리버");
+  await expect(page.locator("#sampleBookCta")).toHaveText("Pro 혜택 보기");
+  await expect(page).not.toHaveURL(/sample-book/);
+  expect(calls).toEqual([]);
+});
+
+test("Pro 선택 후 로그인하면 가격표로 돌아와 다시 선택할 때까지 결제를 시작하지 않는다", async ({ page }) => {
+  const account = await mockAccountExperience(page, { paymentsEnabled: true });
+  const billing = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/billing/") && r.method() === "POST") billing.push(r.url());
+  });
+  await page.route("**/api/auth/google/start**", (route) => {
+    const redirect = new URL(route.request().url()).searchParams.get("redirect");
+    account.user = { id: "pricing-login", provider: "google", name: "올리버", plan: "free", role: "member" };
+    account.usage = createUsageResponse({ plan: "free" });
+    // WebKit은 route.fulfill을 통한 302 응답을 지원하지 않는다.
+    return route.fulfill({ contentType: "text/html", body: `<script>location.replace(${JSON.stringify(redirect + "&auth=success")})</script>` });
+  });
+  await page.goto("/#pricing");
+  await waitForBootstrap(page);
+  await page.locator("#pricingProCta").click();
+  await page.locator('#authSheet [data-auth-provider="google"]').click();
+  await expect(page.locator("#pricingProCta")).toHaveText("Pro 시작하기");
+  await expect(page.locator("#pricingTitle")).toBeVisible();
+  await expect(page).toHaveURL(/\/#pricing$/);
+  await expect(page.locator("#billingConfirmButton")).toBeHidden();
+  expect(billing).toEqual([]);
 });
 
 test("무료 사용자는 AI 한도 0와 결제 비활성 CTA를 본다", async ({ page }) => {

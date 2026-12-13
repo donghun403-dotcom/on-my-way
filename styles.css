@@ -15891,7 +15891,7 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
   --diary-ink: #34413d;
   --diary-muted: #59675f;
   --diary-line: #c8cebe;
-  --diary-cover: #395e65;
+  --diary-cover: #4b6246;
   --diary-grain: url("assets/diary-paper-grain.webp");
   --diary-wash: linear-gradient(#ffffff7a, #ffffff7a);
   --diary-page: #fffcf2;
@@ -16026,13 +16026,14 @@ button.is-plan-locked[aria-disabled="true"] { opacity: .68; }
 .diary-art-label img { display: block; width: 54px; height: 43px; object-fit: contain; }
 .diary-art-credit { display: grid; gap: 2px; line-height: 1.35; }
 .diary-art-original, .diary-art-source { color: #555b54; font-size: 12px; }
+.diary-art-source [data-art-museum] { word-break: keep-all; }
 .diary-art-credit strong { color: #313832; font-size: 15px; font-weight: var(--weight-title); word-break: keep-all; }
 .diary-art-arrow { color: #465c51; font-size: 15px; }
 .diary-date-head .diary-day-detail {
   grid-column: 2;
   grid-row: 1 / 3;
   justify-self: end;
-  width: clamp(60px, 7vw, 85px);
+  width: clamp(76px, 9vw, 100px);
   aspect-ratio: 4 / 3;
 }
 .diary-day-detail .diary-plate {
@@ -16747,8 +16748,20 @@ body.home-page {
   font-weight: 400;
   word-break: keep-all;
 }
-.home-mood-stickers { display: flex; gap: 6px; margin-top: 12px; }
-.home-mood-stickers img { width: clamp(44px, 13vw, 52px); height: auto; }
+.home-mood-stickers { display: flex; gap: clamp(3px, 1vw, 9px); margin-top: 14px; }
+.home-mood-stickers a {
+  flex: 0 1 56px;
+  min-width: 44px;
+  border-radius: 50%;
+  background: #ffffffa8;
+  box-shadow: 0 2px 4px #6544201c, 0 0 0 1px #ac9e842e;
+}
+.home-mood-stickers img { display: block; width: 100%; height: auto; }
+.home-mood-stickers a:is(:hover, :focus-visible) { background: #fff; outline: 2px solid var(--home-olive); outline-offset: 1px; }
+@media (prefers-reduced-motion: no-preference) {
+  .home-mood-stickers a { transition: transform .16s ease; }
+  .home-mood-stickers a:is(:hover, :focus-visible) { transform: translateY(-3px) rotate(-6deg); }
+}
 .home-cover-copy .hero-cta { gap: 6px; margin-top: 24px; }
 .home-diary-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 [data-pwa-install][hidden] { display: none !important; }
@@ -16839,6 +16852,7 @@ body.home-page {
 .footer-merchant a { color: inherit; text-underline-offset: 3px; }
 
 .home-page :is(#appTour, #pricing, #designFlow) {
+  scroll-margin-top: 112px;
   margin-top: 20px;
   padding: clamp(20px, 4vw, 48px) clamp(14px, 3vw, 36px);
   background: var(--home-paper);
@@ -17192,4 +17206,112 @@ body.home-page {
   .season-example { padding: 13px 17px 6px; }
   .season-example h3 { margin-top: 4px; }
   .season-example header img { width: 62px; }
+}
+
+/* 홈의 종이 색과 책갈피 색을 글쓰기 화면까지 이어 간다. */
+.execution-page :is(.execution-header, .execution-tabbar) {
+  background: #fffcf6f7;
+  border-color: #dfd7c6;
+  box-shadow: 0 4px 20px #58492f10;
+}
+.execution-page .execution-tabbar .tab { color: #655e50; }
+.execution-page .execution-tabbar .tab.active { color: #374d32; background: #e5ecdc; }
+.execution-page .execution-tabbar .tab.active .tab-icon { color: inherit; }
+.home-cover-copy .hero-cta-note { word-break: keep-all; line-height: 1.55; }
+.home-cover-copy .hero-store-link { display: inline-flex; align-items: center; min-height: 44px; text-underline-offset: 4px; }
+.diary-example-actions { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 8px 24px; margin-top: 24px; }
+.diary-example-actions a, .diary-preview-link:not([hidden]) {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 44px;
+  gap: 10px;
+  color: #425a3e;
+  font-size: 14px;
+  font-weight: var(--weight-emphasis);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.diary-example-actions a:first-child { padding: 10px 20px; color: white; background: var(--home-olive); border-radius: 7px; text-decoration: none; }
+.home-page .pricing-v2-heading { margin-bottom: 18px; word-break: keep-all; }
+.home-page .pricing-v2-heading p:not(.pricing-policy-status) { text-wrap: balance; }
+.home-page[data-pricing-ready="true"][data-pricing-state="ready"] .pricing-policy-status { display: none; }
+.season-studio {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 16px clamp(30px, 6vw, 78px);
+  padding: 20px 14px;
+  margin: 0 auto 32px;
+  background: repeating-linear-gradient(transparent 0 27px, #90785f20 27px 28px), #fbf6eb;
+  border-block: 1px solid #ddd4c2;
+  text-align: left;
+  word-break: keep-all;
+}
+.season-studio h3 { margin: 0; font-size: 20px; color: var(--home-ink); letter-spacing: -.04em; }
+.season-studio p { margin: 6px 0 14px; font-size: 14px; line-height: 1.6; color: var(--home-muted); }
+.season-print {
+  position: relative;
+  width: min(205px, 72%);
+  aspect-ratio: 3 / 2;
+  margin: 4px 0;
+  border: 4px solid #fff;
+  box-shadow: 1px 4px 10px #72512d30;
+  transform: rotate(-3deg);
+}
+.season-print::before {
+  content: "";
+  position: absolute;
+  top: -10px;
+  left: 32%;
+  width: 36%;
+  height: 18px;
+  transform: rotate(6deg);
+  background: repeating-linear-gradient(45deg, #efcaa2cf 0 6px, #fae6c8df 6px 12px);
+}
+#seasonPostcard { display: block; width: 100%; height: 100%; }
+#seasonWeather { position: absolute; right: -15%; bottom: -4px; width: 38%; height: auto; transform: rotate(10deg); filter: drop-shadow(1px 3px 2px #64513a22); }
+#seasonCaption {
+  position: absolute;
+  left: -6px;
+  bottom: 10px;
+  padding: 3px 8px;
+  background: #fffdf4ed;
+  box-shadow: 0 1px 3px #513b2b20;
+  color: #423c30;
+  font: 600 clamp(12px, 1.3vw, 15px) / 1.5 Georgia, "Batang", serif;
+}
+.season-switch { display: flex; gap: 6px; }
+.season-switch button {
+  min-width: 44px;
+  min-height: 44px;
+  flex: 1;
+  padding: 6px;
+  color: var(--home-olive);
+  font-size: 14px;
+  font-weight: var(--weight-emphasis);
+  background: #fffdf7;
+  border-radius: 7px;
+  border: 1px solid #c6c8b9;
+}
+.season-switch button[aria-pressed="true"] { color: white; background: var(--home-olive); border-color: var(--home-olive); }
+.season-switch button:focus-visible { outline: 2px solid var(--home-olive); outline-offset: 2px; }
+.home-page #pricingPlayLink:not([hidden]) { background: var(--home-olive); font-size: 15px; border-radius: 8px; box-shadow: none; text-decoration: none; }
+.home-page #pricingPlayLink[hidden], .home-page #pricingProCta[hidden], .home-page #pricingBottomProCta[hidden] { display: none; }
+.home-page #pricingProCtaStatus { margin-top: 0; font-size: 13px; word-break: keep-all; }
+.home-page .pricing-final-actions:has(#pricingBottomProCta[hidden]) { grid-template-columns: 1fr; }
+@media (max-width: 690px) {
+  .season-studio { flex-direction: column; text-align: center; gap: 12px; margin-bottom: 20px; }
+  .season-studio h3 { font-size: 17px; }
+  .season-studio p { margin: 4px 0 10px; font-size: 13px; }
+  .season-print { width: min(178px, 74%); }
+  .home-page #pricing .pricing-plan-pro { order: -1; }
+  .home-page #pricing .pricing-plan-card { padding: 17px; gap: 10px; }
+  .home-page #pricing .pricing-plan-benefits li { min-height: 36px; padding-block: 8px; }
+  .home-page #pricing .pricing-cta-status:empty { display: none; }
+  .home-page #pricing .pricing-v2-heading h2 { font-size: clamp(19px, 5.6vw, 24px); }
+  .home-page #pricing .pricing-v2-heading > p { margin-top: 8px; }
+  .home-page .diary-art-label a { grid-template-columns: 42px minmax(0, 1fr) auto; gap: 8px; padding-inline: 4px; }
+  .home-page .diary-art-label img { width: 42px; }
 }

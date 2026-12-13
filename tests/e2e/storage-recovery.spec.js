@@ -272,6 +272,55 @@ test("게스트 데이터가 없으면 선택을 묻지 않는다", async ({ pag
 /* 실제 화면에서 고르는 데까지가 수정 범위다. 네이티브 confirm은 쓰지 않는다. */
 const RELOGIN_USER = { id: "account-a", provider: "kakao", name: "재로그인 사용자", email: "a@example.com", plan: "expired", role: "member" };
 
+test("로그인 전 기록의 사본 저장이 실패하면 원본을 지우거나 회원 계정으로 전송하지 않는다", async ({ page }) => {
+  await mockAccountExperience(page, { user: RELOGIN_USER });
+  const syncRequests = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/account/state") syncRequests.push(request.method());
+  });
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("quota-test")) return;
+    sessionStorage.setItem("quota-test", "1");
+    localStorage.setItem("onmyway:active-scope", "anonymous:before-login");
+    localStorage.setItem("omwExecutionState", JSON.stringify({ dailyMemories: [{ id: "guest-memory", diaryDate: "2026-12-13", note: "처음 쓴 글" }] }));
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "onmyway:anonymous:before-login:state") throw new DOMException("quota", "QuotaExceededError");
+      return setItem.call(this, key, value);
+    };
+  });
+  await page.goto("/app.html?tab=memory");
+  await expect(page.getByRole("alert")).toContainText("저장 공간");
+  await expect(page.locator("#view-memory")).toHaveCount(0);
+  expect(syncRequests).toEqual([]);
+  expect(await page.evaluate(() => localStorage.getItem("onmyway:active-scope"))).toBe("anonymous:before-login");
+  expect((await readStored(page, "omwExecutionState")).dailyMemories[0].note).toBe("처음 쓴 글");
+  await page.getByRole("button", { name: "다시 시도" }).click();
+  await waitForAppReady(page);
+  const snapshot = await readStored(page, "onmyway:anonymous:before-login:state");
+  expect(JSON.parse(snapshot.omwExecutionState).dailyMemories[0].note).toBe("처음 쓴 글");
+});
+
+test("저장 충돌이 나면 응답을 기다리는 중에 저장한 일기까지 사본에 담는다", async ({ page }) => {
+  await mockAccountExperience(page, { user: RELOGIN_USER });
+  await page.goto("/app.html?tab=memory");
+  await waitForAppReady(page);
+  await page.route("**/api/account/state", async (route) => {
+    await page.evaluate(() => localStorage.setItem("omwExecutionState", JSON.stringify({ note: "더 적은 내용" })));
+    return route.fulfill({ status: 409, json: { state: { omwExecutionState: '{"note":"다른 기기"}' }, revision: 3 } });
+  });
+  const result = await page.evaluate(async () => {
+    window.clearInterval(accountSyncTimer);
+    localStorage.setItem("omwExecutionState", JSON.stringify({ note: "처음 쓴 글" }));
+    const status = await saveAccountStateToServer();
+    const key = Object.keys(localStorage).find((name) => name.startsWith("onmyway:user:account-a:sync-conflict:"));
+    const backup = JSON.parse(localStorage.getItem(key));
+    return { status, note: JSON.parse(backup.omwExecutionState).note };
+  });
+  expect(result).toEqual({ status: "conflict-applied", note: "더 적은 내용" });
+  expect((await readStored(page, "omwExecutionState")).note).toBe("다른 기기");
+});
+
 async function waitForAccountScope(page, state) {
   // A scope change reloads the page. Wait for the final document's authentication result.
   await expect(async () => {

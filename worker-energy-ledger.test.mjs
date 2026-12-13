@@ -479,8 +479,23 @@ test("웹의 같은 회원만 검증된 Play Pro를 쓰며 해지·환불이 이
     await store.insertEntitlement(row);
     for (const path of ["/api/auth/me", "/api/billing/status"]) {
       const status = await app.call(path, { method: "GET" });
-      assert.equal((await status.json()).user.plan, "pro");
+      const { user } = await status.json();
+      assert.equal(user.plan, "pro");
+      assert.equal(user.billingProvider, "google_play");
     }
+    const cancel = await app.call("/api/billing/cancel");
+    assert.equal(cancel.status, 409);
+    assert.equal((await cancel.json()).code, "MANAGE_IN_GOOGLE_PLAY");
+    const session = await app.call("/api/auth/me", { method: "GET" });
+    assert.equal((await session.json()).user.subscriptionStatus, null);
+    const page = { id: "2026-12-13", stationery: "grid", decorations: [{ id: "leaf", sticker: "supply-leaf" }] };
+    const save = await app.call("/api/account/state", {
+      method: "PUT",
+      body: { userId: row.user_id, baseRevision: 0, state: { omwExecutionState: JSON.stringify({ dailyMemories: [page] }) } },
+    });
+    assert.equal(save.status, 200);
+    const synced = await app.call("/api/account/state", { method: "GET" });
+    assert.deepEqual(JSON.parse((await synced.json()).state.omwExecutionState).dailyMemories, [page]);
     assert.equal((await (await app.usage()).json()).monthly.limit, 250);
     assert.equal((await app.chat("paid")).status, 200);
     await store.updateEntitlement(row.entitlement_id, { state: "canceled", expires_at: Date.now() + 60_000 });

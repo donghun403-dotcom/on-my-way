@@ -369,6 +369,7 @@ let aiUsageState = null;
 let aiUsageRequest = null;
 let aiUsageError = "";
 let paymentsEnabled = false;
+let playBillingAvailable = false;
 let pendingRevisionAction = "revise_plan";
 let pricingPolicyPromise = null;
 let pageLeaving = false;
@@ -554,9 +555,14 @@ const ACCOUNT_SYNC_RESULT = Object.freeze({
   FAILED: "failed",
 });
 
+function isCurrentSyncAccount(user) {
+  return authUiState.user?.id === user.id && localStorage.getItem(ACCOUNT_STORAGE_SCOPE_KEY) === getAccountStorageScope(user);
+}
+
 async function saveAccountStateToServer({ keepalive = false, timeoutMs = 0 } = {}) {
   const user = authUiState.user;
   if (!user?.id) return ACCOUNT_SYNC_RESULT.FAILED;
+  if (!isCurrentSyncAccount(user)) return ACCOUNT_SYNC_RESULT.ACCOUNT_CHANGED;
   if (accountSyncInFlight) return ACCOUNT_SYNC_RESULT.BUSY;
   const state = captureServerSyncState();
   const serialized = JSON.stringify(state);
@@ -580,11 +586,13 @@ async function saveAccountStateToServer({ keepalive = false, timeoutMs = 0 } = {
       }),
     });
     const data = await response.json().catch(() => ({}));
-    if (response.status === 409 && data.code === "ACCOUNT_CHANGED") return ACCOUNT_SYNC_RESULT.ACCOUNT_CHANGED;
+    if (!isCurrentSyncAccount(user) || (response.status === 409 && data.code === "ACCOUNT_CHANGED")) return ACCOUNT_SYNC_RESULT.ACCOUNT_CHANGED;
     if (response.status === 409) {
-      backupSyncConflict(user.id, state);
-      applyServerSyncState(user.id, data.state || {});
-      writeAccountSyncMeta(user.id, data.revision, data.state || {});
+      if (!data.state || typeof data.state !== "object" || Array.isArray(data.state) || !Number.isInteger(data.revision)) return ACCOUNT_SYNC_RESULT.FAILED;
+      // 응답을 기다리는 사이 저장한 일기까지 포함한다.
+      backupSyncConflict(user.id, captureServerSyncState());
+      applyServerSyncState(user.id, data.state);
+      writeAccountSyncMeta(user.id, data.revision, data.state);
       showToast("다른 기기의 최신 데이터를 불러왔어요. 이 기기의 충돌 사본도 안전하게 보관했어요.");
       return ACCOUNT_SYNC_RESULT.CONFLICT_APPLIED;
     }
@@ -604,6 +612,7 @@ async function initializeAccountStateSync() {
   const user = authUiState.user;
   if (!user?.id) return;
   const response = await accountRequest("/api/account/state");
+  if (!isCurrentSyncAccount(user)) return;
   const serverState = response.state || {};
   const serverRevision = Number(response.revision || 0);
   const localState = captureServerSyncState();
@@ -630,7 +639,16 @@ async function initializeAccountStateSync() {
 }
 
 function switchAccountStorageScope(targetScope, { allowAnonymousMerge = false } = {}) {
+  const changes = [];
+  function write(key, value) {
+    const previous = localStorage.getItem(key);
+    if (previous === value) return;
+    if (typeof value === "string") localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+    changes.push([key, previous]);
+  }
   try {
+    targetScope ??= getAccountStorageScope(authUiState.user);
     let currentScope = localStorage.getItem(ACCOUNT_STORAGE_SCOPE_KEY);
     if (!currentScope) {
       const legacyScope = localStorage.getItem(LEGACY_ACCOUNT_STORAGE_SCOPE_KEY);
@@ -641,7 +659,6 @@ function switchAccountStorageScope(targetScope, { allowAnonymousMerge = false } 
 
     const currentSnapshot = captureAccountStorage();
     localStorage.setItem(accountSnapshotKey(currentScope), JSON.stringify(currentSnapshot));
-    ACCOUNT_SCOPED_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
 
     const targetSnapshot = readAccountSnapshot(targetScope);
     /* 게스트가 만든 계획이 있으면 여기서 승계 여부를 정하지 않는다. 두 스냅샷은 각자의
@@ -650,27 +667,26 @@ function switchAccountStorageScope(targetScope, { allowAnonymousMerge = false } 
        그래서 로그아웃 중에 만든 계획이 재로그인 한 번에 사라졌다. */
     if (allowAnonymousMerge && targetScope.startsWith("user:") && currentScope.startsWith("anonymous:")
       && (snapshotHasPlan(currentSnapshot) || snapshotHasDiary(currentSnapshot))) {
-      localStorage.setItem(PENDING_PLAN_CHOICE_KEY, JSON.stringify({
+      write(PENDING_PLAN_CHOICE_KEY, JSON.stringify({
         targetScope,
         guestScope: currentScope,
         at: Date.now(),
       }));
     }
-    restoreAccountSnapshot(targetSnapshot);
+    for (const key of ACCOUNT_SCOPED_STORAGE_KEYS) write(key, targetSnapshot[key] ?? null);
+    write(LEGACY_ACCOUNT_STORAGE_SCOPE_KEY, null);
     localStorage.setItem(ACCOUNT_STORAGE_SCOPE_KEY, targetScope);
-    localStorage.removeItem(LEGACY_ACCOUNT_STORAGE_SCOPE_KEY);
     return true;
   } catch (error) {
     console.warn("Unable to isolate account storage", error);
-    ACCOUNT_SCOPED_STORAGE_KEYS.forEach((key) => {
+    // 사본 저장부터 실패했다면 원본은 건드리지 않는다. 중간에 실패하면 성공한 변경만 역순으로 복원한다.
+    for (const [key, previous] of changes.reverse()) {
       try {
-        localStorage.removeItem(key);
+        if (previous === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, previous);
       } catch {}
-    });
-    try {
-      localStorage.setItem(ACCOUNT_STORAGE_SCOPE_KEY, targetScope);
-    } catch {}
-    return true;
+    }
+    return null;
   }
 }
 
@@ -1011,9 +1027,7 @@ function sendFunnelEvent(step) {
   if (!repeatableFunnelEvents.has(step)) sentFunnelEvents.add(step);
   try {
     const body = JSON.stringify({ step });
-    if (navigator.sendBeacon) {
-      navigator.sendBeacon(FUNNEL_ENDPOINT, new Blob([body], { type: "application/json" }));
-    } else {
+    if (!navigator.sendBeacon?.(FUNNEL_ENDPOINT, new Blob([body], { type: "application/json" }))) {
       fetch(FUNNEL_ENDPOINT, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body }).catch(() => {});
     }
   } catch (error) {
@@ -1130,7 +1144,10 @@ async function verifyStorePurchases(purchases) {
       showToast(error?.message || "구매를 확인하지 못했어요.");
     }
   }
-  if (verified) await loadAiUsage({ force: true });
+  if (verified) {
+    if (authUiState.user && authUiState.user.plan !== "pro") authUiState.user.billingProvider = "google_play";
+    await loadAiUsage({ force: true });
+  }
   return verified;
 }
 
@@ -1618,6 +1635,7 @@ const myPagePlanTitle = document.querySelector("#myPagePlanTitle");
 const myPagePlanMeta = document.querySelector("#myPagePlanMeta");
 const myPageSubscribeButton = document.querySelector("#myPageSubscribe");
 const myPageCancelProButton = document.querySelector("#myPageCancelPro");
+const myPagePaymentNote = document.querySelector("#myPagePaymentNote");
 const myPageLogoutButton = document.querySelector("#myPageLogout");
 const myPageUsageCard = document.querySelector("#myPageUsageCard");
 const myPageUsageStatus = document.querySelector("#myPageUsageStatus");
@@ -1709,9 +1727,12 @@ function renderMyPageSheet() {
   const plan = aiUsageState?.plan || user.plan || "expired";
   const isPro = plan === "pro";
   const isComplimentary = isPro && user.subscriptionStatus === "complimentary";
+  const isPlay = isPro && user.billingProvider === "google_play";
   if (myPagePlanTitle) myPagePlanTitle.textContent = isPro ? "Pro" : "무료";
   if (myPagePlanMeta) {
-    if (isPro) {
+    if (isPlay) {
+      myPagePlanMeta.textContent = "Google Play에서 구독한 Pro를 이용 중이에요.";
+    } else if (isPro) {
       const price = pricingPolicy?.PLAN_CONFIG?.pro?.priceKRW;
       myPagePlanMeta.textContent = isComplimentary
         ? `${formatAccountDate(user.proSince)}부터 무료·관리자 제공으로 이용 중 · 결제 없음`
@@ -1731,7 +1752,11 @@ function renderMyPageSheet() {
       else meta.textContent = pricingPolicy ? `월 ${formatWon(pricingPolicy.PLAN_CONFIG.pro.priceKRW)}` : "월 요금 확인 중";
     }
   }
-  if (myPageCancelProButton) myPageCancelProButton.hidden = !isPro || isComplimentary;
+  if (myPageCancelProButton) {
+    myPageCancelProButton.hidden = !isPro || isComplimentary;
+    myPageCancelProButton.textContent = isPlay ? "Google Play에서 구독 관리" : "구독 해지";
+  }
+  if (myPagePaymentNote) myPagePaymentNote.hidden = isPro || paymentsEnabled;
   renderMyPageUsage();
 }
 
@@ -1821,6 +1846,7 @@ async function loadAuthProviders() {
 
 async function startOAuth(provider) {
   if (!AUTH_PROVIDER_IDS.has(provider) || activeAuthProvider) return;
+  if (reviewDiaryBeforeLogin()) return;
   setAuthProviderMessage("");
   setAuthProviderBusy(provider);
   try {
@@ -1909,6 +1935,7 @@ function authRedirectPath() {
   if (params.get("redirect") === "admin") return "/admin.html";
   if (params.get("return") === "/delete-account") return "/delete-account";
   if (params.get("return") === "/?resumeGoal=1") return "/?resumeGoal=1";
+  if (pricingProCard && location.hash === "#pricing") return "/?resumePricing=1";
   // 온보딩에서 바로 연 로그인도 돌아온 뒤 계획 저장을 이어가야 한다.
   if (readManualPlanAuthIntent()) return "/?resumeGoal=1";
   if (document.body.classList.contains("home-page")) return "/app.html";
@@ -2072,6 +2099,10 @@ function configureAdminLoginMode(enabled) {
 }
 
 async function cancelProSubscription() {
+  if (authUiState.user?.billingProvider === "google_play") {
+    location.assign(`https://play.google.com/store/account/subscriptions?sku=${STORE_PRODUCT_ID}&package=com.olivenrich.onmyway`);
+    return;
+  }
   const confirmed = window.confirm("PRO 구독을 해지할까요? 이미 결제한 이용 기간이 끝날 때까지 PRO를 이용할 수 있어요.");
   if (!confirmed) return;
   try {
@@ -2099,7 +2130,7 @@ async function logoutAccount() {
       localStorage.removeItem(TRIAL_ACCESS_KEY);
     } catch {}
   }
-  switchAccountStorageScope(getAccountStorageScope(null));
+  switchAccountStorageScope();
   location.href = "/";
 }
 
@@ -2229,7 +2260,23 @@ async function initAccountExperience() {
   }
 
   if (!isActivePage()) return false;
-  if (switchAccountStorageScope(getAccountStorageScope(authUiState.user), { allowAnonymousMerge: Boolean(authUiState.user) })) {
+  const switched = switchAccountStorageScope(null, { allowAnonymousMerge: Boolean(authUiState.user) });
+  if (switched === null) {
+    // 잘못된 계정으로 이전 기록을 보여 주거나 업로드하지 않는다.
+    authUiState.user = null;
+    setBootstrapMarker("authState", "error");
+    const message = document.createElement("p");
+    message.setAttribute("role", "alert");
+    message.textContent = "기록을 안전하게 옮기지 못해 연결을 멈췄어요. 이 사이트의 데이터는 지우지 말고 브라우저의 저장 공간과 권한을 확인해 주세요.";
+    const retry = document.createElement("button");
+    retry.className = "drawer-login-button";
+    retry.textContent = "다시 시도";
+    retry.addEventListener("click", () => location.reload());
+    document.body.replaceChildren(message, retry);
+    document.documentElement.classList.remove("account-storage-pending");
+    return false;
+  }
+  if (switched) {
     location.reload();
     return false;
   }
@@ -2385,7 +2432,7 @@ function hydratePolicyValues() {
     const cost = AI_CREDIT_COSTS[element.dataset.aiCreditCost];
     if (Number.isFinite(cost)) element.textContent = String(cost);
   });
-  if (pricingPolicyStatus) pricingPolicyStatus.textContent = `무료와 Pro 이용 안내 · ${pricingPolicy.POLICY_VERSION}`;
+  if (pricingPolicyStatus) pricingPolicyStatus.textContent = "무료와 Pro 이용 안내";
 }
 
 function formatUsageTime(value, timeZone = aiUsageState?.timeZone) {
@@ -2616,6 +2663,13 @@ function renderPricingExperience() {
   const label = !user && paymentsEnabled ? "로그인하고 Pro 시작하기" : cta.label;
   setPricingCta(pricingProCta, label, { disabled: cta.disabled });
   setPricingCta(pricingBottomProCta, label, { disabled: cta.disabled });
+  const offerPlay = !paymentsEnabled && playBillingAvailable && plan !== "pro";
+  const playLink = document.querySelector("#pricingPlayLink");
+  if (playLink) {
+    playLink.hidden = !offerPlay;
+    pricingProCta.hidden = offerPlay;
+    pricingBottomProCta.hidden = offerPlay;
+  }
   setPricingCta(pricingFreeCta, "다이어리 펼치기", { href: "app.html?tab=memory" });
   setPricingCta(pricingBottomCta, "다이어리 펼치기", { href: "app.html?tab=memory" });
   if (pricingPaymentState) {
@@ -2626,7 +2680,9 @@ function renderPricingExperience() {
       : "웹 결제를 준비 중이에요. 무료 다이어리는 지금 바로 쓸 수 있어요.";
   }
   if (pricingProCtaStatus) {
-    pricingProCtaStatus.textContent = paymentsEnabled
+    pricingProCtaStatus.textContent = offerPlay
+      ? "웹 결제는 준비 중이에요. Android 앱에서 Pro를 구독하면 같은 계정으로 웹에서도 이용할 수 있어요."
+      : paymentsEnabled
       ? nativeBilling ? "구독과 결제는 Google Play가 처리해요." : "카드 결제는 토스페이먼츠가 안전하게 처리해요."
       : "웹 결제가 열리기 전에는 청구되지 않아요.";
   }
@@ -2641,8 +2697,15 @@ async function loadPaymentAvailability() {
   try {
     const health = await accountRequest("/api/health");
     paymentsEnabled = Boolean(nativeBilling) || Boolean(health.services?.payments);
+    playBillingAvailable = health.services?.storeBilling === true;
+    const reviewLink = document.querySelector("#pgReviewLink");
+    if (reviewLink) reviewLink.hidden = paymentsEnabled || health.services?.payments !== false;
   } catch {
     paymentsEnabled = Boolean(nativeBilling);
+    playBillingAvailable = false;
+  }
+  for (const link of document.querySelectorAll("[data-pro-purchase]")) {
+    link.textContent = paymentsEnabled ? "Pro 시작하기" : "Pro 혜택 보기";
   }
   renderPricingExperience();
   renderAccountUi();
@@ -2723,7 +2786,8 @@ async function ensureAiActionAvailable(action) {
 async function handleProPricingCta() {
   sendFunnelEvent("pricing_plan_selected");
   if (!authUiState.user) {
-    location.assign("app.html?auth=login&return=%2F");
+    if (paymentsEnabled) sendFunnelEvent("pro_cta_clicked");
+    if (!reviewDiaryBeforeLogin()) openAuthSheet();
     return;
   }
   const plan = aiUsageState?.plan || authUiState.user.plan || "expired";
@@ -2739,6 +2803,31 @@ async function handleProPricingCta() {
   showToast("웹 결제를 준비 중이에요. 무료 다이어리는 계속 쓸 수 있어요.");
 }
 
+const seasonSwitch = document.querySelector(".season-switch");
+if (seasonSwitch) {
+  const seasons = {
+    spring: ["rainbow", "무지개", "벚꽃길을 천천히 걸었다"],
+    summer: ["rain", "빗방울", "소나기를 피해 들어간 책방"],
+    autumn: ["wind", "바람", "책갈피에 단풍잎 한 장"],
+    winter: ["snow", "눈꽃", "첫눈을 함께 본 날"],
+  };
+  function showSeason(button) {
+    const season = button.dataset.seasonPreview;
+    const [weather, label, caption] = seasons[season];
+    const art = document.querySelector("#seasonPostcard");
+    const sticker = document.querySelector("#seasonWeather");
+    art.src = `assets/diary-stationery/postcard-${season}.webp`;
+    art.alt = `${button.textContent} 엽서`;
+    sticker.src = `assets/diary-stationery/weather-${weather}.webp`;
+    sticker.alt = `${label} 스티커`;
+    document.querySelector("#seasonCaption").textContent = caption;
+    for (const item of seasonSwitch.children) item.setAttribute("aria-pressed", String(item === button));
+  }
+  for (const button of seasonSwitch.children) button.addEventListener("click", () => showSeason(button));
+  showSeason(seasonSwitch.querySelector(`[data-season-preview="${diarySeason(new Date().getMonth() + 1)}"]`));
+}
+
+document.querySelector("#pricingPlayLink")?.addEventListener("click", () => sendFunnelEvent("pro_cta_clicked"));
 pricingProCta?.addEventListener("click", handleProPricingCta);
 pricingBottomProCta?.addEventListener("click", handleProPricingCta);
 [pricingFreeCta, pricingBottomCta].forEach((cta) => cta?.addEventListener("click", (event) => {
@@ -3505,7 +3594,9 @@ function canLeaveDiagnosisStep() {
 
 function renderDiagnosisStep() {
   if (!diagnosisSteps.length) return;
-  sendFunnelEvent(`step${diagnosisStepIndex + 1}_enter`);
+  if (document.body.dataset.pageView === "trial" && location.hash !== "#firstStep") {
+    sendFunnelEvent(`step${diagnosisStepIndex + 1}_enter`);
+  }
 
   diagnosisSteps.forEach((step, index) => {
     const isActive = index === diagnosisStepIndex;
@@ -3744,21 +3835,31 @@ function showPageView(hash, scrollToTarget = false) {
   const designFlowSection = document.querySelector("#designFlow");
   designFlowSection?.classList.toggle("showing-first-step", showingFirstStep);
   if (showingFirstStep) planPreviewPanel?.classList.add("is-ready");
-  if (pageView === "trial" && !showingFirstStep) planPreviewPanel?.classList.remove("is-ready");
+  if (pageView === "trial" && !showingFirstStep) {
+    planPreviewPanel?.classList.remove("is-ready");
+    if (diagnosisSteps.length) sendFunnelEvent(`step${diagnosisStepIndex + 1}_enter`);
+  }
 
   setActiveSectionLink(normalizedHash);
 
   if (scrollToTarget) {
     window.requestAnimationFrame(() => {
-      window.scrollTo({ top: 0, left: 0 });
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
     });
   }
 }
 
 window.addEventListener("hashchange", () => showPageView(window.location.hash, true));
 window.addEventListener("load", () => {
-  if (window.location.hash) window.requestAnimationFrame(() => window.scrollTo({ top: 0, left: 0 }));
+  if (window.location.hash) window.requestAnimationFrame(() => window.scrollTo({ top: 0, left: 0, behavior: "instant" }));
 });
+// OAuth 콜백이 붙인 쿼리는 유지하고 가격표만 복원한다. 결제는 다시 직접 선택해야 한다.
+if (pricingProCard && new URLSearchParams(location.search).get("resumePricing") === "1") {
+  const url = new URL(location.href);
+  url.searchParams.delete("resumePricing");
+  url.hash = "pricing";
+  history.replaceState(null, "", url);
+}
 const resumedPendingGoal = restorePendingGoalDraft();
 if (pricingAppReturn) pricingAppReturn.hidden = new URLSearchParams(location.search).get("from") !== "ollie";
 showPageView(resumedPendingGoal ? "#designFlow" : window.location.hash || "#top", resumedPendingGoal || Boolean(window.location.hash));
@@ -6950,6 +7051,7 @@ function renderStationeryAccess() {
   const hint = document.getElementById("diaryStationeryHint");
   if (!hint) return;
   const pro = canUseDiaryStationery();
+  for (const link of document.querySelectorAll("#diaryExtras .diary-preview-link")) link.hidden = pro;
   for (const radio of stationeryChoices) radio.disabled = radio.value !== "ruled" && !pro;
   for (const button of document.querySelectorAll("#diarySupplyChoices button, #diaryPhotoFrame option[value]:not([value=''])")) button.disabled = !pro;
   document.querySelector("#diarySupplyHint").textContent = pro
@@ -7113,11 +7215,13 @@ function getDiaryContext(bundle = getPlanBundle()) {
   const day = bundle.plan.goal ? resolvePlanDayForDate(bundle.plan, bundle.state, date, bundle.schedule.length) : 0;
   return { bundle, date, dayPlan: day ? bundle.schedule[day - 1] : null };
 }
+function diarySeason(month) {
+  return ["winter", "spring", "summer", "autumn"][Math.floor((month % 12) / 3)] || "winter";
+}
 function decorateDiary(element, memory, date = memoryDateKey(memory)) {
   if (!element) return;
   element.dataset.paper = diaryPapers.includes(memory?.paper) ? memory.paper : "cream";
-  const month = Number(date.slice(5, 7));
-  element.dataset.season = ["winter", "spring", "summer", "autumn"][Math.floor((month % 12) / 3)] || "winter";
+  element.dataset.season = diarySeason(Number(date.slice(5, 7)));
   element.dataset.stationery = diaryPatterns.includes(memory?.stationery) ? memory.stationery : "ruled";
 }
 function diaryStickerLabel(value) {
@@ -7363,6 +7467,10 @@ function saveDiaryPiece(piece) {
 }
 function captureDiaryDraft() {
   if (!memoryForm?.dataset.draftKey || !memoryPaper) return;
+  if (!diaryDrafts.has(memoryForm.dataset.draftKey)) {
+    const login = document.querySelector("#diaryStorageNote button");
+    if (login) login.textContent = "이 페이지 저장하고 로그인";
+  }
   // 자정이 지나도 현재 표시된 날짜의 초안을 보존한다.
   diaryDrafts.set(memoryForm.dataset.draftKey, {
     id: memoryForm.dataset.editingMemoryId || "",
@@ -7417,8 +7525,38 @@ window.addEventListener("diary-photos-changed", async (event) => {
     savePlanBundleState(state);
   } catch { /* 사진 원본은 IndexedDB에 보관되며, 글 저장에서 저장소 오류를 안내한다. */ }
 });
+function pendingDiaryDraft() {
+  if (!diaryDrafts.size) return;
+  const prefix = `${diaryScope()}|`;
+  return [...diaryDrafts.keys()].find((key) => key.startsWith(prefix));
+}
+
+// 외부 로그인으로 이동하면 메모리에만 둔 다른 날짜의 초안도 사라진다.
+function reviewDiaryBeforeLogin() {
+  const key = pendingDiaryDraft();
+  if (!key) return false;
+  if (authSheet && !authSheet.hidden) setSheetOpen(authSheet, accountSheetOverlay, false);
+  selectDiaryDate(key.slice(-10));
+  focusDiaryWriting();
+  memorySaveHint.textContent = "로그인 전에 이 페이지도 저장해 주세요.";
+  showToast(memorySaveHint.textContent);
+  return true;
+}
+
+function saveDiaryAndLogin() {
+  const key = memoryForm.dataset.draftKey;
+  if (key === diaryDraftKey() && diaryDrafts.has(key)) {
+    memoryForm.requestSubmit();
+    if (diaryDrafts.has(key)) {
+      memorySaveHint.scrollIntoView({ block: "center" });
+      return;
+    }
+  }
+  if (!reviewDiaryBeforeLogin()) openAuthSheet();
+}
+
 window.addEventListener("beforeunload", (event) => {
-  if (![...diaryDrafts.keys()].some((key) => key.startsWith(`${diaryScope()}|`))) return;
+  if (!pendingDiaryDraft()) return;
   event.preventDefault();
   event.returnValue = "";
 });
@@ -10332,7 +10470,7 @@ function renderDayPageRetention(notice) {
   if (!notice) return;
   const text = document.createElement("span");
   // 사라진다는 말만 남기면 유저가 할 수 있는 일이 없다. 간직하는 길을 바로 옆에 둔다.
-  text.textContent = `${notice.text} 사라지기 전에 다이어리 북 한 권으로 간직할 수 있어요.`;
+  text.textContent = `${notice.text} 대화를 보관하려면 원본을 내보내세요. 다이어리 북은 자동 저장되지 않아요.`;
   dayPageRetention.append(text);
 
   /* 만료가 걸린 그 달을 그대로 책 만들기로 넘긴다(스펙 4장 만료 흐름). 어느 날이 문제인지
@@ -10852,7 +10990,7 @@ function sampleDiaryBook() {
 }
 
 let sampleBookReturnFocus = null;
-let bookViewerMode = "";
+let displayedBook = null;
 
 /* 북 뷰어. 샘플과 **내가 만든 책**이 같은 화면을 쓴다.
    DOM id·클래스가 `sampleBook*`인 것은 이 화면이 샘플 전용으로 태어났기 때문이다.
@@ -10864,14 +11002,13 @@ let bookViewerMode = "";
    Pro 시작하기를 권하는 것도 어긋난다. */
 function openBookViewer(book, { trigger = null, sample = false } = {}) {
   if (!book || !sampleBookDialog || !sampleBookPages) return;
-  const mode = sample ? "sample" : "mine";
-  // 같은 모드로 다시 열면 조판을 재사용한다. 긴 문서를 매번 만들지 않는다.
-  if (bookViewerMode !== mode || !sampleBookPages.childElementCount) {
+  // 다른 달의 책을 만들어도 이전 달의 본문이 남지 않게 한다.
+  if (displayedBook !== book || !sampleBookPages.childElementCount) {
     sampleBookPages.replaceChildren(buildDiaryBookPages(book));
-    bookViewerMode = mode;
+    displayedBook = book;
   }
   if (sampleBookBadge) sampleBookBadge.hidden = !sample;
-  if (sampleBookFoot) sampleBookFoot.hidden = !sample;
+  if (sampleBookFoot) sampleBookFoot.hidden = !sample || canCreateDiaryBook();
   if (sampleBookTitle) {
     sampleBookTitle.textContent = sample ? "올리 다이어리 북 샘플" : book.title || "올리 다이어리 북";
   }
@@ -10949,7 +11086,7 @@ function renderDiaryBookCard() {
 
   const selected = months.find((month) => month.monthKey === diaryBookMonth.value);
   if (diaryBookContents) diaryBookContents.textContent = describeDiaryBookContents(selected);
-  if (diaryBookCostLabel) diaryBookCostLabel.textContent = `에너지 ${diaryBookCost()}`;
+  if (diaryBookCostLabel) diaryBookCostLabel.textContent = `${diaryBookCost()}크레딧`;
   if (diaryBookCreate) diaryBookCreate.disabled = diaryBookInFlight;
   renderDiaryBookDone();
 }
@@ -11154,6 +11291,7 @@ async function createDiaryBook(monthKey) {
       return;
     }
     const text = await requestDiaryBookText(book);
+    if (text.chargedCredits > 0) sendFunnelEvent("ai_credit_charged");
     lastDiaryBook = { ...book, ...text };
     trackCompanionEvent("diary_book_created", {
       monthKey,
@@ -11161,14 +11299,12 @@ async function createDiaryBook(monthKey) {
       chargedCredits: text.chargedCredits,
       free: text.entitlement ? 1 : 0,
     });
-    /* 조사를 숫자 뒤에 붙이지 않는다 — 을/를이 숫자를 읽는 소리에 따라 갈려서
-       ("10을", "2를") 값이 바뀌면 어긋난다. 조사를 앞으로 옮기면 어떤 값에도 맞는다. */
-    setDiaryBookStatus(`한 권이 완성됐어요. 에너지를 ${text.chargedCredits} 썼어요.`, "done");
+    setDiaryBookStatus(`한 권이 완성됐어요. AI 크레딧 ${text.chargedCredits}개를 사용했어요.`, "done");
     openMyDiaryBook(lastDiaryBook);
     renderDiaryBookCard();
   } catch (error) {
     // 실패한 요청은 서버가 스스로 원복한다. 유저에게도 그 사실을 밝힌다.
-    setDiaryBookStatus(`${error.message || "책을 만들지 못했어요."} 실패한 요청은 에너지로 확정 차감되지 않아요.`, "warn");
+    setDiaryBookStatus(`${error.message || "책을 만들지 못했어요."} 실패한 요청은 AI 크레딧이 확정 차감되지 않아요.`, "warn");
   } finally {
     diaryBookInFlight = false;
     if (diaryBookCreate) diaryBookCreate.disabled = false;
@@ -11199,7 +11335,7 @@ function renderDiaryBookDone() {
   diaryBookDone.hidden = !ready;
   if (!ready) return;
   if (diaryBookDoneText) {
-    diaryBookDoneText.textContent = `${formatDiaryBookMonth(monthKey)} 「${lastDiaryBook.title}」이 준비됐어요. 구독하는 동안 언제든 다시 볼 수 있어요.`;
+    diaryBookDoneText.textContent = `${formatDiaryBookMonth(monthKey)} 「${lastDiaryBook.title}」 완성! 이 페이지를 떠나거나 새로고침하거나 새 책을 만들기 전까지 다시 볼 수 있어요.`;
   }
   const armed = diaryBookTidyArmed === monthKey;
   if (diaryBookTidyStart) diaryBookTidyStart.hidden = armed;
@@ -11207,7 +11343,7 @@ function renderDiaryBookDone() {
   if (diaryBookTidyDetail) {
     const turns = lastDiaryBook.summary.chatTurnCount;
     diaryBookTidyDetail.textContent = turns
-      ? `이 기기에 남아 있는 ${formatDiaryBookMonth(monthKey)}의 대화 ${turns}마디를 지워요. 책은 이미 저장하셨어야 해요 — 되돌릴 수 없어요.`
+      ? `이 기기에 남아 있는 ${formatDiaryBookMonth(monthKey)}의 대화 ${turns}마디를 지워요. 되돌릴 수 없어요. 보관할 대화는 먼저 원본으로 내보내세요.`
       : "이 달에는 지울 대화가 없어요.";
   }
 }
@@ -11316,8 +11452,8 @@ function renderMemoryCards({ selectedCompletion }) {
   if (!authUiState.user) {
     const login = document.createElement("button");
     login.type = "button";
-    login.textContent = "로그인해서 내 계정에 보관하기";
-    login.addEventListener("click", () => openAuthSheet());
+    login.textContent = diaryDrafts.has(diaryDraftKey()) ? "이 페이지 저장하고 로그인" : "로그인해서 내 계정에 보관하기";
+    login.addEventListener("click", saveDiaryAndLogin);
     storageNote.append(login);
   }
 
@@ -11577,22 +11713,40 @@ if (diaryExtras) {
   });
   diaryExtras.addEventListener("click", (event) => {
     const button = event.target.closest("[data-diary-sticker]");
-    if (!button || memoryForm.dataset.draftKey !== diaryDraftKey()) return;
-    if (Object.hasOwn(diarySupplies, button.dataset.diarySticker) && !canUseDiaryStationery()) return;
-    if (diaryLayout.filter((piece) => piece.sticker).length >= maxDiaryStickers) {
-      stickerStatus.textContent = `한 날짜에 스티커는 ${maxDiaryStickers}장까지 붙일 수 있어요.`;
-      return;
-    }
-    const piece = createDiaryPiece(button.dataset.diarySticker);
-    diaryLayout = [...diaryLayout, piece];
-    selectedDiaryPiece = piece.id;
-    captureDiaryDraft();
-    const label = diaryStickerLabel(piece.sticker);
-    stickerStatus.textContent = `${label}${diarySupplyGroup(piece.sticker) === "postcard" ? "를" : " 스티커를"} 붙였어요.`;
+    if (button) stickerStatus.textContent = placeDiarySticker(button.dataset.diarySticker);
   });
   diaryExtras.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && event.target.matches("input[type=text]")) event.preventDefault();
   });
+}
+
+function placeDiarySticker(key) {
+  if (memoryForm?.dataset.draftKey !== diaryDraftKey()) return "";
+  if (Object.hasOwn(diarySupplies, key) && !canUseDiaryStationery()) return "";
+  if (diaryLayout.filter((piece) => piece.sticker).length >= maxDiaryStickers) {
+    return `한 날짜에 스티커는 ${maxDiaryStickers}장까지 붙일 수 있어요.`;
+  }
+  const piece = createDiaryPiece(key);
+  diaryLayout = [...diaryLayout, piece];
+  selectedDiaryPiece = piece.id;
+  captureDiaryDraft();
+  return `${diaryStickerLabel(key)}${diarySupplyGroup(key) === "postcard" ? "를" : " 스티커를"} 붙였어요.`;
+}
+
+function resumeDiaryPreview() {
+  if (!memoryForm || document.body.dataset.activeView !== "memory") return;
+  if (location.hash.startsWith("#sticker=")) {
+    const key = location.hash.slice("#sticker=".length);
+    history.replaceState(null, "", location.pathname + location.search);
+    if (Object.hasOwn(diaryStickers, key) && getDiaryDate() === getTodayKey()) {
+      const message = placeDiarySticker(key);
+      if (message) showToast(message);
+    }
+  } else if (location.hash === "#sample-book") {
+    history.replaceState(null, "", location.pathname + location.search);
+    if (sampleDiaryBook()) openSampleBook(memoryNote);
+    else showToast("샘플 북을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
+  }
 }
 
 diaryStickerPreview?.addEventListener("click", (event) => {
@@ -13900,6 +14054,7 @@ accountExperienceReady
         void resumeFullPlanActivationAfterAuth();
       }
       initializeExecutionPage();
+      resumeDiaryPreview();
       if (designGoal && new URLSearchParams(location.search).get("from") === "diary" && !designGoal.value) {
         designGoal.value = getExecutionState().diaryGoal || "";
         designGoal.dispatchEvent(new Event("input", { bubbles: true }));

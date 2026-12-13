@@ -400,6 +400,23 @@ function htmlAssets(body = "<!doctype html><html><head><title>t</title></head><b
   };
 }
 
+test("심사 전용 카드 창은 일반 페이지와 분리하고 웹 결제를 켜면 닫는다", async () => {
+  const env = { APP_ENV: "production", PAYMENTS_ENABLED: "false", ...htmlAssets() };
+  const origin = "https://onmyway.olivenrich.com";
+  const path = origin + "/pg-review.html";
+  const review = await worker.fetch(new Request(path), env);
+  assert.equal(review.status, 200);
+  assert.match(review.headers.get("content-security-policy"), /cdn\.portone\.io/);
+  assert.doesNotMatch(await review.text(), BEACON);
+  const home = await worker.fetch(new Request(origin), env);
+  assert.doesNotMatch(home.headers.get("content-security-policy"), /portone/);
+  const back = await worker.fetch(new Request(path + "?result=ignored"), env);
+  assert.equal(back.status, 303);
+  assert.equal(back.headers.get("location"), path);
+  const closed = await worker.fetch(new Request(path), { ...env, PAYMENTS_ENABLED: "true" });
+  assert.equal(closed.status, 404);
+});
+
 test("운영 환경에서만 HTML 응답의 </head> 앞에 Web Analytics 비콘을 주입한다", async () => {
   const prod = await worker.fetch(new Request("https://onmyway.olivenrich.com/"), { APP_ENV: "production", ...htmlAssets() });
   const prodHtml = await prod.text();

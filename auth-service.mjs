@@ -356,7 +356,12 @@ export async function resolveAccountPlan(env, user) {
 }
 
 async function publicSessionUser(env, user) {
-  return user ? { ...publicUser(user), plan: await resolveAccountPlan(env, user) } : null;
+  if (!user) return null;
+  const profile = publicUser(user);
+  const plan = await resolveAccountPlan(env, user);
+  // 웹 이용권 없이 Play 구매로만 Pro가 된 경우에는 Google에서 구독을 관리한다.
+  if (!user.billingKey && profile.plan === "free" && plan === "pro") profile.billingProvider = "google_play";
+  return { ...profile, plan };
 }
 
 function publicUser(user) {
@@ -1126,7 +1131,9 @@ export async function handleAccountApi(ctx) {
         },
       };
     }
-    if (!PLAN_CONFIG[resolveEffectivePlan(user)].features.diaryStationery) keepSavedStationery(state, existing?.state);
+    if (state.omwExecutionState && !PLAN_CONFIG[await resolveAccountPlan(ctx.env, user)].features.diaryStationery) {
+      keepSavedStationery(state, existing?.state);
+    }
     const record = {
       userId: user.id,
       state,
@@ -1493,6 +1500,9 @@ export async function handleAccountApi(ctx) {
     if (!user) return { status: 401, json: { error: "로그인 후 이용할 수 있어요." } };
     if (["pending", "payment_unknown"].includes(user.subscriptionStatus)) {
       return { status: 409, json: { error: "결제 결과를 먼저 확인해야 합니다. 새로고침 후 다시 시도하거나 고객지원에 문의해 주세요.", code: "PAYMENT_RESULT_UNKNOWN" } };
+    }
+    if (!user.billingKey && (await publicSessionUser(ctx.env, user)).billingProvider === "google_play") {
+      return { status: 409, json: { error: "Google Play에서 시작한 구독은 Google Play 정기 결제에서 해지해 주세요.", code: "MANAGE_IN_GOOGLE_PLAY" } };
     }
     if (user.billingKey && !billingConfig(ctx.env).configured) {
       return { status: 503, json: { error: "결제사 해지 설정을 확인할 수 없어 구독 상태를 유지했습니다." } };
