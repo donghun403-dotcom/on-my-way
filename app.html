@@ -609,7 +609,7 @@
                 <select id="diaryBookMonth"></select>
               </label>
               <p class="diary-book-contents" id="diaryBookContents" aria-live="polite"></p>
-              <p class="diary-book-notice">이 책에는 그 달의 감정 기록과 올리와 나눈 대화가 그대로 담겨요. 만든 파일은 이 기기에 저장되고 서버에는 올라가지 않아요.</p>
+              <p class="diary-book-notice">그달의 감정 기록과 올리와 나눈 대화가 담겨요. 책은 자동 저장되지 않아요. 페이지를 닫거나 새로고침하거나 다른 책을 만들면 사라져요.</p>
               <button class="diary-book-create" id="diaryBookCreate" type="button">
                 <span>이 달을 한 권으로 만들기</span>
                 <b id="diaryBookCost"></b>
@@ -852,10 +852,12 @@
                   <label><input type="radio" name="stationery" value="plain" disabled /><span class="stationery-chip" data-stationery="plain">그림 엽서</span></label>
                 </fieldset>
                 <p id="diaryStationeryHint">계절 삽화와 종이 색은 무료예요. Pro에서는 날짜마다 속지 무늬도 고를 수 있어요.</p>
+                <a class="diary-preview-link" href="index.html#pricing" target="_blank" rel="noopener" hidden>Pro 꾸미기 미리보기 ↗</a>
               </details>
               <details class="diary-extra-group stationery-picker" id="diarySupplyKit">
                 <summary>문구 상자 <small>Pro</small></summary>
                 <p id="diarySupplyHint">Pro에서 엽서와 날씨 스티커, 테이프와 우표를 붙일 수 있어요.</p>
+                <a class="diary-preview-link" href="index.html#pricing" target="_blank" rel="noopener" hidden>계절별 엽서와 스티커 미리보기 ↗</a>
                 <div id="diarySupplyChoices">
                   <h3 id="diaryPostcardHeading">계절 엽서</h3>
                   <div id="diaryPostcardChoices" class="diary-sticker-grid diary-supply-choices" role="group" aria-labelledby="diaryPostcardHeading"></div>
@@ -1340,7 +1342,7 @@
         </header>
         <div class="sample-book-pages" id="sampleBookPages" aria-describedby="sampleBookTitle"></div>
         <footer class="sample-book-foot" id="sampleBookFoot">
-          <p>Pro를 시작하면 내 기록으로 이런 한 권을 만들 수 있어요. 한 권에 에너지 <b data-ai-credit-cost="diary_book">10</b>이 들어요.</p>
+          <p>Pro에서 내 기록으로 한 권을 만들 때 AI 크레딧 <b data-ai-credit-cost="diary_book">10</b>개를 사용해요.</p>
           <a data-pro-purchase href="index.html#pricing" id="sampleBookCta">Pro 시작하기</a>
         </footer>
       </div>

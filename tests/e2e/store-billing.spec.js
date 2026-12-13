@@ -84,6 +84,29 @@ test("다리가 없으면 웹에서 결제창이 열리지 않는다", async ({ 
   await expect(upgrade).toBeDisabled();
 });
 
+test("Play 구독자는 웹에서도 Google Play에서 구독을 관리한다", async ({ page }) => {
+  await prepareApp(page);
+  await mockAccountExperience(page, {
+    user: { ...STORE_USER, plan: "pro", billingProvider: "google_play" },
+    usage: createUsageResponse({ plan: "pro" }),
+    paymentsEnabled: false,
+  });
+  let cancelCalls = 0;
+  await page.route("**/api/billing/cancel", (route) => {
+    cancelCalls += 1;
+    return route.abort();
+  });
+  await page.route("https://play.google.com/**", (route) => route.fulfill({ contentType: "text/html", body: "Google Play" }));
+  await page.goto("/app.html");
+  await waitForAppReady(page);
+  await page.locator("#menuToggle").click();
+  await page.locator("#drawerMyPage").click();
+  await expect(page.locator("#myPagePaymentNote")).toBeHidden();
+  await page.getByRole("button", { name: "Google Play에서 구독 관리" }).click();
+  await expect(page).toHaveURL("https://play.google.com/store/account/subscriptions?sku=pro_monthly&package=com.olivenrich.onmyway");
+  expect(cancelCalls).toBe(0);
+});
+
 test("구매 버튼이 스토어를 부르고 토큰을 서버로 보낸다", async ({ page }) => {
   const { verified } = await prepare(page);
   await page.evaluate(() => {

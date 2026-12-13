@@ -17,6 +17,9 @@ test("계절을 넘겨도 무료 기록과 네 가지 종이 색을 그대로 �
   await page.locator("#diaryStationery summary").click();
   await expect(page.getByLabel("작은 모눈", { exact: true })).toBeDisabled();
   await page.locator("#diarySupplyKit summary").click();
+  await expect(page.locator("#diarySupplyKit .diary-preview-link")).toHaveAttribute("href", "index.html#pricing");
+  await expect(page.locator("#diarySupplyKit .diary-preview-link")).toHaveAttribute("target", "_blank");
+  await expect(page.locator("#diarySupplyKit .diary-preview-link")).toBeVisible();
   await expect(page.locator("#diarySupplyChoices button:disabled")).toHaveCount(15);
   await expect(page.getByRole("button", { name: "겨울 눈마을 엽서", exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: "눈꽃", exact: true })).toBeDisabled();
@@ -60,6 +63,7 @@ test("Pro 문구 상자의 테이프와 우표, 사진 액자를 날짜별로 �
   await page.locator("#diaryOpenExtras").click();
   await page.locator("#diarySupplyKit summary").click();
   await expect(page.locator("#diaryTapeChoices button:enabled")).toHaveCount(5);
+  await expect(page.locator("#diarySupplyKit .diary-preview-link")).toBeHidden();
   await page.getByRole("button", { name: "새잎 테이프" }).click();
   await page.getByRole("button", { name: "벚꽃 우표" }).click();
   await page.locator("#diaryPhotoOptions summary").click();

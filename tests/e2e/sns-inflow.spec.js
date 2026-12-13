@@ -6,7 +6,7 @@ const INSTAGRAM_UA = "Mozilla/5.0 (Linux; Android 15; SM-S921N; wv) AppleWebKit/
 // 비콘 본문은 브라우저마다 읽을 수 없어, 앱이 이미 가진 fetch 대체 경로로 보내게 한다.
 async function collectFunnelSteps(page) {
   await mockAccountExperience(page);
-  await page.addInitScript(() => Object.defineProperty(navigator, "sendBeacon", { value: undefined }));
+  await page.addInitScript(() => Object.defineProperty(navigator, "sendBeacon", { value: () => false }));
   const steps = [];
   page.on("request", (request) => {
     if (new URL(request.url()).pathname === "/api/funnel") steps.push(request.postDataJSON().step);
@@ -27,6 +27,7 @@ test.describe("인스타그램 앱 안 브라우저", () => {
     const steps = await collectFunnelSteps(page);
     await page.goto("/");
     await waitForBootstrap(page);
+    expect(steps).not.toContain("step1_enter");
     await page.locator("#heroPrimaryCta").click();
     await waitForAppReady(page);
     await saveDiary(page, "첫 기록");
@@ -57,4 +58,28 @@ test("첫 화면이 릴스에서 말한 기분 스티커를 바로 보여 준다
   await expect(page.locator(".home-cover-copy")).toContainText("기분 스티커 하나만 붙여요");
   await expect(page.locator(".home-mood-stickers img").first()).toBeInViewport();
   await expect(page.locator("#heroPrimaryCta")).toBeInViewport();
+});
+
+test("홈 스티커를 오늘 초안에 한 번만 붙이고 직접 저장한다", async ({ page }) => {
+  const steps = await collectFunnelSteps(page);
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto("/");
+  await waitForBootstrap(page);
+  await page.getByRole("link", { name: "설렘 스티커 붙이기" }).click();
+  await waitForAppReady(page);
+  const sticker = page.locator('#diaryStickerPreview [data-diary-piece]');
+  await expect(sticker).toHaveCount(1);
+  await expect(sticker.locator("img")).toHaveAttribute("src", /love\.webp$/);
+  await expect(page).not.toHaveURL(/sticker=/);
+  await expect(page.locator("#memorySaveHint")).toContainText("저장하지 않은");
+  expect(steps).not.toContain("first_diary_other");
+  await page.locator("#memorySaveButton").click();
+  await expect(page.locator("#memorySaveHint")).toHaveText("저장 완료");
+  await page.reload();
+  await waitForAppReady(page);
+  await expect(sticker).toHaveCount(1);
+  expect(steps.filter((step) => step === "first_diary_other")).toHaveLength(1);
+  await page.goto("/app.html?tab=memory#sticker=postcard-winter");
+  await waitForAppReady(page);
+  await expect(sticker).toHaveCount(1);
 });

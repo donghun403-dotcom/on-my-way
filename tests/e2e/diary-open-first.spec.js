@@ -654,12 +654,44 @@ test("두 손가락으로 스티커와 사진의 크기와 각도를 바로 바�
   await expect(photo).toHaveCSS("--piece-angle", photoAngle);
 });
 
+test("다이어리에서 로그인할 때 날짜별 초안을 하나씩 확인하고 저장 실패 시 작성한 내용을 유지한다", async ({ page }) => {
+  await mockAccountExperience(page);
+  await page.goto("/app.html");
+  await waitForAppReady(page);
+  const login = page.locator("#diaryStorageNote button");
+  const note = page.locator("#memoryNote");
+  await note.fill("오늘 쓴 이야기");
+  await page.getByRole("button", { name: "이전 날짜", exact: true }).click();
+  await note.fill("어제 쓴 이야기");
+  await expect(login).toContainText("저장하고 로그인");
+  await login.click();
+  await expect(page.locator("#authSheet")).toBeHidden();
+  await expect(note).toHaveValue("오늘 쓴 이야기");
+  await expect(page.locator("#memorySaveHint")).toContainText("로그인 전에 이 페이지도 저장");
+  await page.evaluate(() => {
+    const save = savePlanBundleState;
+    savePlanBundleState = (state) => {
+      savePlanBundleState = save;
+      throw new Error("저장 공간이 부족해요.");
+    };
+  });
+  await login.click();
+  await expect(page.locator("#memorySaveHint")).toContainText("저장 공간이 부족");
+  await expect(page.locator("#authSheet")).toBeHidden();
+  await expect(note).toHaveValue("오늘 쓴 이야기");
+  await login.click();
+  await expect(page.locator("#authSheet")).toBeVisible();
+  expect(await page.evaluate(() => Object.fromEntries(getExecutionState().dailyMemories.map((m) => [m.diaryDate, m.note]))))
+    .toEqual({ "2026-12-04": "어제 쓴 이야기", [today]: "오늘 쓴 이야기" });
+});
+
 test("기록 가져오기가 실패하면 계정과 게스트 원본을 보존하고 재시도한다", async ({ page }) => {
   const account = await mockAccountExperience(page);
   await page.goto("/app.html");
   await waitForAppReady(page);
   await page.locator("#memoryNote").fill("잃어버리면 안 되는 첫 기록");
-  await page.locator("#memorySaveButton").click();
+  await page.locator("#diaryStorageNote button").click();
+  await expect(page.locator("#authSheet")).toBeVisible();
   account.user = { id: "retry-diary", provider: "kakao", name: "기록 사용자", email: "retry@example.com", role: "member", plan: "expired" };
   account.accountState = { omwExecutionState: JSON.stringify({ dailyMemories: [{ id: today, diaryDate: today, note: "원래 기록", mood: "proud" }] }) };
   account.revision = 3;
