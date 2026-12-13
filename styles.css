@@ -17228,7 +17228,7 @@ body.home-page {
   gap: 10px;
   color: #425a3e;
   font-size: 14px;
-  font-weight: 650;
+  font-weight: var(--weight-emphasis);
   text-decoration: underline;
   text-underline-offset: 4px;
 }
@@ -17290,7 +17290,7 @@ body.home-page {
   padding: 6px;
   color: var(--home-olive);
   font-size: 14px;
-  font-weight: 650;
+  font-weight: var(--weight-emphasis);
   background: #fffdf7;
   border-radius: 7px;
   border: 1px solid #c6c8b9;
