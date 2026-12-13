@@ -69,9 +69,19 @@ const CONTENT_SECURITY_POLICY = [
   "upgrade-insecure-requests",
 ].join("; ");
 
-function secureResponse(response) {
+// 카드사 심사 화면에서만 테스트 결제창을 허용한다. 회원 화면과 분석 스크립트를 공유하지 않는다.
+const REVIEW_POLICY = [
+  "default-src 'none'", "base-uri 'none'", "object-src 'none'", "frame-ancestors 'none'",
+  "script-src 'self' https://cdn.portone.io/v2/browser-sdk.js",
+  "style-src 'unsafe-inline'", "img-src 'self' data:",
+  "connect-src https://checkout-service.prod.iamport.co https://tx-gateway-service.prod.iamport.co https://payment-bridge.prod.iamport.co https://coretelemetry.prod.iamport.co https://service.iamport.kr",
+  "frame-src https://checkout-service.prod.iamport.co https://payment-bridge.prod.iamport.co https://service.iamport.kr https://*.inicis.com",
+  "form-action 'self' https://*.inicis.com https://checkout-service.prod.iamport.co",
+].join("; ");
+
+function secureResponse(response, policy = CONTENT_SECURITY_POLICY) {
   const secured = new Response(response.body, response);
-  secured.headers.set("Content-Security-Policy", CONTENT_SECURITY_POLICY);
+  secured.headers.set("Content-Security-Policy", policy);
   secured.headers.set("Referrer-Policy", "no-referrer");
   secured.headers.set("X-Content-Type-Options", "nosniff");
   secured.headers.set("X-Frame-Options", "DENY");
@@ -753,6 +763,12 @@ export { EnergyLedgerObject };
 
 export default {
   async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname === "/pg-review.html") {
+      if (paymentsIntended(env)) return secureResponse(new Response("Not found", { status: 404 }));
+      if (url.search) return secureResponse(Response.redirect(new URL(url.pathname, url.origin), 303));
+      return secureResponse(await handleFetch(request, env), REVIEW_POLICY);
+    }
     return withWebAnalytics(secureResponse(await handleFetch(request, env)), env);
   },
   async scheduled(_controller, env, ctx) {

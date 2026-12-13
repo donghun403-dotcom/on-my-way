@@ -2698,6 +2698,8 @@ async function loadPaymentAvailability() {
     const health = await accountRequest("/api/health");
     paymentsEnabled = Boolean(nativeBilling) || Boolean(health.services?.payments);
     playBillingAvailable = health.services?.storeBilling === true;
+    const reviewLink = document.querySelector("#pgReviewLink");
+    if (reviewLink) reviewLink.hidden = paymentsEnabled || health.services?.payments !== false;
   } catch {
     paymentsEnabled = Boolean(nativeBilling);
     playBillingAvailable = false;
