@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, appendFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { getGoogleAccessToken, googlePlayConfig } from "../../entitlement-service.mjs";
 
@@ -25,12 +25,13 @@ export async function publisherToken(raw, fetcher = fetch) {
   });
 }
 
-export async function publish({ token, bundle, code, sha256, fingerprint, assertCurrent, fetcher = fetch }) {
+export async function publish({ token, bundle, code, sha256, fingerprint, assertCurrent, fetcher = fetch, now = Date.now() }) {
   if (!token || !Number.isSafeInteger(code) || code <= 0 || code > 2100000000 ||
       !/^[a-f0-9]{64}$/.test(fingerprint) || !bundle?.length || digest(bundle) !== sha256) {
     throw new Error("AAB 버전 또는 무결성 검사 실패");
   }
-  const name = "omw-" + fingerprint.slice(0, 32);
+  const tag = "omw-" + fingerprint.slice(0, 32);
+  const name = tag + "-" + now;
   const api = async (method, path, data, binary = false) => {
     const response = await fetcher(HOST + path, {
       method, signal: timeout(), redirect: "error",
@@ -40,7 +41,10 @@ export async function publish({ token, bundle, code, sha256, fingerprint, assert
     });
     if (!response.ok) {
       const err = await response.json().catch(() => ({}));
-      const reason = err.error?.errors?.[0]?.reason || err.error?.status;
+      const reason = err.error?.details?.find(d => d.reason)?.reason || err.error?.errors?.[0]?.reason || err.error?.status;
+      if (response.status === 400 && path.includes(":commit?") && reason === "CHANGES_ALREADY_IN_REVIEW") {
+        return { pendingReview: true };
+      }
       const label = /^[a-zA-Z0-9_]{1,70}$/.test(reason || "") ? " " + reason : "";
       throw new Error("Play " + method + " " + path.split("/").at(-1) + " HTTP " + response.status + label);
     }
@@ -60,9 +64,14 @@ export async function publish({ token, bundle, code, sha256, fingerprint, assert
       throw new Error("기존 출시 상태를 보존합니다. 초안·중단·단계적 출시·복수 버전은 자동으로 교체하지 않습니다.");
     }
     const previous = current.releases[0];
-    if (previous.name === name) return "동일한 앱 내용이 이미 제출되어 재업로드하지 않았습니다.";
+    const prior = /^(omw-[a-f0-9]{32})-(\d{13})$/.exec(previous.name || "");
+    if (previous.name === tag || prior?.[1] === tag) return { message: "동일한 앱 내용이 이미 제출되어 재업로드하지 않았습니다." };
     const latest = Number(previous.versionCodes[0]);
     if (!Number.isSafeInteger(latest) || latest < 1 || code <= latest) throw new Error("기존 Play 버전보다 높은 versionCode가 필요합니다.");
+    // Batch rapid web changes. https://developers.google.com/android-publisher/api_usage
+    if (prior && now - Number(prior[2]) < 48 * 60 * 60 * 1000) {
+      return { deferred: true, message: "최근 48시간 이내에 제출했습니다. 최신본만 다음 자동 제출 대상으로 보관합니다." };
+    }
 
     const upload = await api("POST", "/upload" + base + "/bundles?uploadType=media", bundle, true);
     if (upload.versionCode !== code || upload.sha256 !== sha256) throw new Error("Play 업로드 결과의 버전 또는 SHA-256 불일치");
@@ -78,9 +87,10 @@ export async function publish({ token, bundle, code, sha256, fingerprint, assert
     await assertCurrent();
     // Google otherwise cancels an existing review by default.
     const saved = await api("POST", base + ":commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW");
+    if (saved.pendingReview) return { deferred: true, message: "기존 심사 완료 후 최신본을 다시 제출합니다." };
     if (saved.id !== edit.id) throw new Error("Play 제출 결과 확인 필요");
     committed = true;
-    return "Google Play 프로덕션 제출 완료 (versionCode " + code + "). 실제 공개 여부는 심사 및 게시 상태에 따릅니다.";
+    return { message: "Google Play 프로덕션 제출 완료 (versionCode " + code + "). 실제 공개 여부는 심사 및 게시 상태에 따릅니다." };
   } finally {
     if (!committed) await api("DELETE", base).catch(() => console.warn("임시 편집 세션 정리 상태 확인 필요"));
   }
@@ -97,9 +107,10 @@ async function main() {
     if (!r.ok || (await r.json()).commit?.sha !== RELEASE_SHA) throw new Error("main 변경 또는 상태 확인 실패. 이전 빌드를 제출하지 않습니다.");
   };
   const token = await publisherToken(GOOGLE_PLAY_PUBLISHER_JSON);
-  const message = await publish({ token, assertCurrent, bundle: await readFile(process.argv[2]),
+  const result = await publish({ token, assertCurrent, bundle: await readFile(process.argv[2]),
     code: Number(ANDROID_VERSION_CODE), sha256: AAB_SHA256, fingerprint: APP_FINGERPRINT });
-  console.log(message);
+  console.log(result.message);
+  await appendFile(process.env.GITHUB_OUTPUT, "state=" + (result.deferred ? "pending" : "resolved") + "\n");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

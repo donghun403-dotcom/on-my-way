@@ -11,7 +11,7 @@ const fingerprint = "a".repeat(64);
 const previous = { name: "0.1.0", status: "completed", versionCodes: ["8"] };
 
 function scenario({ old = previous, upload = { versionCode: code, sha256 }, stale = false,
-  review = false, invalid = false, badTrack = false } = {}) {
+  review = false, pending = false, invalid = false, badTrack = false } = {}) {
   let checks = 0;
   const calls = [];
   const options = {
@@ -52,6 +52,7 @@ function scenario({ old = previous, upload = { versionCode: code, sha256 }, stal
       assert.ok(path.endsWith(":commit"));
       assert.equal(new URL(url).searchParams.get("changesInReviewBehavior"), "ERROR_IF_IN_REVIEW");
       calls.push("commit");
+      if (pending) return Response.json({ error: { details: [{ reason: "CHANGES_ALREADY_IN_REVIEW" }] } }, { status: 400 });
       return Response.json(review ? { error: { status: "FAILED_PRECONDITION", message: "private text" } } :
         { id: "test-edit" }, { status: review ? 409 : 200 });
     },
@@ -61,14 +62,31 @@ function scenario({ old = previous, upload = { versionCode: code, sha256 }, stal
 
 test("정상 업로드 1회, 검증 후 production 제출 1회", async () => {
   const s = scenario();
-  assert.match(await s.run(), /제출 완료/);
+  assert.match((await s.run()).message, /제출 완료/);
   assert.deepEqual(s.calls, ["open", "read", "upload", "update", "validate", "commit"]);
 });
 
 test("중복 실행은 트랙을 변경하지 않는다", async () => {
-  const s = scenario({ old: { ...previous, name: "omw-" + fingerprint.slice(0, 32) } });
-  assert.match(await s.run(), /재업로드하지/);
+  const s = scenario({ old: { ...previous, name: "omw-" + fingerprint.slice(0, 32) + "-" + Date.now() } });
+  assert.match((await s.run()).message, /재업로드하지/);
   assert.deepEqual(s.calls, ["open", "read", "discard"]);
+});
+
+test("연속 웹 배포는 48시간 간격으로 묶고 변동 없는 버전은 재제출하지 않는다", async () => {
+  const start = Date.now();
+  const old = { ...previous, name: "omw-" + "b".repeat(32) + "-" + start };
+  const early = scenario({ old });
+  assert.equal((await early.run({ now: start + 47 * 3600000 })).deferred, true);
+  assert.deepEqual(early.calls, ["open", "read", "discard"]);
+  const due = scenario({ old });
+  assert.match((await due.run({ now: start + 48 * 3600000 })).message, /제출 완료/);
+  assert.equal(due.calls.at(-1), "commit");
+});
+
+test("심사 중 응답은 취소하지 않고 최신 배포 재시도 대상으로 표시한다", async () => {
+  const s = scenario({ pending: true });
+  assert.equal((await s.run()).deferred, true);
+  assert.deepEqual(s.calls.slice(5), ["commit", "discard"]);
 });
 
 test("진행 중인 단계별 출시·초안·중지·복수 버전과 더 최신 배포를 덮지 않는다", async () => {

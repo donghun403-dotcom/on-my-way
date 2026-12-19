@@ -26,6 +26,8 @@ on:
     workflows: [Production]
     types: [completed]
     branches: [main]
+  schedule:
+    - cron: '23 21 * * *' # 06:23 KST, only a deferred submission for the latest main
   workflow_dispatch:
     inputs:
       version_name:
@@ -46,16 +48,49 @@ permissions:
   actions: read
 
 jobs:
-  build:
+  eligible:
     # PR 실행, 포크, 실패한 웹 배포는 서명 키에 접근할 수 없다.
     if: >-
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' ||
        (github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_sha == github.sha &&
         github.event.workflow_run.head_repository.full_name == github.repository &&
         github.event.workflow_run.path == '.github/workflows/production.yml' &&
         github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - name: Check the current web release and any deferred submission
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUBMIT: ${{ inputs.submit_to_play }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            last_marker() {
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=play-$1-$GITHUB_SHA" \
+                --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main") | .id] | max // 0'
+            }
+            pending="$(last_marker pending)"
+            resolved="$(last_marker resolved)"
+            if (( pending <= resolved )); then
+              echo "No deferred Play release for this revision."
+              exit 0
+            fi
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == schedule || "$SUBMIT" == true ]]; then
+            status="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/production.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA&per_page=1" --jq '.workflow_runs[0].conclusion')"
+            test "$status" = success
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: eligible
+    if: needs.eligible.outputs.ready == 'true'
     name: release AAB
     env:
       ANDROID_VERSION_NAME: ${{ inputs.version_name || format('0.2.{0}', github.run_number) }}
@@ -82,10 +117,6 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')"
           [[ "$ANDROID_VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "${{ inputs.submit_to_play }}" == true ]]; then
-            status="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/production.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA&per_page=1" --jq '.workflow_runs[0].conclusion')"
-            test "$status" = success
-          fi
           echo "Android $ANDROID_VERSION_NAME ($ANDROID_VERSION_CODE) · $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up Node.js
@@ -227,7 +258,7 @@ jobs:
   publish:
     name: Submit verified AAB to Google Play
     needs: build
-    if: github.event_name == 'workflow_run' || inputs.submit_to_play
+    if: github.event_name == 'workflow_run' || github.event_name == 'schedule' || inputs.submit_to_play
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: production
@@ -244,6 +275,7 @@ jobs:
           name: ${{ needs.build.outputs.artifact }}
           path: signed
       - name: Submit to production without replacing pending reviews
+        id: submit
         env:
           GH_TOKEN: ${{ github.token }}
           GOOGLE_PLAY_PUBLISHER_JSON: ${{ secrets.GOOGLE_PLAY_PUBLISHER_JSON }}
@@ -254,4 +286,11 @@ jobs:
           APP_FINGERPRINT: ${{ needs.build.outputs.fingerprint }}
         run: |
           set -euo pipefail
-          node mobile/scripts/publish-play.mjs "signed/$AAB_FILE" | tee -a "$GITHUB_STEP_SUMMARY"
+          node mobile/scripts/publish-play.mjs "signed/$AAB_FILE" | tee -a "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/play-result.txt"
+      - name: Record the status for this web revision
+        uses: actions/upload-artifact@v4
+        with:
+          name: play-${{ steps.submit.outputs.state }}-${{ github.sha }}
+          path: ${{ runner.temp }}/play-result.txt
+          if-no-files-found: error
+          retention-days: 30
