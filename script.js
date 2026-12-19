@@ -2052,6 +2052,10 @@ async function performStartSubscription() {
     await startStorePurchase();
     return;
   }
+  if (API_ORIGIN) {
+    showToast("Google Play 연결을 확인한 뒤 다시 시도해 주세요.");
+    return;
+  }
   try {
     const config = await accountRequest("/api/billing/config");
     if (config.enabled && config.configured && config.clientKey) {
@@ -2713,10 +2717,10 @@ function renderPricingExperience() {
 async function loadPaymentAvailability() {
   try {
     const health = await accountRequest("/api/health");
-    paymentsEnabled = Boolean(nativeBilling) || Boolean(health.services?.payments);
-    playBillingAvailable = health.services?.storeBilling === true;
+    paymentsEnabled = Boolean(nativeBilling) || (!API_ORIGIN && Boolean(health.services?.payments));
+    playBillingAvailable = !API_ORIGIN && health.services?.storeBilling === true;
     const reviewLink = document.querySelector("#pgReviewLink");
-    if (reviewLink) reviewLink.hidden = paymentsEnabled || health.services?.payments !== false;
+    if (reviewLink) reviewLink.hidden = Boolean(API_ORIGIN) || paymentsEnabled || health.services?.payments !== false;
   } catch {
     paymentsEnabled = Boolean(nativeBilling);
     playBillingAvailable = false;

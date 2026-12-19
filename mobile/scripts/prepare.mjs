@@ -40,9 +40,9 @@
  * 거래(§1)를 다시 꺼낸다.
  */
 
-import { cp, mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const MOBILE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const REPO_DIR = resolve(MOBILE_DIR, "..");
@@ -216,6 +216,7 @@ const BUNDLE_ENTRIES = [
   "script.js",
   "pwa-install.js",
   "manifest.webmanifest",
+  "diary-photos.js",
   "diary-ink.js",
   "styles.css",
   "legal.css",
@@ -264,12 +265,37 @@ async function writeConfigA() {
   return ["index.html (폴백 표지판)"];
 }
 
-async function writeBundle() {
+// Cloudflare maps /privacy etc. to HTML files. Capacitor serves index.html for
+// extensionless paths, including the /delete-account return from OAuth.
+function bundledPage(html, name) {
+  html = html.replace(/href="\/(privacy|terms|support|delete-account)"/g, 'href="/$1.html"');
+  if (name === "index.html") {
+    html = html.replace("<head>", `<head>
+    <script>
+      if (location.pathname === "/delete-account") {
+        location.replace("/delete-account.html" + location.search + location.hash);
+      }
+    </script>`);
+    // The PG review sandbox and store installation prompts belong to the website.
+    html = html.replace(/<a\b[^>]*\bid="(?:pgReviewLink|heroStoreCta|pricingPlayLink)"[^>]*>[^<]*<\/a>/g, "");
+    if (html.includes("/pg-review") || html.includes("play.google.com/store/apps/details")) {
+      throw new Error("앱 번들에 웹 전용 심사 또는 설치 링크가 남았습니다.");
+    }
+  }
+  return html.replaceAll("이 브라우저에 저장돼요", "이 기기의 앱에 저장돼요");
+}
+
+export async function writeBundle(directory) {
   const copied = [];
   for (const entry of BUNDLE_ENTRIES) {
     const source = join(REPO_DIR, entry);
     await assertExists(source, entry);
-    await cp(source, join(WWW_DIR, entry), { recursive: true });
+    const destination = join(directory, entry);
+    if (entry.endsWith(".html")) {
+      await writeFile(destination, bundledPage(await readFile(source, "utf8"), entry));
+    } else {
+      await cp(source, destination, { recursive: true });
+    }
     copied.push(entry);
   }
   return copied;
@@ -286,7 +312,7 @@ async function main() {
   await rm(WWW_DIR, { recursive: true, force: true });
   await mkdir(WWW_DIR, { recursive: true });
 
-  const copied = name === "a" ? await writeConfigA() : await writeBundle();
+  const copied = name === "a" ? await writeConfigA() : await writeBundle(WWW_DIR);
 
   await writeFile(
     join(MOBILE_DIR, "capacitor.config.json"),
@@ -301,7 +327,7 @@ async function main() {
   console.log(`  www     ${wwwCount}개 항목 — ${copied.join(", ")}`);
 }
 
-main().catch((error) => {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((error) => {
   console.error(error.message);
   process.exit(1);
 });
