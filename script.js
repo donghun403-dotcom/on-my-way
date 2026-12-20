@@ -2881,7 +2881,6 @@ const bondXpBar = document.querySelector("#bondXpBar");
 const bondNextUnlock = document.querySelector("#bondNextUnlock");
 const bondUnlockDescription = document.querySelector("#bondUnlockDescription");
 const bondReaction = document.querySelector("#bondReaction");
-const touchCompanionHint = document.querySelector("#touchCompanionHint");
 const journeyBadge = document.querySelector("#journeyBadge");
 const journeyMap = document.querySelector("#journeyMap");
 const journeyPlaceSummary = document.querySelector("#journeyPlaceSummary");
@@ -3938,21 +3937,6 @@ function getGoalPlanTemplates(goal) {
   return templates[kind];
 }
 
-/* 오늘(또는 마지막 실행일)부터 거꾸로 센 연속 완주일. 할 일이 없는 날은 계획된 휴식이라
-   흐름을 끊지 않고 건너뛴다. 서버는 이 값이 있을 때만 축하 문구에 연속일을 언급한다. */
-function countCompletedStreakDays(bundle) {
-  const { day } = getTodayPlanContext(bundle);
-  let streak = 0;
-  for (let cursor = Number(day) || 1; cursor >= 1; cursor -= 1) {
-    const dayPlan = bundle.schedule[cursor - 1];
-    if (!dayPlan) break;
-    if (!dayPlan.tasks.length) continue;
-    if (getDayCompletion(dayPlan, bundle.state.checkedByDay).percent !== 100) break;
-    streak += 1;
-  }
-  return streak;
-}
-
 // ===== 올리와 나눈 대화 로그 (omwChatLog · 날짜별 턴 배열) =====
 
 /* 보관 상한. 스펙 4장의 "무료 90일" 정책을 클라이언트에서도 그대로 지킨다. 턴 상한은
@@ -4058,27 +4042,34 @@ function collectChatHistory(useDiary = false) {
     .filter((turn) => turn.text.trim());
 }
 
-function collectChatDiary(bundle, today) {
-  const { plan, schedule, state } = bundle;
+function collectChatDiary(bundle, today, journey = ollieJourney(bundle, today)) {
   const entries = [];
   const activity = [];
   for (let offset = 0; offset < 7; offset++) {
     const date = shiftDateKey(today, -offset);
-    const memory = state.dailyMemories.find((item) => !item.autoCreated && memoryDateKey(item) === date && item.note?.trim());
-    if (memory && entries.length < 3) entries.push({ date, note: memory.note.trim().slice(0, 160) });
-    const day = plan.goal ? resolvePlanDayForDate(plan, state, date, schedule.length) : 0;
-    const dayPlan = day ? schedule[day - 1] : null;
-    const checks = state.checkedByDay[String(day)] || [];
-    const personal = diaryTasksForDate(state, date);
-    const scheduled = (dayPlan?.tasks || []).map((task, index) => ({ text: task.text, done: Boolean(checks[index]) }));
-    if (activity.length < 3 && (offset === 0 || personal.length || scheduled.length)) {
-      const tasks = [...personal, ...scheduled];
-      const summary = getDiaryCompletion(dayPlan, state, date);
-      const names = (done) => tasks.filter((task) => task.done === done).slice(0, 4).map((task) => String(task.text).slice(0, 40));
-      activity.push({ date, total: summary.total, completed: summary.completed, checked: names(true), unchecked: names(false) });
+    const { memory, items, total, completed, goalTotal, goalCompleted, seconds } = ollieDay(bundle, date);
+    if (memory && entries.length < 3) {
+      const note = String(memory.note || "").trim().slice(0, 160);
+      const mood = memory.mood === "custom" ? String(memory.customMood || "").slice(0, 20)
+        : memory.mood && memory.mood !== "none" && memoryMoodMeta[normalizeMemoryMood(memory.mood)]?.label;
+      if (note || mood) entries.push({ date, note, ...(mood && { mood }) });
+    }
+    if (activity.length < 3 && (!offset || total)) {
+      const row = { date, total, completed, goalTotal, goalCompleted, focusSeconds: seconds };
+      for (const key of ["checked", "unchecked"]) {
+        const list = items.filter((task) => task.done === (key === "checked")).slice(0, 4);
+        row[key] = list.map((task) => String(task.text).slice(0, 40));
+        row[key + "Info"] = list.map((task) => ({
+          kind: task.kind, ...(/^([01]\d|2[0-3]):[0-5]\d$/.test(task.time) && { time: task.time }),
+          ...(task.seconds && { focusSeconds: task.seconds }),
+        }));
+      }
+      activity.push(row);
     }
   }
-  return { today, entries, activity };
+  return { today, entries, activity,
+    ...(journey.total && { journey: { total: journey.total, completed: journey.completed,
+      place: getCompanionStage(journey.percent).title } }) };
 }
 
 function chatDateFromKey(key) {
@@ -4140,12 +4131,13 @@ async function requestCompanionReply(message, { eventType = "chat", history = nu
     if (scope !== diaryScope()) throw new Error("대화 중인 계정이 바뀌었어요.");
     const withDiary = !isCheer && useDiary && hasChatDiaryConsent();
     if (useDiary && !withDiary) throw new Error("다이어리 참고 설정이 바뀌었어요. 다시 보내주세요.");
-    const diary = withDiary ? collectChatDiary(bundle, getTodayKey()) : null;
     const today = getTodayKey();
+    const journey = withDiary ? ollieJourney(bundle, today) : null;
+    const diary = withDiary ? collectChatDiary(bundle, today, journey) : null;
     const day = bundle.plan.goal ? resolvePlanDayForDate(bundle.plan, bundle.state, today, bundle.schedule.length) : 0;
     const dayPlan = day ? bundle.schedule[day - 1] : null;
-    const completion = withDiary ? getDiaryCompletion(dayPlan, bundle.state, today)
-      : dayPlan ? getDayCompletion(dayPlan, bundle.state.checkedByDay) : null;
+    const completion = withDiary ? ollieDay(bundle, today)
+      : isCheer && dayPlan ? getDayCompletion(dayPlan, bundle.state.checkedByDay) : null;
     const response = await fetch(apiUrl("/api/ai/companion-chat"), {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json", "X-Request-ID": requestId },
@@ -4162,7 +4154,7 @@ async function requestCompanionReply(message, { eventType = "chat", history = nu
           ...(!isCheer && { goal: String(bundle.plan?.goal || (withDiary && bundle.state.diaryGoal) || "").slice(0, 200) }),
           ...(!isCheer && companionState.lastEnergyCheckInDate === today && { energy: companionState.energy }),
           ...(completion?.total > 0 && { todayCompletion: completion.percent }),
-          ...(bundle.plan.goal && { streakDays: countCompletedStreakDays(bundle) }),
+          ...(journey?.total && { streakDays: journey.streak }),
           ...(diary && { diary }),
           /* 성향 프로필(생년월일·MBTI)이 사라져 개인화에 남는 것은 계획 스타일뿐이다.
              그 값은 수동 온보딩의 준비도 답에서 나온다(getManualPlanStyle). */
@@ -4203,6 +4195,14 @@ async function requestCompanionReply(message, { eventType = "chat", history = nu
 // ===== 올리 치어링: 완료 축하 · 미완료 위로 (하루 각 1회 · 에너지 미차감) =====
 const CHEER_STATE_KEY = "omwCheerState";
 const cheerRequestsInFlight = new Set();
+
+function cheerCompletedDay(bundle) {
+  const day = ollieDay(bundle);
+  // 자동 응원에는 직접 쓴 일정이나 그 개수를 전송하지 않는다.
+  if (day.total && day.total === day.completed && day.total === day.dayPlan?.tasks.length) {
+    triggerOllieCheer("celebrate", { total: day.total });
+  }
+}
 
 const LOCAL_CHEER_COPY = {
   celebrate: [
@@ -4269,7 +4269,7 @@ async function triggerOllieCheer(eventType, detail = {}) {
   if (authUiState.user) {
     try {
       const response = await requestCompanionReply(message, { eventType });
-      if (!response) return;
+      if (!response) { cheerRequestsInFlight.delete(eventType); return; }
       const { reply, headline } = response;
       cheer = { reply, headline: headline || fallback.headline };
       source = "ai";
@@ -4279,6 +4279,10 @@ async function triggerOllieCheer(eventType, detail = {}) {
   }
   cheerRequestsInFlight.delete(eventType);
 
+  if (eventType === "celebrate") {
+    const day = ollieDay(getPlanBundle());
+    if (!day.total || day.completed !== day.total) return;
+  }
   const nextState = readCheerState();
   if (nextState[eventType]) return;
   nextState[eventType] = { headline: cheer.headline, reply: cheer.reply, source, at: new Date().toISOString() };
@@ -5179,6 +5183,7 @@ function normalizeOllieGrowthState(state) {
       : {};
   return {
     completedActionCount: Math.max(0, Number(source.completedActionCount) || 0),
+    lastWritingDate: typeof source.lastWritingDate === "string" ? source.lastWritingDate : "",
     firstLeafAt: typeof source.firstLeafAt === "string" ? source.firstLeafAt : "",
     newSproutAt: typeof source.newSproutAt === "string" ? source.newSproutAt : "",
     firstFruitAt: typeof source.firstFruitAt === "string" ? source.firstFruitAt : "",
@@ -5186,10 +5191,18 @@ function normalizeOllieGrowthState(state) {
   };
 }
 
-function syncOllieGrowthState(state, { milestoneAt = "", recoveredAt = "" } = {}) {
+function syncOllieGrowthState(state, { milestoneAt = "", recoveredAt = "", newAction = false } = {}) {
   const current = normalizeOllieGrowthState(state);
-  const completedActionCount = Array.isArray(state?.completedLog) ? state.completedLog.length : current.completedActionCount;
-  const latestCompletion = state?.completedLog?.at?.(-1)?.completedAt || new Date().toISOString();
+  // 완료 이력은 체크를 취소해도 보존한다. 이전 실행 계획을 날짜별로 옮긴 사본은 원장과 중복된다.
+  let actions = state.completedLog?.length || 0;
+  for (const tasks of Object.values(state.diaryTasksByDate || {})) {
+    actions += tasks.filter((task) => !task.archivedPlanTask && (task.done || task.rewarded)).length;
+  }
+  for (const period of state.goalTaskPeriods || []) {
+    actions += Object.values(period.days).filter((change) => change?.done === true || change?.rewarded === true).length;
+  }
+  const completedActionCount = Math.max(current.completedActionCount + Number(newAction), actions);
+  const latestCompletion = (!newAction && state.completedLog?.at(-1)?.completedAt) || new Date().toISOString();
   state.ollieGrowthState = {
     ...current,
     completedActionCount,
@@ -6623,15 +6636,6 @@ function buildScopedRevisionState(currentBundle, weeklySchedule, scope, anchorDa
   return normalizeScopedRevisionState(scopedRevisionSchedules, scopedRevisionIdByDay);
 }
 
-function getScheduleCompletion(schedule, checkedByDay) {
-  const totalTasks = schedule.reduce((sum, day) => sum + day.tasks.length, 0);
-  const completedTasks = schedule.reduce((sum, day) => {
-    const checked = checkedByDay[String(day.day)] || [];
-    return sum + checked.slice(0, day.tasks.length).filter(Boolean).length;
-  }, 0);
-  return totalTasks ? Math.round((completedTasks / totalTasks) * 100) : 0;
-}
-
 function getDayCompletion(dayPlan, checkedByDay) {
   const checked = checkedByDay[String(dayPlan.day)] || [];
   const completed = checked.slice(0, dayPlan.tasks.length).filter(Boolean).length;
@@ -6641,10 +6645,6 @@ function getDayCompletion(dayPlan, checkedByDay) {
     total,
     percent: total ? Math.round((completed / total) * 100) : 100,
   };
-}
-
-function getCompletedDayCount(schedule, checkedByDay) {
-  return schedule.filter((dayPlan) => dayPlan.tasks.length > 0 && getDayCompletion(dayPlan, checkedByDay).percent === 100).length;
 }
 
 function getActiveCompletedLog(state) {
@@ -6993,6 +6993,7 @@ function getPlanBundle({
         taskTimeByDay: stateSource.taskTimeByDay || {},
         checkedTaskKeysByDay: reset ? {} : stateSource.checkedTaskKeysByDay || {},
         dailyCompletionRewardedByDay: stateSource.dailyCompletionRewardedByDay || {},
+        ollieGrowthState: stateSource.ollieGrowthState,
         recoveryActions: stateSource.recoveryActions || [],
         completedLog: stateSource.completedLog || [],
         completedOccurrencesPlanIdentity: stateSource.completedOccurrencesPlanIdentity || "",
@@ -7188,6 +7189,8 @@ function normalizeDiaryTasks(value) {
     .map(([date, tasks]) => [date, tasks.filter((task) => isPlainObject(task) && task.id && String(task.text || "").trim())
       .map((task) => ({ id: String(task.id).slice(0, 200), text: String(task.text).trim().slice(0, 160),
         time: /^([01]\d|2[0-3]):[0-5]\d$/.test(task.time) ? task.time : "", done: Boolean(task.done),
+        ...(task.rewarded === true && { rewarded: true }),
+        ...(task.archivedPlanTask === true && { archivedPlanTask: true }),
         ...(task.goalIdentity ? { goalIdentity: String(task.goalIdentity) } : {}) }))]));
 }
 function normalizeGoalTaskPeriods(value) {
@@ -7202,7 +7205,7 @@ function goalTaskOnDate(period, date) {
   const change = period.days[date];
   if (date < period.start || date > period.end || change?.skip) return null;
   return { id: period.id, goalIdentity: period.goalIdentity, text: change?.text ?? period.text,
-    time: change?.time ?? period.time, done: change?.done === true };
+    time: change?.time ?? period.time, done: change?.done === true, ...(change?.rewarded && { rewarded: true }) };
 }
 function diaryTasksForDate(state, date) {
   const oneDay = state.diaryTasksByDate?.[date] || [];
@@ -7227,12 +7230,107 @@ function changeDiaryTask(state, date, id, changes) {
   else tasks.splice(index, 1);
   return true;
 }
-function getDiaryCompletion(dayPlan, state, date, tasks = diaryTasksForDate(state, date)) {
+function activeDiaryTasks(state, date) {
+  return diaryTasksForDate(state, date).filter((task) => !task.goalIdentity || task.goalIdentity === state.planIdentity);
+}
+function getDiaryCompletion(dayPlan, state, date, tasks = activeDiaryTasks(state, date)) {
   const planned = dayPlan ? getDayCompletion(dayPlan, state.checkedByDay) : { total: 0, completed: 0 };
   const total = planned.total + tasks.length;
   const completed = planned.completed + tasks.filter((task) => task.done).length;
   return { total, completed, percent: total ? Math.round(completed / total * 100) : 0 };
 }
+
+// 날짜를 직접 찾아야 계획 시작 전·종료 후에 선택 중이던 다른 날이 오늘로 섞이지 않는다.
+function ollieDay({ plan, schedule, state }, date = getTodayKey()) {
+  const day = plan.goal ? resolvePlanDayForDate(plan, state, date, schedule.length) : 0;
+  const dayPlan = day ? schedule[day - 1] : null;
+  const tasks = activeDiaryTasks(state, date);
+  const items = tasks.map((task) => ({
+    ...task, kind: task.goalIdentity ? "goal" : "personal",
+    seconds: recordedFocusSeconds(state, `diary:${date}:${task.id}`),
+  }));
+  dayPlan?.tasks.forEach((task, index) => {
+    const key = getTaskKey(day, index, task);
+    items.push({ text: task.text, time: task.time, kind: "goal", done: Boolean(state.checkedByDay[day]?.[index]),
+      seconds: recordedFocusSeconds(state, focusRecordKey(date, key, state.planIdentity)) });
+  });
+  items.sort((a, b) => (a.time || "24:00").localeCompare(b.time || "24:00"));
+  const goal = items.filter((item) => item.kind === "goal");
+  const memory = state.dailyMemories.find((item) => memoryDateKey(item) === date && isDiaryEntry(item));
+  return {
+    ...getDiaryCompletion(dayPlan, state, date, tasks), date, dayPlan, items, memory,
+    goalTotal: goal.length, goalCompleted: goal.filter((item) => item.done).length,
+    seconds: items.reduce((sum, item) => sum + item.seconds, 0),
+  };
+}
+
+function isDiaryEntry(memory) {
+  return !memory.autoCreated && !memory.recoveryAction && Boolean(
+    String(memory.note || "").trim() || memory.ink?.length || memory.decorations?.length || String(memory.nextStep || "").trim()
+    || (memory.title && memory.title !== "오늘의 한 장") || (memory.mood && memory.mood !== "none"));
+}
+
+// 전체 목표 기간의 분모에는 앞으로 할 일도 포함한다. 기간 반복은 날짜를 전부 펼치지 않고
+// 시작·종료일과 체크/삭제 예외만 센다. 연속 완주일에는 할 일이 없는 날을 넣지 않는다.
+function ollieJourney({ plan, schedule, state }, today = getTodayKey()) {
+  const identity = plan.goal ? getExecutionPlanIdentity(plan) : "";
+  const activeDates = new Set();
+  const goalDates = new Set();
+  let lastMissed = "";
+  let total = 0;
+  let completed = 0;
+  function addDay(date, count, done) {
+    total += count;
+    completed += done;
+    if (date > today || !count) return;
+    if (done) activeDates.add(date);
+    if (count === done) goalDates.add(date);
+    else if (date > lastMissed) lastMissed = date;
+  }
+  for (const memory of state.dailyMemories) {
+    const date = memoryDateKey(memory);
+    if (date && date <= today && isDiaryEntry(memory)) activeDates.add(date);
+  }
+  const start = getLocalDateKey(getPlanStartDate(plan, state));
+  for (const day of identity ? schedule : []) {
+    if (!day.tasks.length) continue;
+    const summary = getDayCompletion(day, state.checkedByDay);
+    addDay(shiftDateKey(start, day.day - 1), summary.total, summary.completed);
+  }
+  for (const [date, tasks] of Object.entries(state.diaryTasksByDate)) {
+    if (date <= today && tasks.some((task) => task.done)) activeDates.add(date);
+    for (const task of tasks) {
+      if (identity && task.goalIdentity === identity) addDay(date, 1, Number(task.done));
+    }
+  }
+  for (const period of state.goalTaskPeriods) {
+    const current = period.goalIdentity === identity;
+    if (current) total += daysBetweenDateKeys(period.start, period.end) + 1;
+    for (const [date, change] of Object.entries(period.days)) {
+      if (date < period.start || date > period.end) continue;
+      if (change?.skip) {
+        if (current) total--;
+      } else if (change?.done === true) {
+        if (date <= today) activeDates.add(date);
+        if (!current) continue;
+        completed++;
+        if (date <= today) goalDates.add(date);
+      }
+    }
+    if (!current) continue;
+    let cursor = today < period.end ? today : period.end;
+    while (cursor >= period.start && cursor > lastMissed) {
+      const change = period.days[cursor];
+      if (!change?.skip && change?.done !== true) { lastMissed = cursor; break; }
+      cursor = shiftDateKey(cursor, -1);
+    }
+  }
+  return {
+    total, completed, percent: total ? Math.floor(100 * completed / total) : 0,
+    activeDays: activeDates.size, streak: [...goalDates].filter((date) => date > lastMissed).length,
+  };
+}
+
 function diaryScope() { return localStorage.getItem(ACCOUNT_STORAGE_SCOPE_KEY) || getAccountStorageScope(authUiState.user); }
 function diaryDraftKey(date = getDiaryDate()) { return `${diaryScope()}|${date}`; }
 function getDiaryContext(bundle = getPlanBundle()) {
@@ -7740,6 +7838,7 @@ function addCompanionXp(amount, mood = "happy") {
     mood,
   };
   saveCompanionState(nextState);
+  renderBondProgress(nextState);
   return nextState;
 }
 
@@ -8427,20 +8526,26 @@ function hasChatConsent() {
   return readStorageObject(CHAT_CONSENT_KEY, {}).agreed === true;
 }
 
+const diarySharingVersion = 2;
 function hasChatDiaryConsent() {
   const consent = readStorageObject(CHAT_CONSENT_KEY, {});
-  return consent.agreed === true && consent.shareDiary === true;
+  return consent.agreed === true && consent.shareDiary === true && consent.diaryVersion === diarySharingVersion;
 }
 
 document.querySelector("#chatDiaryContext")?.addEventListener("change", (event) => {
   if (!hasChatConsent()) return;
-  writeStorageObject(CHAT_CONSENT_KEY, { ...readStorageObject(CHAT_CONSENT_KEY, {}), shareDiary: event.target.checked });
+  writeStorageObject(CHAT_CONSENT_KEY, { ...readStorageObject(CHAT_CONSENT_KEY, {}),
+    shareDiary: event.target.checked, diaryVersion: diarySharingVersion });
+  document.querySelector("#diaryConsentUpdate").hidden = true;
 });
 
 function renderChatConsent() {
   const agreed = hasChatConsent();
   const toggle = document.querySelector("#chatDiaryContext");
   if (toggle) toggle.checked = hasChatDiaryConsent();
+  const previous = readStorageObject(CHAT_CONSENT_KEY, {});
+  const update = document.querySelector("#diaryConsentUpdate");
+  if (update) update.hidden = !previous.shareDiary || previous.diaryVersion === diarySharingVersion;
   if (chatConsent) chatConsent.hidden = agreed || aiUsageState?.plan !== "pro";
   if (chatBody) chatBody.hidden = !agreed;
   if (chatComposer) chatComposer.hidden = !agreed || chatComposer.dataset.rechargeMode === "true";
@@ -8909,7 +9014,7 @@ function diaryFocusChoices(dayPlan, state, date) {
     const position = dayPlan.scheduleMode === "priority" ? String(index + 1) + "순위" : task.time || "시간 자유";
     choices.push({ key, task, position, group: "목표를 위한 할 일", done: checked[index], planned: true });
   });
-  for (const task of diaryTasksForDate(state, date)) {
+  for (const task of activeDiaryTasks(state, date)) {
     choices.push({ key: "diary:" + date + ":" + task.id, task, position: task.time || "시간 자유",
       group: task.goalIdentity ? "목표를 위한 할 일" : "개인 일정", done: task.done });
   }
@@ -9062,20 +9167,48 @@ function recordTaskCompletion(state, dayPlan, taskIndex, { actualMinutes = 0 } =
       }),
     ];
   }
-  syncOllieGrowthState(state);
+  syncOllieGrowthState(state, { newAction: newlyRecorded });
   state.lastCompletion = { taskKey, day: dayPlan.day, taskIndex, text: task.text };
   return newlyRecorded;
 }
 
-function claimDailyCompletionBonus(state, dayPlan) {
-  if (!dayPlan?.tasks.length) return 0;
-  const dayKey = String(dayPlan.day);
-  const checked = state.checkedByDay[dayKey] || [];
-  if (!dayPlan.tasks.every((_, index) => Boolean(checked[index]))) return 0;
-  if (state.dailyCompletionRewardedByDay?.[dayKey]) return 0;
+function claimDailyCompletionBonus(bundle, date) {
+  const { state } = bundle;
+  const day = ollieDay(bundle, date);
+  if (!day.goalTotal || day.goalCompleted !== day.goalTotal) return 0;
+  // 이전 실행 계획의 숫자 키도 확인한다. 새 보상은 계획 길이가 달라져도 같은 날짜에 한 번만 준다.
+  const dayKey = date;
+  if (state.dailyCompletionRewardedByDay?.[dayKey] ||
+      (day.dayPlan && state.dailyCompletionRewardedByDay?.[day.dayPlan.day])) return 0;
   state.dailyCompletionRewardedByDay = { ...(state.dailyCompletionRewardedByDay || {}), [dayKey]: true };
-  syncOllieGrowthState(state, { milestoneAt: new Date().toISOString() });
+  const now = new Date().toISOString();
+  const previous = date === getTodayKey() && ollieDay(bundle, shiftDateKey(date, -1));
+  const resumed = previous && previous.goalCompleted < previous.goalTotal;
+  syncOllieGrowthState(state, { milestoneAt: now, recoveredAt: resumed ? now : "" });
   return 8;
+}
+
+function saveDiaryCheck(bundle, date, id, done, { focus = false } = {}) {
+  const { state, plan } = bundle;
+  const task = diaryTasksForDate(state, date).find((item) => item.id === id);
+  if (!task) return false;
+  const currentGoal = Boolean(plan.goal && task.goalIdentity === getExecutionPlanIdentity(plan));
+  const active = !task.goalIdentity || currentGoal;
+  const justChecked = done && !task.done;
+  const firstCheck = active && justChecked && !task.rewarded;
+  const changes = { done, ...(active && (task.done || done) && { rewarded: true }) };
+  changeDiaryTask(state, date, id, changes);
+  if (focus) recordFocusTime(bundle);
+  syncOllieGrowthState(state, { newAction: firstCheck });
+  const bonus = currentGoal && justChecked ? claimDailyCompletionBonus(bundle, date) : 0;
+  savePlanBundleState(state);
+  const xp = (firstCheck ? 10 : 0) + bonus;
+  if (xp) {
+    addCompanionXp(xp);
+    trackCompanionEvent("ollie_growth_changed", { source: currentGoal ? "goal" : "personal", completionBonus: bonus });
+    showToast(`실천을 기록했어요 · 올리와의 관계 +${xp} XP`);
+  } else if (focus) showToast("다이어리의 할 일을 완료했어요.");
+  return true;
 }
 
 function finishFocusSession() {
@@ -9099,15 +9232,11 @@ function completeFocusTask() {
   const date = focusSession.date || getTodayKey();
   if (focusSession.taskKey.startsWith("diary:")) {
     const id = focusSession.taskKey.slice(`diary:${date}:`.length);
-    const changed = changeDiaryTask(bundle.state, date, id, { done: true });
-    if (changed) {
-      recordFocusTime(bundle);
-      try { savePlanBundleState(bundle.state); }
-      catch (error) { showToast(error.message || "할 일을 저장하지 못했어요."); return; }
-    }
+    try {
+      if (!saveDiaryCheck(bundle, date, id, true, { focus: true })) showToast("집중하던 할 일이 바뀌었어요.");
+    } catch (error) { showToast(error.message || "할 일을 저장하지 못했어요."); return; }
     finishFocusSession();
     renderExecutionPage(bundle);
-    showToast(changed ? "다이어리의 할 일을 완료했어요." : "집중하던 할 일이 바뀌었어요.");
     return;
   }
   const day = resolvePlanDayForDate(bundle.plan, bundle.state, date, bundle.schedule.length);
@@ -9137,7 +9266,7 @@ function completeFocusTask() {
   setTaskCheckedState(bundle.state, dayPlan, taskIndex, true);
   const elapsedMinutes = Math.max(1, Math.round(recordFocusTime(bundle) / 60));
   const newlyRecorded = wasUnchecked && recordTaskCompletion(bundle.state, dayPlan, taskIndex, { actualMinutes: elapsedMinutes });
-  const completionBonus = wasUnchecked ? claimDailyCompletionBonus(bundle.state, dayPlan) : 0;
+  const completionBonus = wasUnchecked ? claimDailyCompletionBonus(bundle, date) : 0;
   try { savePlanBundleState(bundle.state); }
   catch (error) { showToast(error.message || "할 일을 저장하지 못했어요."); return; }
   if (newlyRecorded || completionBonus) addCompanionXp((newlyRecorded ? 10 : 0) + completionBonus, "happy");
@@ -9149,10 +9278,10 @@ function completeFocusTask() {
   finishFocusSession();
   pulseCompanion();
   if (newlyRecorded) showOllieStarShower(dayPlan.tasks[taskIndex]?.text);
-  if (newlyRecorded || completionBonus) celebrateCompletion({ dayCompleted: Boolean(completionBonus) });
+  if (newlyRecorded || completionBonus) celebrateCompletion({ dayCompleted: Boolean(completionBonus) && date === getTodayKey() && ollieDay(bundle).percent === 100 });
   showToast(newlyRecorded ? `일정 하나를 완료했어요 · 올리가 ${10 + completionBonus} XP를 받았어요` : completionBonus ? "오늘 계획을 모두 완료했어요 · 올리가 8 XP를 받았어요" : wasUnchecked ? "완료 상태를 다시 표시했어요 · XP는 중복 지급되지 않아요" : "이미 완료된 일정이에요");
   trackCompanionEvent("focus_completed", { day: dayPlan.day, taskIndex, rewarded: Boolean(newlyRecorded || completionBonus), completionBonus });
-  if (completionBonus) triggerOllieCheer("celebrate", { total: dayPlan.tasks.length });
+  if (completionBonus && date === getTodayKey()) cheerCompletedDay(bundle);
   renderExecutionPage(bundle);
   if (newlyRecorded) openCompletionReflection(bundle.state, dayPlan, taskIndex, startFocusButton.closest("[hidden]") ? calendarDayDetailTitle : startFocusButton);
 }
@@ -9518,7 +9647,7 @@ function renderCalendar(schedule, state, plan) {
     const planDayNumber = getCalendarDayDifference(actualDate, planStartDate) + 1;
     const dayPlan = planDayNumber >= 1 && planDayNumber <= schedule.length ? schedule[planDayNumber - 1] : null;
     const date = getLocalDateKey(actualDate);
-    const diaryTasks = diaryTasksForDate(state, date);
+    const diaryTasks = activeDiaryTasks(state, date);
     const personal = diaryTasks.filter((task) => !task.goalIdentity)
       .sort((a, b) => (a.time || "24:00").localeCompare(b.time || "24:00"));
     const completion = getDiaryCompletion(dayPlan, state, date, diaryTasks);
@@ -9678,6 +9807,9 @@ function renderCalendarDayDetail(schedule, state, plan) {
   calendarDayDetailMeta.textContent = completion.total
     ? `일정 ${completion.total}개 · ${completion.completed}개 완료`
     : "";
+  if (tasks.some((task) => task.goalIdentity && task.goalIdentity !== identity)) {
+    calendarDayDetailMeta.textContent += completion.total ? " · 이전 목표 제외" : "이전 목표의 기록";
+  }
   document.querySelector("#diaryScheduleEmpty").hidden = tasks.some((task) => !task.goalIdentity);
   const taskForm = document.querySelector("#diaryTaskForm");
   const goalEdit = document.querySelector("#diaryGoalTaskEdit");
@@ -10155,117 +10287,53 @@ function renderWeeklyPlan(schedule, plan, state) {
   });
 }
 
-function getCompanionStage(overallProgress) {
-  const stages = [
-    { threshold: 0, title: "작은 방", badge: "출발", level: 1 },
-    { threshold: 25, title: "집 앞 산책길", badge: "25%", level: 2 },
-    { threshold: 50, title: "작은 숲", badge: "50%", level: 3 },
-    { threshold: 75, title: "별빛 언덕", badge: "75%", level: 4 },
-    { threshold: 100, title: "올리의 별꽃 정원", badge: "완주", level: 5 },
-  ];
+const journeyStops = [
+  { title: "작은 방", shortTitle: "방", threshold: 0, icon: "⌂", theme: "room", story: "첫 마음을 심고, 아주 작은 시작을 준비하는 포근한 공간이에요." },
+  { title: "집 앞 산책길", shortTitle: "산책길", threshold: 25, icon: "✿", theme: "path", story: "반복이 발걸음이 되어 올리와 천천히 밖으로 나왔어요." },
+  { title: "작은 숲", shortTitle: "숲", threshold: 50, icon: "♧", theme: "forest", story: "절반을 지나며 루틴이 나무처럼 단단하게 자라고 있어요." },
+  { title: "별빛 언덕", shortTitle: "별빛 언덕", threshold: 75, icon: "✦", theme: "hill", story: "쌓아 온 시간을 내려다보며 마지막 걸음을 준비하는 곳이에요." },
+  { title: "올리의 별꽃 정원", shortTitle: "별꽃 정원", threshold: 100, icon: "❀", theme: "garden", story: "올리와 함께 쌓은 작은 성공이 별꽃처럼 피어나 오래 기억되는 둘만의 정원이에요." },
+];
 
-  return stages.reduce((current, stage) => (overallProgress >= stage.threshold ? stage : current), stages[0]);
+function getCompanionStage(progress) {
+  return journeyStops.reduce((current, stop) => progress >= stop.threshold ? stop : current);
 }
 
-function pickCompanionCopy(situation, options) {
-  const state = getCompanionState();
-  const recent = Array.isArray(state.recentDialogueIds) ? state.recentDialogueIds : [];
-  const pick = options.find((option) => !recent.includes(option.id)) || options[0];
-  saveCompanionState({
-    ...state,
-    recentDialogueIds: [...recent.filter((id) => id !== pick.id), pick.id].slice(-6),
-  });
-  return {
-    ...pick,
-    situation,
-  };
+function getCompanionCopy(day, journey, tired) {
+  const { memory, total, completed, goalTotal, goalCompleted, seconds } = day;
+  const next = day.items.find((task) => !task.done);
+  const focus = seconds >= 60 ? `${Math.floor(seconds / 60)}분 집중` : seconds ? `${seconds}초 집중` : "";
+  const activity = [
+    goalTotal && `목표 ${goalCompleted}/${goalTotal}`,
+    total > goalTotal && `개인 일정 ${completed - goalCompleted}/${total - goalTotal}`,
+    focus, memory && "일기 기록함",
+  ].filter(Boolean).join(" · ");
+  const complete = total > 0 && completed === total;
+  let line = memory ? "오늘 이야기를 한 장 남겼네요." : "오늘은 어떤 하루를 보내고 있어요?";
+  let message = memory ? "기억해 두고 싶은 순간이 있었나요?" : "다이어리에 오늘의 기분을 한 줄 남겨 볼까요?";
+  if (complete) {
+    line = `오늘 할 일 ${total}개를 모두 해냈어요!`;
+    message = goalTotal && journey.streak > 1 ? `목표 할 일을 ${journey.streak}번 연속으로 모두 해냈어요.`
+      : memory ? "일기까지 남겼네요. 오늘 가장 뿌듯했던 순간은 언제였어요?" : "오늘 해낸 일 중 하나를 일기에도 남겨 볼까요?";
+  } else if (next) {
+    const name = next.text.length > 32 ? next.text.slice(0, 31) + "…" : next.text;
+    line = completed ? `오늘 ${total}개 중 ${completed}개를 해냈어요.` : `오늘 할 일은 ${total}개예요.`;
+    message = `${next.kind === "goal" ? "다음 목표 할 일" : "다음 개인 일정"} · ${next.time ? next.time + " " : ""}${name}`;
+  }
+  if (tired) message = "오늘 좀 힘들었군요. 지금은 쉬어 가도 괜찮아요.";
+  return { line, message, activity, mood: tired ? "위로" : complete ? "뿌듯함" : total ? "응원" : "평온" };
 }
 
-function getCompanionCopy({ selectedCompletion, remainingTasks, completedDays, overallProgress, readiness }) {
-  if (selectedCompletion.percent === 100) {
-    return pickCompanionCopy("complete", [
-      {
-        id: "complete-1",
-        mood: "뿌듯함",
-        line: "해냈다! 오늘의 우리는 한 걸음 더 갔어요.",
-        message: "완료한 기록은 그대로 남아 있어요. 내일은 조금 더 쉽게 시작할 수 있어요.",
-      },
-      {
-        id: "complete-2",
-        mood: "뿌듯함",
-        line: "오늘의 한 걸음이 올리의 여정에 남았어요.",
-        message: "작은 완료도 다음 계획을 더 정확하게 만드는 단서가 됩니다.",
-      },
-    ]);
-  }
-
-  if (needsLowFrictionStart(readiness) || remainingTasks > 1) {
-    return pickCompanionCopy("overloaded", [
-      {
-        id: "overloaded-1",
-        mood: "응원",
-        line: "5분만 시작해도 오늘은 성공이에요.",
-        message: "계획이 컸다면 올리가 더 작은 단계로 나눠줄게요.",
-      },
-      {
-        id: "overloaded-2",
-        mood: "응원",
-        line: "오늘은 전부 말고, 열리는 문 하나만 고를게요.",
-        message: "부담스러운 일정은 Journey에서 변경안으로 줄일 수 있어요.",
-      },
-    ]);
-  }
-
-  if (overallProgress >= 50) {
-    return pickCompanionCopy("midway", [
-      {
-        id: "midway-1",
-        mood: "기대",
-        line: "절반을 지나왔어요. 속도보다 계속 가는 게 중요해요.",
-        message: "남은 일정은 실행 성향과 오늘 상황에 맞춰 조절해도 괜찮아요.",
-      },
-      {
-        id: "midway-2",
-        mood: "기대",
-        line: "여기까지 온 기록이 다음 길을 더 선명하게 해줘요.",
-        message: "완료한 일정은 지키고, 남은 것만 다시 설계할 수 있어요.",
-      },
-    ]);
-  }
-
-  return pickCompanionCopy("ready", [
-    {
-      id: "ready-1",
-      mood: completedDays > 0 ? "기대" : "기본",
-      line: "오늘 첫 걸음을 기다리고 있어요.",
-      message: "함께 시작하면 부담이 조금 작아져요. 가장 작은 행동부터 가볼까요?",
-    },
-    {
-      id: "ready-2",
-      mood: completedDays > 0 ? "기대" : "기본",
-      line: "계획보다 시작이 먼저예요.",
-      message: "올리와 시작하기를 누르면 오늘 할 한 가지만 꺼내볼게요.",
-    },
-  ]);
-}
-
-function renderJourneyMap(overallProgress) {
+function renderJourneyMap({ percent: overallProgress, total, completed }, goal) {
   if (!journeyMap) return;
-  const stage = getCompanionStage(overallProgress);
-  const stops = [
-    { title: "작은 방", shortTitle: "방", threshold: 0, icon: "⌂", theme: "room", story: "첫 마음을 심고, 아주 작은 시작을 준비하는 포근한 공간이에요." },
-    { title: "집 앞 산책길", shortTitle: "산책길", threshold: 25, icon: "✿", theme: "path", story: "반복이 발걸음이 되어 올리와 천천히 밖으로 나왔어요." },
-    { title: "작은 숲", shortTitle: "숲", threshold: 50, icon: "♧", theme: "forest", story: "절반을 지나며 루틴이 나무처럼 단단하게 자라고 있어요." },
-    { title: "별빛 언덕", shortTitle: "별빛 언덕", threshold: 75, icon: "✦", theme: "hill", story: "쌓아 온 시간을 내려다보며 마지막 걸음을 준비하는 곳이에요." },
-    { title: "올리의 별꽃 정원", shortTitle: "별꽃 정원", threshold: 100, icon: "❀", theme: "garden", story: "올리와 함께 쌓은 작은 성공이 별꽃처럼 피어나 오래 기억되는 둘만의 정원이에요." },
-  ];
-
-  const currentIndex = stops.reduce((index, stop, stopIndex) => (overallProgress >= stop.threshold ? stopIndex : index), 0);
+  const stops = journeyStops;
+  const currentIndex = stops.indexOf(getCompanionStage(overallProgress));
   const currentStop = stops[currentIndex];
   const nextStop = stops[currentIndex + 1];
   const segmentStart = currentStop.threshold;
   const segmentEnd = nextStop?.threshold ?? 100;
-  const segmentProgress = nextStop ? Math.min(100, Math.round(((overallProgress - segmentStart) / (segmentEnd - segmentStart)) * 100)) : 100;
+  const exactProgress = total ? 100 * completed / total : 0;
+  const segmentProgress = nextStop ? (exactProgress - segmentStart) / (segmentEnd - segmentStart) * 100 : 100;
 
   journeyMap.innerHTML = "";
   stops.forEach((stop, index) => {
@@ -10275,6 +10343,7 @@ function renderJourneyMap(overallProgress) {
     item.classList.toggle("current", index === currentIndex);
     item.classList.toggle("locked", overallProgress < stop.threshold);
     if (index === currentIndex) item.style.setProperty("--ollie-position", `${8 + segmentProgress * 0.58}%`);
+    if (index === currentIndex) item.setAttribute("aria-current", "step");
     item.setAttribute("aria-label", `${stop.title}, ${index === currentIndex ? "현재 장소" : overallProgress >= stop.threshold ? "지나온 장소" : `${stop.threshold}%에 열림`}`);
     item.innerHTML = `
       <div class="journey-scene" aria-hidden="true">
@@ -10293,16 +10362,37 @@ function renderJourneyMap(overallProgress) {
     journeyMap.append(item);
   });
 
-  journeyMap.scrollLeft = Math.max(0, currentIndex * 148 - 12);
+  revealCurrentStop();
 
-  if (journeyBadge) journeyBadge.textContent = stage.badge;
+  if (journeyBadge) journeyBadge.textContent = total ? overallProgress + "%" : "출발";
   if (journeyPlaceSummary) journeyPlaceSummary.textContent = currentStop.title;
-  if (journeyNextSummary) journeyNextSummary.textContent = nextStop ? `다음 장소까지 ${Math.max(0, nextStop.threshold - overallProgress)}% 남음` : "별꽃 정원에 도착했어요";
+  if (journeyNextSummary) journeyNextSummary.textContent = total
+    ? `${goal} · 목표 할 일 ${completed}/${total}개 완료`
+    : goal ? "이 목표에 할 일을 추가하면 여정이 시작돼요." : "첫 목표와 할 일을 정하면 여정이 시작돼요.";
   if (journeyPlaceTitle) journeyPlaceTitle.textContent = currentStop.title;
   if (journeyPlaceStory) journeyPlaceStory.textContent = currentStop.story;
-  if (journeyNextText) journeyNextText.textContent = nextStop ? `${nextStop.shortTitle}까지 ${Math.max(0, nextStop.threshold - overallProgress)}% 남음` : "정원에 도착했어요!";
-  if (journeyNextBar) journeyNextBar.style.width = `${segmentProgress}%`;
+  const goalLink = document.querySelector("#journeyGoalLink");
+  if (goalLink) goalLink.textContent = total ? "목표 할 일 보기" : goal ? "목표 할 일 추가하기" : "첫 목표 정하기";
+  const pricingLink = document.querySelector("#journeyMapCard .journey-pro-link");
+  if (pricingLink) pricingLink.hidden = (aiUsageState?.plan || authUiState.user?.plan) === "pro";
+  const label = document.querySelector("#journeyNextLabel");
+  if (label) label.textContent = nextStop ? `다음 장소 · ${nextStop.threshold}%` : "목표 달성";
+  if (journeyNextText) journeyNextText.textContent = !nextStop ? "별꽃 정원에 도착했어요!"
+    : total ? `${nextStop.shortTitle}까지 ${Math.ceil(total * nextStop.threshold / 100) - completed}개 남았어요`
+    : "첫 목적지는 산책길이에요";
+  if (journeyNextBar) {
+    journeyNextBar.style.width = overallProgress + "%";
+    journeyNextBar.parentElement.setAttribute("aria-valuenow", String(overallProgress));
+  }
 }
+
+function revealCurrentStop() {
+  const current = journeyMap?.querySelector(".current");
+  if (!current || !journeyMap.clientWidth) return;
+  journeyMap.scrollLeft = Math.max(0, current.offsetLeft - (journeyMap.clientWidth - current.offsetWidth) / 2);
+}
+
+document.querySelector("#matePanel")?.addEventListener("toggle", revealCurrentStop);
 
 const memoryMoodMeta = {
   none: { label: "감정 미입력", icon: "📝", echo: "기분도 남기고 싶다면 하나 골라보세요." },
@@ -10529,6 +10619,7 @@ function createDayPageStat(label, value) {
 }
 
 function describeDayPageCompletion({ memory, dateKey, todayKey }) {
+  if (memory && dateKey === todayKey && dayPageCompletion?.total) return `${dayPageCompletion.percent}% 완료`;
   if (memory) return `${Number(memory.completion || 0)}% 완료`;
   // 오늘은 아직 저장 전이어도 지금 진행률을 보여 준다 — 하루 페이지는 오늘도 하루다.
   if (dateKey === todayKey && dayPageCompletion) return `${dayPageCompletion.percent}% 완료 · 저장 전`;
@@ -12025,6 +12116,10 @@ memoryForm?.addEventListener("submit", (event) => {
     else delete memory.ink;
   }
   const firstDiary = bundle.state.dailyMemories.every((item) => item.autoCreated);
+  const growth = normalizeOllieGrowthState(bundle.state);
+  const writingReward = date === getTodayKey() && growth.lastWritingDate !== date &&
+    isDiaryEntry(memory) && (!existing || !isDiaryEntry(existing));
+  if (writingReward) bundle.state.ollieGrowthState = { ...growth, lastWritingDate: date };
   bundle.state.dailyMemories = [...bundle.state.dailyMemories.filter((item) => item.id !== memory.id), memory];
   try { savePlanBundleState(bundle.state); }
   catch (error) {
@@ -12036,7 +12131,8 @@ memoryForm?.addEventListener("submit", (event) => {
   delete memoryForm.dataset.editingMemoryId;
   trackCompanionEvent("daily_memory_saved", { day: memory.day, mood, completion, obstacle });
   if (firstDiary) sendFunnelEvent(`first_diary_${visitSource}`);
-  showToast("다이어리를 저장했어요");
+  if (writingReward) addCompanionXp(3, "ready");
+  showToast(writingReward ? "다이어리를 저장했어요 · 올리와의 관계 +3 XP" : "다이어리를 저장했어요");
   renderExecutionPage(getPlanBundle());
   memorySaveHint.textContent = "저장 완료";
   memorySaveHint.classList.add("is-saved");
@@ -12102,79 +12198,60 @@ function renderRecoveryPrompt(state, selectedCompletion) {
   if (shouldShow) triggerOllieCheer("comfort", { missedCount: notice.missedCount });
 }
 
-function renderCompanionExperience({ plan, selectedCompletion, remainingTasks, completedDays, overallProgress }) {
-  const stage = getCompanionStage(overallProgress);
+function renderCompanionExperience(bundle, day = ollieDay(bundle)) {
+  const journey = ollieJourney(bundle, day.date);
+  const stage = getCompanionStage(journey.percent);
   const companionState = getCompanionState();
-  const xpNeed = getXpRequirement(companionState.level || stage.level);
-  const xpPercent = xpNeed ? Math.round(((companionState.xp || 0) / xpNeed) * 100) : overallProgress;
-  const bondInfo = getCompanionBondInfo(companionState);
-  const touchedToday = companionState.lastTouchedDate === getTodayKey();
-  const copy = getCompanionCopy({
-    selectedCompletion,
-    remainingTasks,
-    completedDays,
-    overallProgress,
-    readiness: plan.routineReadiness || DEFAULT_ROUTINE_READINESS,
-  });
-  const nextMilestone = [25, 50, 75, 100].find((value) => overallProgress < value) || 100;
-  const executionState = getExecutionState();
-  const growthState = normalizeOllieGrowthState(executionState);
-  const completedActionCount = executionState.completedLog?.length || growthState.completedActionCount;
+  const touchedToday = companionState.lastTouchedDate === day.date;
+  const tired = companionState.lastEnergyCheckInDate === day.date
+    ? companionState.energy === "tired" : isLowMemoryMood(day.memory?.mood);
+  const copy = getCompanionCopy(day, journey, tired);
+  const growthState = normalizeOllieGrowthState(bundle.state);
   ollieGrowthMilestones.forEach((milestone) => {
     const reached = milestone.hasAttribute("data-growth-milestone")
-      ? Boolean(growthState.firstFruitAt)
+      ? Boolean(growthState.firstFruitAt || journey.streak)
       : milestone.hasAttribute("data-growth-recovery")
         ? Boolean(growthState.recoveredAt)
-        : completedActionCount >= Number(milestone.dataset.growthCount || 0);
+        : growthState.completedActionCount >= Number(milestone.dataset.growthCount || 0);
     milestone.classList.toggle("is-grown", reached);
     milestone.setAttribute("aria-current", reached ? "step" : "false");
   });
 
-  const ollieMoodImage =
-    companionState.mood === "happy"
-      ? "assets/ollie-celebrate.webp"
-      : companionState.mood === "caring" || companionState.energy === "tired"
-        ? "assets/ollie-comfort.webp"
-        : companionState.mood === "ready" || companionState.energy === "good"
-          ? "assets/ollie-action.webp"
-          : "assets/ollie-thinking.webp";
-
+  const ollieMoodImage = tired ? "assets/ollie-comfort.webp"
+    : day.completed && day.completed === day.total ? "assets/ollie-celebrate.webp"
+    : touchedToday || day.memory ? "assets/ollie-happy.webp" : "assets/ollie-action.webp";
   if (companionName) companionName.textContent = companionState.name || "올리";
   setImageSource(companionHomeImage, ollieMoodImage);
   setImageSource(executionCompanion, ollieMoodImage);
-  if (companionMoodLine) {
-    companionMoodLine.textContent =
-      companionState.energy === "tired" ? "오늘은 작게 줄이는 것도 실행이에요." : copy.line;
-  }
-  if (companionMessage) {
-    companionMessage.textContent =
-      companionState.mood === "happy" ? "방금 만든 실행 기록을 올리가 기억했어요." : copy.message;
-  }
+  if (companionMoodLine) companionMoodLine.textContent = copy.line;
+  if (companionMessage) companionMessage.textContent = copy.message;
+  renderBondProgress(companionState);
   if (companionStage) companionStage.textContent = stage.title;
-  if (companionLevel) companionLevel.textContent = `Lv. ${Math.max(stage.level, companionState.level || 1)}`;
-  if (companionXpBar) companionXpBar.style.width = `${Math.max(6, xpPercent || overallProgress)}%`;
-  if (companionMood) companionMood.textContent = touchedToday ? "포근함" : copy.mood;
-  if (companionDays) companionDays.textContent = `${Math.max(1, completedDays || 1)}일`;
+  if (companionMood) companionMood.textContent = copy.mood;
+  if (companionDays) companionDays.textContent = `${journey.activeDays}일`;
+  if (bondUnlockDescription) bondUnlockDescription.textContent = "일기와 할 일로 관계가 자라요. 아래 지도는 지금 목표의 전체 할 일을 기준으로 움직여요.";
+  if (touchCompanionButton) touchCompanionButton.textContent = touchedToday ? "한 번 더 쓰다듬기" : "오늘 쓰다듬기 · XP +5";
+  if (executionCompanionText) executionCompanionText.textContent = copy.activity || copy.message;
+  if (executionCompanionPath) executionCompanionPath.textContent = journey.streak
+    ? `목표 ${journey.streak}회 연속 실천 · ${stage.title}` : "작은 방 → 산책길 → 숲 → 별빛 언덕 → 별꽃 정원";
+  renderJourneyMap(journey, bundle.plan.goal);
+}
+
+function renderBondProgress(companionState) {
+  const xpNeed = getXpRequirement(companionState.level);
+  const xpPercent = Math.min(100, Math.round(companionState.xp / xpNeed * 100));
+  const bondInfo = getCompanionBondInfo(companionState);
+  const nextBond = getCompanionBondInfo({ level: companionState.level + 1 });
+  if (companionLevel) companionLevel.textContent = `Lv. ${companionState.level}`;
+  if (companionXpBar) companionXpBar.style.width = xpPercent + "%";
+  if (executionCompanionTitle) executionCompanionTitle.textContent = `${bondInfo.name} 올리`;
   if (companionNextGrowth) companionNextGrowth.textContent = bondInfo.name;
   if (bondLevelName) bondLevelName.textContent = bondInfo.name;
-  if (bondXpText) bondXpText.textContent = `${companionState.xp || 0} / ${xpNeed} XP`;
-  if (bondXpBar) bondXpBar.style.width = `${Math.max(4, Math.min(100, xpPercent))}%`;
-  if (bondNextUnlock) bondNextUnlock.textContent = bondInfo.next;
-  if (bondUnlockDescription) bondUnlockDescription.textContent = bondInfo.detail;
-  if (touchCompanionButton) touchCompanionButton.textContent = touchedToday ? "한 번 더 쓰다듬기" : "오늘 쓰다듬기 · XP +5";
-  if (touchCompanionHint) {
-    touchCompanionHint.textContent = touchedToday
-      ? "오늘의 관계 XP를 받았어요. 다시 쓰다듬으면 올리의 귀여운 반응을 볼 수 있어요."
-      : "하루 첫 쓰다듬기는 관계 XP +5 · 단계마다 새 표정과 대화, 장소가 열려요.";
-  }
-  if (executionCompanionText) {
-    executionCompanionText.textContent = touchedToday ? "오늘의 쓰다듬기를 기억하고 있어요. 올리의 표정이 포근해지고 다음 관계 변화에 가까워졌어요." : copy.message;
-  }
-  if (executionCompanionTitle) executionCompanionTitle.textContent = `${bondInfo.name} 올리`;
-  if (executionCompanionPath) executionCompanionPath.textContent = "작은 방 → 산책길 → 숲 → 별빛 언덕 → 올리의 별꽃 정원";
-
-  renderJourneyMap(overallProgress);
-  renderMemoryCards({ selectedCompletion, completedDays, overallProgress });
+  if (bondXpText) bondXpText.textContent = `${companionState.xp} / ${xpNeed} XP`;
+  if (bondXpBar) bondXpBar.style.width = xpPercent + "%";
+  if (bondNextUnlock) bondNextUnlock.textContent = nextBond === bondInfo
+    ? `레벨 ${companionState.level + 1}까지 ${xpNeed - companionState.xp} XP`
+    : `${nextBond.name}까지 ${xpNeed - companionState.xp} XP`;
 }
 
 function renderPlanPreview(planText, pendingPlanText = "", pendingRevisionSummary = {}) {
@@ -12282,7 +12359,7 @@ function updateRevisionButtonState() {
   }
 }
 
-function renderDailyCoach(state, selectedCompletion, dayPlan) {
+function renderDailyCoach(state, selectedCompletion) {
   if (!dailyCoachTitle || !dailyCoachMessage) return;
 
   const yesterday = new Date();
@@ -12330,10 +12407,10 @@ function renderDailyCoach(state, selectedCompletion, dayPlan) {
     }
   }
 
-  if (!dayPlan?.tasks?.length) {
+  if (!selectedCompletion.total) {
     kicker = "OLLIE COACH · 계획된 휴식일";
     copy = { title: "오늘은 쉬어도 계획대로 가고 있어요.", message: "선택한 학습 가능 요일에 맞춰 비워둔 날이에요. 다음 학습일에 사용할 교재만 확인해 두세요.", image: "assets/ollie-comfort.webp" };
-  } else if (selectedCompletion.percent === 100) {
+  } else if (selectedCompletion.completed === selectedCompletion.total) {
     kicker = "OLLIE COACH · 오늘 일정 완료";
     copy = { title: "오늘 스케줄을 모두 해냈어요. 이 흐름을 올리가 기억할게요!", message: "오늘의 기분과 잘된 점을 추억 카드에 남기면 내일 계획을 더 정확하게 맞출 수 있어요.", image: "assets/ollie-celebrate.webp" };
   }
@@ -12341,7 +12418,7 @@ function renderDailyCoach(state, selectedCompletion, dayPlan) {
   // 오늘 이미 전한 올리의 축하·위로가 있으면 코치 카드에 유지한다 (새로고침·재렌더에도 사라지지 않게)
   const cheerState = readCheerState();
   const activeCheerType =
-    dayPlan?.tasks?.length && selectedCompletion.percent === 100 && cheerState.celebrate
+    selectedCompletion.total && selectedCompletion.completed === selectedCompletion.total && cheerState.celebrate
       ? "celebrate"
       : state.rolloverNotice && selectedCompletion.percent < 100 && cheerState.comfort
         ? "comfort"
@@ -12373,9 +12450,7 @@ function renderExecutionPage(bundle) {
   const { dayPlan: todayDayPlan } = getTodayPlanContext(bundle);
   if (!todayDayPlan) return;
   const todayCompletion = getDayCompletion(todayDayPlan, state.checkedByDay);
-  const overallProgress = getScheduleCompletion(schedule, state.checkedByDay);
-  const completedDays = getCompletedDayCount(schedule, state.checkedByDay);
-  const remainingTasks = todayCompletion.total - todayCompletion.completed;
+  const today = ollieDay(bundle);
   renderedTodayDateKey = getTodayKey();
 
   if (planEditor && planEditor.value !== planText) planEditor.value = planText;
@@ -12417,9 +12492,10 @@ function renderExecutionPage(bundle) {
   renderCalendar(schedule, state, plan);
   renderPlanOverview(plan, schedule, state);
   renderWeeklyPlan(schedule, plan, state);
-  renderDailyCoach(state, todayCompletion, todayDayPlan);
-  renderRecoveryPrompt(state, todayCompletion);
-  renderCompanionExperience({ plan, selectedCompletion: todayCompletion, remainingTasks, completedDays, overallProgress });
+  renderDailyCoach(state, today);
+  renderRecoveryPrompt(state, today);
+  renderCompanionExperience(bundle, today);
+  renderMemoryCards({ selectedCompletion: { total: today.total, completed: today.completed, percent: today.percent } });
 }
 
 const themes = {
@@ -12876,13 +12952,13 @@ executionChecklist?.addEventListener("change", (event) => {
   const wasUnchecked = !checked[taskIndex];
   setTaskCheckedState(bundle.state, dayPlan, taskIndex, event.target.checked);
   const newlyRecorded = event.target.checked && wasUnchecked && recordTaskCompletion(bundle.state, dayPlan, taskIndex);
-  const completionBonus = event.target.checked && wasUnchecked ? claimDailyCompletionBonus(bundle.state, dayPlan) : 0;
+  const completionBonus = event.target.checked && wasUnchecked ? claimDailyCompletionBonus(bundle, getTodayKey()) : 0;
   savePlanBundleState(bundle.state);
   if (newlyRecorded || completionBonus) {
     addCompanionXp((newlyRecorded ? 10 : 0) + completionBonus, "happy");
     pulseCompanion();
     showOllieStarShower(dayPlan.tasks[taskIndex]?.text);
-    celebrateCompletion({ dayCompleted: Boolean(completionBonus) });
+    celebrateCompletion({ dayCompleted: Boolean(completionBonus) && ollieDay(bundle).percent === 100 });
     showToast(`일정 하나를 완료했어요 · 올리가 ${(newlyRecorded ? 10 : 0) + completionBonus} XP를 받았어요`);
     trackCompanionEvent("task_completed", { day: dayPlan.day, taskIndex, completionBonus });
     if (newlyRecorded) {
@@ -12892,7 +12968,7 @@ executionChecklist?.addEventListener("change", (event) => {
   } else if (event.target.checked && wasUnchecked) {
     showToast("완료 상태를 다시 표시했어요 · XP는 중복 지급되지 않아요");
   }
-  if (completionBonus) triggerOllieCheer("celebrate", { total: dayPlan.tasks.length });
+  if (completionBonus) cheerCompletedDay(bundle);
   renderExecutionPage(bundle);
 });
 
@@ -12917,15 +12993,15 @@ completeTodayButton?.addEventListener("click", () => {
       else restoredCompleted += 1;
     }
   });
-  const completionBonus = claimDailyCompletionBonus(bundle.state, dayPlan);
+  const completionBonus = claimDailyCompletionBonus(bundle, getTodayKey());
   savePlanBundleState(bundle.state);
   if (newlyCompleted > 0 || completionBonus > 0) {
     const xpEarned = newlyCompleted * 10 + completionBonus;
     addCompanionXp(xpEarned, "happy");
     pulseCompanion();
     showOllieStarShower("오늘의 AI 스케줄");
-    celebrateCompletion({ dayCompleted: Boolean(completionBonus) });
-    showToast(`오늘 계획 완료 · 올리가 ${xpEarned} XP를 얻었어요`);
+    celebrateCompletion({ dayCompleted: Boolean(completionBonus) && ollieDay(bundle).percent === 100 });
+    showToast(`실행 계획을 체크했어요 · 올리가 ${xpEarned} XP를 얻었어요`);
     trackCompanionEvent("all_day_completed", { day: dayPlan.day, newlyCompleted, completionBonus });
     if (newlyCompleted > 0) {
       trackCompanionEvent("diary_created", { source: "action_completion", count: newlyCompleted });
@@ -12934,7 +13010,7 @@ completeTodayButton?.addEventListener("click", () => {
   } else if (restoredCompleted > 0) {
     showToast("오늘 계획의 완료 상태를 복원했어요 · XP는 중복 지급되지 않아요");
   }
-  if (completionBonus) triggerOllieCheer("celebrate", { total: dayPlan.tasks.length });
+  if (completionBonus) cheerCompletedDay(bundle);
   renderExecutionPage(bundle);
 });
 
@@ -13084,7 +13160,8 @@ function retainPreviousPlanDays({ plan, schedule, state }) {
     day.tasks.forEach((task, index) => {
       if (date >= today && !checks[index] && !task.custom) return;
       const tasks = state.diaryTasksByDate[date] ||= [];
-      tasks.push({ id: crypto.randomUUID(), goalIdentity: getExecutionPlanIdentity(plan), text: task.text, time: task.time, done: Boolean(checks[index]) });
+      tasks.push({ id: crypto.randomUUID(), goalIdentity: getExecutionPlanIdentity(plan), archivedPlanTask: true,
+        text: task.text, time: task.time, done: Boolean(checks[index]) });
     });
   }
 }
@@ -13352,7 +13429,7 @@ function setGoalTaskPeriod(state, task, start, end, editId, editDate) {
   updated.end = end;
   for (const { date, item } of existing) {
     if (updated.days[date]?.skip) delete updated.days[date];
-    if (item.done) updated.days[date] = { ...updated.days[date], done: true };
+    if (item.done || item.rewarded) updated.days[date] = { ...updated.days[date], ...(item.done && { done: true }), rewarded: true };
     state.diaryTasksByDate[date] = state.diaryTasksByDate[date].filter((other) => other.id !== item.id);
   }
   if (original && (editDate < start || editDate > end)) {
@@ -13416,8 +13493,7 @@ document.querySelector("#view-plan")?.addEventListener("change", (event) => {
   const task = diaryTasksForDate(bundle.state, check.dataset.date).find((item) =>
     item.id === check.dataset.goalTask && item.goalIdentity === getExecutionPlanIdentity(bundle.plan));
   if (task) {
-    changeDiaryTask(bundle.state, check.dataset.date, task.id, { done: check.checked });
-    try { savePlanBundleState(bundle.state); }
+    try { saveDiaryCheck(bundle, check.dataset.date, task.id, check.checked); }
     catch (error) { showToast(error.message || "할 일을 저장하지 못했어요."); }
   }
   const list = check.closest("ul");
@@ -13466,9 +13542,11 @@ function updateDiaryQuickTask(id, change) {
   const date = getDiaryDate();
   const form = document.querySelector("#diaryTaskForm");
   if (form.dataset.date !== date || form.dataset.scope !== diaryScope()) return;
-  const state = getExecutionState();
-  if (!changeDiaryTask(state, date, id, change)) return;
-  try { savePlanBundleState(state); }
+  const bundle = getPlanBundle();
+  try {
+    if (change) saveDiaryCheck(bundle, date, id, change.done);
+    else if (changeDiaryTask(bundle.state, date, id, null)) savePlanBundleState(bundle.state);
+  }
   catch (error) { document.querySelector("#diaryTaskStatus").textContent = error.message || "할 일을 저장하지 못했어요."; }
   renderExecutionPage(getPlanBundle());
 }
@@ -13499,7 +13577,8 @@ function toggleDatedPlanTask(bundle, dayPlan, index, checkbox) {
   const wasChecked = Boolean(bundle.state.checkedByDay[String(dayPlan.day)]?.[index]);
   setTaskCheckedState(bundle.state, dayPlan, index, checkbox.checked);
   const newlyRecorded = checkbox.checked && !wasChecked && recordTaskCompletion(bundle.state, dayPlan, index);
-  const bonus = checkbox.checked && !wasChecked ? claimDailyCompletionBonus(bundle.state, dayPlan) : 0;
+  const date = shiftDateKey(getLocalDateKey(getPlanStartDate(bundle.plan, bundle.state)), dayPlan.day - 1);
+  const bonus = checkbox.checked && !wasChecked ? claimDailyCompletionBonus(bundle, date) : 0;
   try { savePlanBundleState(bundle.state); }
   catch (error) { checkbox.checked = wasChecked; showToast(error.message || "완료 상태를 저장하지 못했어요."); return; }
   if (newlyRecorded || bonus) {
