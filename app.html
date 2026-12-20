@@ -693,7 +693,7 @@
               <strong id="companionRelationshipTitle"><span id="companionName">올리</span>와 이어온 시간</strong>
             </div>
             <dl>
-              <div><dt>함께한 날</dt><dd id="companionDays">1일</dd></div>
+              <div><dt>기록·실천한 날</dt><dd id="companionDays">0일</dd></div>
               <div><dt>관계 단계</dt><dd id="companionNextGrowth">새싹 친구</dd></div>
               <div><dt>관계 XP</dt><dd id="bondXpText">0 / 40 XP</dd></div>
             </dl>
@@ -702,7 +702,7 @@
           <div class="companion-xp companion-compatibility-meter" aria-hidden="true" hidden>
             <span id="companionXpBar" style="width: 0%"></span>
           </div>
-          <p class="touch-companion-hint" id="touchCompanionHint">하루 첫 쓰다듬기는 관계 XP +5 · 단계마다 새 표정과 대화, 장소가 열려요.</p>
+          <p class="touch-companion-hint" id="touchCompanionHint">오늘 첫 일기 +3 XP · 할 일 첫 완료 +10 XP · 하루 목표 모두 완료 +8 XP</p>
         </section>
 
         <details class="execution-card companion-run-card growth-detail-disclosure" id="matePanel" open>
@@ -714,7 +714,7 @@
             <ol class="ollie-growth-milestones" id="ollieGrowthMilestones" aria-label="올리 성장 단계">
               <li data-growth-count="1"><span aria-hidden="true">🍃</span><strong>첫 잎</strong><small>첫 행동 완료</small></li>
               <li data-growth-count="3"><span aria-hidden="true">🌱</span><strong>새순</strong><small>행동 3회</small></li>
-              <li data-growth-milestone><span aria-hidden="true">🫒</span><strong>첫 열매</strong><small>첫 마일스톤 완료</small></li>
+              <li data-growth-milestone><span aria-hidden="true">🫒</span><strong>첫 열매</strong><small>하루 목표 모두 완료</small></li>
               <li data-growth-recovery><span aria-hidden="true">🌈</span><strong>다시 걷기</strong><small>놓친 뒤 다시 시작</small></li>
             </ol>
             <div class="companion-run-body">
@@ -739,7 +739,7 @@
             </div>
             <section class="journey-map-card journey-map-panel" id="journeyMapCard" aria-labelledby="journeyPlaceSummary">
               <div class="journey-map-summary">
-                <div><span>지금 머무는 곳</span><strong id="journeyPlaceSummary">작은 방</strong><small id="journeyNextSummary">다음 장소까지 25% 남음</small></div>
+                <div><span>지금 머무는 곳</span><strong id="journeyPlaceSummary">작은 방</strong><small id="journeyNextSummary">목표 할 일을 정하면 여정이 시작돼요.</small></div>
                 <span class="soft-badge" id="journeyBadge">출발</span>
               </div>
               <div class="journey-story-panel">
@@ -749,13 +749,16 @@
                   <p id="journeyPlaceStory">첫 마음을 심고, 아주 작은 시작을 준비하는 포근한 공간이에요.</p>
                 </div>
                 <div class="journey-next-place">
-                  <span>다음 장소까지</span>
-                  <strong id="journeyNextText">25% 남음</strong>
-                  <div><span id="journeyNextBar" style="width: 0%"></span></div>
+                  <span id="journeyNextLabel">다음 장소까지</span>
+                  <strong id="journeyNextText">산책길</strong>
+                  <div role="progressbar" aria-label="현재 목표의 전체 실천율" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="journeyNextBar" style="width: 0%"></span></div>
                 </div>
               </div>
               <div class="journey-map" id="journeyMap" aria-label="목표 여정 지도"></div>
-              <a class="journey-pro-link" href="index.html?from=ollie#pricing">PRO · 전체 성장 여정 보기</a>
+              <div class="journey-links">
+                <button type="button" class="plan-section-link" id="journeyGoalLink" data-plan-page-link="goal">목표 할 일 보기</button>
+                <a class="journey-pro-link" href="index.html?from=ollie#pricing">Pro로 올리와 대화하기</a>
+              </div>
             </section>
           </div>
         </details>
@@ -1136,7 +1139,7 @@
       <div class="chat-body" id="chatBody">
         <label class="chat-diary-context">
           <input id="chatDiaryContext" type="checkbox" />
-          <span><strong>올리가 다이어리를 참고하도록 동의</strong><small>메시지를 보낼 때 최근 7일의 일기 일부, 할 일과 체크 상태, 최근 대화 일부를 답변 생성용으로 OpenAI에 보냅니다. 언제든 끌 수 있어요.</small></span>
+          <span><strong>올리가 다이어리를 참고하도록 동의</strong><small id="diaryConsentUpdate" hidden>참고 항목이 늘어났어요. 다시 동의하기 전까지 꺼져 있어요.</small><small>메시지를 보낼 때 최근 7일의 일기 일부·기분, 목표와 개인 일정의 이름·예정 시각·체크 상태·집중 시간, 최근 대화 일부와 현재 목표의 진도·연속 실천일을 답변 생성용으로 OpenAI에 보냅니다. 언제든 끌 수 있어요.</small></span>
         </label>
         <!-- ② 기분 칩 — AI 호출 없음(에너지 0). 기존 에너지 체크인이 이 자리로 옮겨왔다 -->
         <div class="chat-mood" role="group" aria-label="오늘 기분">
@@ -1397,6 +1400,7 @@
             tab.classList.toggle("active", isActive);
             tab.setAttribute("aria-selected", isActive ? "true" : "false");
           });
+          if (name === "mate") renderCompanionExperience(getPlanBundle());
           if (save) {
             try {
               sessionStorage.setItem(STORAGE_KEY, name);

@@ -147,6 +147,28 @@ test("선택 동의한 일반 대화만 날짜와 체크 상태를 모델에 전
   assert.equal(calls[0].body.store, false);
 });
 
+test("목표·개인 일정의 예정 시각과 실제 집중, 기분, 진도는 다이어리 동의 범위 안에서만 모델에 전달한다", async () => {
+  const { calls, fetchImpl } = capturingFetch();
+  const today = "2026-12-20";
+  const diary = {
+    today, entries: [{ date: today, mood: "지침", photo: "사진원본" }],
+    journey: { total: 4, completed: 3, place: "별빛 언덕", id: "내부키" },
+    activity: [{ date: today, total: 2, completed: 1, goalTotal: 1, goalCompleted: 1, focusSeconds: 125,
+      checked: ["독서"], checkedInfo: [{ kind: "goal", time: "20:00", focusSeconds: 125, id: "내부키" }],
+      unchecked: ["우체국"], uncheckedInfo: [{ kind: "personal", time: "31:00", focusSeconds: -5 }] }],
+  };
+  for (const includeDiary of [true, false]) {
+    await createCompanionReply({ message: "무엇을 했지?", context: { diary }, includeDiary }, { apiKey: "k", fetchImpl });
+  }
+  const background = calls[0].body.input[0].content;
+  assert.match(background, /"text":"독서","kind":"goal","time":"20:00","focusSeconds":125/);
+  assert.match(background, /"text":"우체국","kind":"personal"/);
+  assert.match(background, /"mood":"지침"/);
+  assert.match(background, /"place":"별빛 언덕"/);
+  assert.doesNotMatch(background, /사진원본|내부키|31:00|-5/);
+  assert.doesNotMatch(JSON.stringify(calls[1].body.input), /지침|독서|별빛 언덕|집중|우체국|125/);
+});
+
 test("일반 대화는 직접 답하고 응원·경청·방법 요청을 구분하며 캐릭터의 반전을 강요하지 않는다", async () => {
   const { calls, fetchImpl } = capturingFetch();
   await createCompanionReply({ message: "안녕" }, { apiKey: "k", fetchImpl });
