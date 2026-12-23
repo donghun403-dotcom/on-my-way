@@ -2215,7 +2215,7 @@ async function handleBillingQueryParams() {
       await loadAiUsage({ force: true }).catch(() => null);
       syncServerPlanToLocal();
       renderAccountUi();
-      showToast(data.alreadyActive ? "이미 Pro를 이용 중이에요." : "Pro 월정액이 시작되었어요!");
+      showToast(data.alreadyActive ? "이미 Pro를 이용 중이에요." : "Pro 월간 이용권을 사용할 수 있어요!");
     } else {
       showToast(params.get("message") || "결제가 취소되었어요. 다시 시도할 수 있어요.");
     }
@@ -2690,7 +2690,7 @@ async function ensureAiActionAvailable(action) {
   }
   const usage = await loadAiUsage().catch(() => null);
   if (!usage) {
-    showToast(aiUsageError || "이용 상태을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.");
+    showToast(aiUsageError || "이용 상태를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.");
     return false;
   }
   const notice = featureNotice(action);

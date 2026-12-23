@@ -80,13 +80,20 @@ for (const [action, limits] of Object.entries(AI_FEATURE_LIMITS)) {
     const store = memoryStorage();
     for (let i = 0; i < limits.daily; i++) await reserveEnergy(store, opts("req-" + i, action));
     const last = opts("blocked", action);
-    await assert.rejects(reserveEnergy(store, last), { code: "DAILY_FEATURE_LIMIT", status: 429 });
+    await assert.rejects(reserveEnergy(store, last), { code: "FEATURE_REQUEST_PENDING", status: 429, message: /처리 중/ });
     const released = await releaseEnergy(store, opts("req-0", action));
     assert.equal(released.usage.features[action].daily.reserved, limits.daily - 1);
     assert.equal((await releaseEnergy(store, opts("req-0", action))).idempotent, true);
     assert.equal((await reserveEnergy(store, last)).shouldExecute, true);
     assert.equal((await getEnergyUsage(store, last)).features[action].daily.used, 0);
     assert.deepEqual(await listTransactions(store), []);
+  });
+
+  test(action + " 당일 한도까지 완료하면 다음 날 다시 이용할 수 있다", async () => {
+    const store = memoryStorage();
+    for (let i = 0; i < limits.daily; i++) await run(store, opts("done-" + i, action));
+    await assert.rejects(reserveEnergy(store, opts("over", action)), { code: "DAILY_FEATURE_LIMIT", status: 429 });
+    assert.equal((await run(store, opts("tomorrow", action, MARCH + DAY))).features[action].daily.used, 1);
   });
 
   test(action + " 월 한도는 다른 기능을 막지 않고 매월 1일에만 갱신된다", async () => {
@@ -171,6 +178,19 @@ test("알 수 없는 작업과 잘못된 요청 식별자는 실행하지 않는
     assert.equal((await reserveEnergy(store, opts(id))).shouldExecute, false);
   }
   await assert.rejects(commitEnergy(store, opts("missing")), EnergyLedgerError);
+});
+
+test("전환 시 처리 중인 요청도 시작일에 한 번만 집계한다", async () => {
+  const store = memoryStorage();
+  await store.put("state", { schemaVersion: 1, requests: {
+    one: { action: "companion_chat", status: "reserved", createdAt: MARCH, updatedAt: MARCH },
+  } });
+  const before = await getEnergyUsage(store, opts());
+  assert.equal(before.features.companion_chat.daily.reserved, 1);
+  assert.equal((await reserveEnergy(store, opts())).shouldExecute, false);
+  const result = await commitEnergy(store, opts());
+  assert.equal(result.usage.features.companion_chat.monthly.used, 1);
+  assert.equal((await commitEnergy(store, opts())).idempotent, true);
 });
 
 test("구형 저장소의 요청 ID·당일 응원을 이어 받고 과거 구매·거래·상태는 원본 그대로 둔다", async () => {

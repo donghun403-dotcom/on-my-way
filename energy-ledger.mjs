@@ -260,7 +260,10 @@ export async function reserveEnergy(storage, options) {
   }
   const feature = usage.features[action];
   if (!feature.allowed) {
-    const monthly = feature.monthly.blocked;
+    const monthly = feature.monthly.used >= feature.monthly.limit;
+    if (!monthly && feature.daily.used < feature.daily.limit) {
+      throw new EnergyLedgerError("FEATURE_REQUEST_PENDING", "처리 중인 요청이 있어요. 잠시 후 다시 시도해 주세요.", 429, { action });
+    }
     throw new EnergyLedgerError(monthly ? "MONTHLY_FEATURE_LIMIT" : "DAILY_FEATURE_LIMIT",
       AI_ACTION_LABELS[action] + (monthly ? " 기능은 다음 달 1일부터 다시 이용할 수 있어요." : " 기능은 내일부터 다시 이용할 수 있어요."), 429,
       { action, resetsAt: monthly ? usage.monthlyResetsAt : usage.dailyResetsAt });

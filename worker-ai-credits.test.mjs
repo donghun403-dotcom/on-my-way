@@ -376,7 +376,7 @@ test("처리 중인 같은 X-Request-ID는 409로 거부하고 원래 예약을 
   assert.equal(await completedCount(context), 1);
 });
 
-test("일정 재조정과 대화가 겹쳐도 사용자 기록과 각 기능별 이용 횟수을 모두 보존한다", { concurrency: false }, async () => {
+test("일정 재조정과 대화가 겹쳐도 사용자 기록과 기능별 이용 횟수를 모두 보존한다", { concurrency: false }, async () => {
   const context = await authenticatedWorker({ plan: "pro", userId: "reschedule-chat-race-user" });
   let releaseReschedule;
   let markRescheduleStarted;
