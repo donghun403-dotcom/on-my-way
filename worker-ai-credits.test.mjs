@@ -102,20 +102,15 @@ async function storedUser(context) {
   return context.kv.get(`user:${context.userId}`, "json");
 }
 
-/* 차감이 KV에서 원장으로 옮겨간 뒤로 회계의 진실은 user.aiCredits가 아니라 DO의
-   거래 기록이다. 예전에는 usage.metrics.successfulCalls와 aiCredits.requests[id].status를
-   봤는데, 원장의 usage 뷰에는 metrics가 없고 요청 상태는 거래로 표현된다:
-     성공 커밋 → type "spend", reason = action
-     제공자 실패 후 원복 → type "refund"
-   그래서 같은 사실을 거래에서 읽는다. */
+// 기능별 사용 완료 기록을 원장에서 직접 확인한다.
 async function ledgerTransactions(context) {
   const client = createEnergyLedgerClient({ ENERGY_LEDGER: context.ledger });
   const result = await client.transactions(context.userId, { limit: 200 });
   return result?.transactions || [];
 }
 
-async function spendCount(context) {
-  return (await ledgerTransactions(context)).filter((txn) => txn.type === "spend").length;
+async function completedCount(context) {
+  return (await ledgerTransactions(context)).filter((txn) => txn.type === "feature_use").length;
 }
 
 function successfulOpenAiResponse(schemaName) {
@@ -197,24 +192,24 @@ test("무료 계정은 사용량이 0이고 종료된 체험을 시작할 수 �
   const ctx = await authenticatedWorker({plan:"free", userId:"free-diary"});
   const usage = await callApi(ctx, "/api/ai/usage");
   assert.equal(usage.body.plan, "free");
-  assert.equal(usage.body.monthly.remaining, 0);
+  assert.equal(usage.body.features.companion_chat.allowed, false);
   const reply = await callApi(ctx, "/api/ai/trial/start", { method: "POST", body: {} });
   assert.equal(reply.response.status, 410);
 });
 
-test("AI 경로는 고정 비용을 사용하고 클라이언트 plan·creditCost 위조를 무시한다", { concurrency: false }, async () => {
+test("AI 경로는 기능별로 독립적으로 집계하고 클라이언트 plan·creditCost 위조를 무시한다", { concurrency: false }, async () => {
   const context = await authenticatedWorker({ plan: "pro", userId: "route-cost-user" });
   const calls = [];
   const revisionInput = { goal: "테스트 목표", currentPlanText: "기존 계획", revisionRequest: "시간을 줄여 주세요" };
   const routeCases = [
-    ["/api/ai/companion-chat", 1, { message: "오늘 무엇부터 할까요?" }],
-    ["/api/ai/plan-revision", 2, revisionInput],
-    ["/api/ai/recovery-plan", 3, { goal: "테스트 목표", currentPlanText: "기존 계획", revisionRequest: "회복 계획을 주세요" }],
-    ["/api/ai/reschedule-plan", 4, { goal: "테스트 목표", currentPlanText: "기존 계획", revisionRequest: "전체 일정을 바꿔 주세요" }],
+    ["/api/ai/companion-chat", "companion_chat", { message: "오늘 무엇부터 할까요?" }],
+    ["/api/ai/plan-revision", "revise_plan", revisionInput],
+    ["/api/ai/recovery-plan", "recovery_plan", { goal: "테스트 목표", currentPlanText: "기존 계획", revisionRequest: "회복 계획을 주세요" }],
+    ["/api/ai/reschedule-plan", "reschedule_plan", { goal: "테스트 목표", currentPlanText: "기존 계획", revisionRequest: "전체 일정을 바꿔 주세요" }],
   ];
 
   await withMockFetch(openAiSuccessMock((call) => calls.push(call)), async () => {
-    for (const [index, [path, expectedCost, input]] of routeCases.entries()) {
+    for (const [index, [path, action, input]] of routeCases.entries()) {
       const result = await callApi(context, path, {
         method: "POST",
         requestId: `fixed-route-${index}`,
@@ -222,7 +217,7 @@ test("AI 경로는 고정 비용을 사용하고 클라이언트 plan·creditCos
       });
       assert.equal(result.response.status, 200, path);
       assert.equal(result.body.ok, true, path);
-      assert.equal(result.body.chargedCredits, expectedCost, path);
+      assert.equal(result.body.usage.features[action].daily.used, 1, path);
       assert.equal(Object.hasOwn(result.body, "diagnostics"), false, path);
     }
 
@@ -234,9 +229,12 @@ test("AI 경로는 고정 비용을 사용하고 클라이언트 plan·creditCos
   assert.equal(calls.length, routeCases.length);
   const usage = await callApi(context, "/api/ai/usage");
   assert.equal(usage.body.plan, "pro");
-  assert.equal(usage.body.daily.used, 10);
-  assert.equal(usage.body.monthly.used, 10);
-  assert.equal(await spendCount(context), 4);
+  for (const [, action] of routeCases) {
+    assert.equal(usage.body.features[action].daily.used, 1);
+    assert.equal(usage.body.features[action].monthly.used, 1);
+  }
+  assert.equal(usage.body.features.diary_book.monthly.used, 0);
+  assert.equal(await completedCount(context), 4);
 });
 
 test("AI 요청 제한은 클라이언트 userId가 아니라 인증된 세션 사용자 ID를 사용한다", { concurrency: false }, async () => {
@@ -296,7 +294,7 @@ test("올리 개인화 문맥은 실제 Pro 사용자에게만 공급자로 전�
   assert.equal(calls.length, 1);
 });
 
-test("성공 응답은 chargedCredits를 반환하고 같은 X-Request-ID를 다시 차감하지 않는다", { concurrency: false }, async () => {
+test("성공 응답에는 금액이 없고 같은 X-Request-ID를 두 번 집계하지 않는다", { concurrency: false }, async () => {
   const context = await authenticatedWorker({ plan: "pro", userId: "duplicate-request-user" });
   let providerCalls = 0;
 
@@ -312,7 +310,7 @@ test("성공 응답은 chargedCredits를 반환하고 같은 X-Request-ID를 다
       const first = await callApi(context, "/api/ai/companion-chat", request);
       assert.equal(first.response.status, 200);
       assert.equal(first.body.ok, true);
-      assert.equal(first.body.chargedCredits, 1);
+      assert.equal(first.body.chargedCredits, undefined);
       assert.equal(first.body.idempotent, undefined);
 
       const duplicate = await callApi(context, "/api/ai/companion-chat", request);
@@ -327,10 +325,10 @@ test("성공 응답은 chargedCredits를 반환하고 같은 X-Request-ID를 다
 
   assert.equal(providerCalls, 1);
   const usage = await callApi(context, "/api/ai/usage");
-  assert.equal(usage.body.daily.used, 1);
-  assert.equal(usage.body.daily.reserved, 0);
-  assert.equal(await spendCount(context), 1);
-  assert.equal(usage.body.monthly.used, 1);
+  assert.equal(usage.body.features.companion_chat.daily.used, 1);
+  assert.equal(usage.body.features.companion_chat.daily.reserved, 0);
+  assert.equal(await completedCount(context), 1);
+  assert.equal(usage.body.features.companion_chat.monthly.used, 1);
 });
 
 test("처리 중인 같은 X-Request-ID는 409로 거부하고 원래 예약을 해제하지 않는다", { concurrency: false }, async () => {
@@ -364,7 +362,7 @@ test("처리 중인 같은 X-Request-ID는 409로 거부하고 원래 예약을 
       releaseProvider();
       const first = await firstPromise;
       assert.equal(first.response.status, 200);
-      assert.equal(first.body.chargedCredits, 1);
+      assert.equal(first.body.chargedCredits, undefined);
     });
   } finally {
     releaseProvider?.();
@@ -373,12 +371,12 @@ test("처리 중인 같은 X-Request-ID는 409로 거부하고 원래 예약을 
 
   assert.equal(providerCalls, 1);
   const usage = await callApi(context, "/api/ai/usage");
-  assert.equal(usage.body.daily.used, 1);
-  assert.equal(usage.body.daily.reserved, 0);
-  assert.equal(await spendCount(context), 1);
+  assert.equal(usage.body.features.companion_chat.daily.used, 1);
+  assert.equal(usage.body.features.companion_chat.daily.reserved, 0);
+  assert.equal(await completedCount(context), 1);
 });
 
-test("일정 재조정과 대화가 겹쳐도 사용자 기록과 총 5크레딧을 모두 보존한다", { concurrency: false }, async () => {
+test("일정 재조정과 대화가 겹쳐도 사용자 기록과 기능별 이용 횟수를 모두 보존한다", { concurrency: false }, async () => {
   const context = await authenticatedWorker({ plan: "pro", userId: "reschedule-chat-race-user" });
   let releaseReschedule;
   let markRescheduleStarted;
@@ -407,24 +405,25 @@ test("일정 재조정과 대화가 겹쳐도 사용자 기록과 총 5크레딧
         body: { message: "동시에 대화해요" },
       });
       assert.equal(chat.response.status, 200);
-      assert.equal(chat.body.chargedCredits, 1);
+      assert.equal(chat.body.chargedCredits, undefined);
       releaseReschedule();
       const reschedule = await reschedulePromise;
       assert.equal(reschedule.response.status, 200);
-      assert.equal(reschedule.body.chargedCredits, 4);
+      assert.equal(reschedule.body.chargedCredits, undefined);
     });
   } finally {
     releaseReschedule?.();
   }
 
-  // 두 요청 모두 커밋됐다 = 원장에 각 action의 spend가 하나씩 남는다.
+  // 두 요청 모두 커밋됐다 = 원장에 각 action의 feature_use가 하나씩 남는다.
   const reasons = (await ledgerTransactions(context))
-    .filter((txn) => txn.type === "spend").map((txn) => txn.reason).sort();
+    .filter((txn) => txn.type === "feature_use").map((txn) => txn.reason).sort();
   assert.deepEqual(reasons, ["companion_chat", "reschedule_plan"]);
   const usage = await callApi(context, "/api/ai/usage");
-  assert.equal(usage.body.daily.used, 5);
-  assert.equal(usage.body.daily.reserved, 0);
-  assert.equal(await spendCount(context), 2);
+  assert.equal(usage.body.features.companion_chat.daily.used, 1);
+  assert.equal(usage.body.features.companion_chat.daily.reserved, 0);
+  assert.equal(usage.body.features.reschedule_plan.daily.used, 1);
+  assert.equal(await completedCount(context), 2);
 });
 
 test("Content-Length가 없는 실제 5KB 초과 본문도 제공자 호출 전에 거부한다", { concurrency: false }, async () => {
@@ -445,14 +444,14 @@ test("Content-Length가 없는 실제 5KB 초과 본문도 제공자 호출 전�
   });
   assert.equal(providerCalls, 0);
   const usage = await callApi(context, "/api/ai/usage");
-  assert.equal(usage.body.daily.used, 0);
-  assert.equal(usage.body.daily.reserved, 0);
+  assert.equal(usage.body.features.companion_chat.daily.used, 0);
+  assert.equal(usage.body.features.companion_chat.daily.reserved, 0);
   // 예약 전에 거부됐으므로 원장에 거래가 하나도 남지 않는다(월 지급 제외).
-  assert.equal(await spendCount(context), 0);
+  assert.equal(await completedCount(context), 0);
   assert.equal((await ledgerTransactions(context)).some((t) => t.type === "refund"), false);
 });
 
-test("AI 제공자 실패는 예약 크레딧을 환불한다", { concurrency: false }, async () => {
+test("AI 제공자 실패는 이용 예약을 해제한다", { concurrency: false }, async () => {
   const context = await authenticatedWorker({ plan: "pro", userId: "provider-failure-user" });
   let providerCalls = 0;
   const originalConsoleError = console.error;
@@ -473,9 +472,9 @@ test("AI 제공자 실패는 예약 크레딧을 환불한다", { concurrency: f
       const failed = await callApi(context, "/api/ai/companion-chat", request);
       assert.equal(failed.response.status, 500);
       assert.equal(failed.body.ok, false);
-      assert.equal(failed.body.usage.daily.used, 0);
-      assert.equal(failed.body.usage.daily.reserved, 0);
-      assert.equal(failed.body.usage.daily.remaining, 30);
+      assert.equal(failed.body.usage.features.companion_chat.daily.used, 0);
+      assert.equal(failed.body.usage.features.companion_chat.daily.reserved, 0);
+      assert.equal(failed.body.usage.features.companion_chat.daily.blocked, false);
       const sameIdRetry = await callApi(context, "/api/ai/companion-chat", request);
       assert.equal(sameIdRetry.response.status, 409);
       assert.equal(sameIdRetry.body.code, "AI_REQUEST_PREVIOUSLY_RELEASED");
@@ -486,16 +485,16 @@ test("AI 제공자 실패는 예약 크레딧을 환불한다", { concurrency: f
 
   assert.equal(providerCalls, 1);
   const usage = await callApi(context, "/api/ai/usage");
-  assert.equal(usage.body.daily.used, 0);
-  assert.equal(usage.body.monthly.used, 0);
+  assert.equal(usage.body.features.companion_chat.daily.used, 0);
+  assert.equal(usage.body.features.companion_chat.monthly.used, 0);
   /* 커밋 전 예약을 되돌리는 것은 거래를 남기지 않는다 — 원장은 확정된 것만 기록한다.
      그래서 "환불됐다"는 잔량이 그대로라는 사실로 확인한다. */
-  assert.equal(usage.body.daily.reserved, 0);
-  assert.equal(usage.body.available, PLAN_CONFIG.pro.monthlyCredits);
-  assert.equal(await spendCount(context), 0);
+  assert.equal(usage.body.features.companion_chat.daily.reserved, 0);
+  assert.equal(usage.body.features.companion_chat.allowed, true);
+  assert.equal(await completedCount(context), 0);
 });
 
-test("제공자 호출 전 입력 오류는 크레딧을 복구하고 실제 API 호출 통계에 포함하지 않는다", { concurrency: false }, async () => {
+test("제공자 호출 전 입력 오류는 예약을 해제하고 실제 API 호출 통계에 포함하지 않는다", { concurrency: false }, async () => {
   const context = await authenticatedWorker({ plan: "pro", userId: "validation-failure-user" });
   const originalConsoleError = console.error;
   console.error = () => {};
@@ -506,12 +505,12 @@ test("제공자 호출 전 입력 오류는 크레딧을 복구하고 실제 API
       body: { message: "" },
     });
     assert.equal(failed.response.status, 400);
-    assert.equal(failed.body.usage.daily.remaining, 30);
+    assert.equal(failed.body.usage.features.companion_chat.daily.blocked, false);
   } finally {
     console.error = originalConsoleError;
   }
   const usage = await callApi(context, "/api/ai/usage");
-  assert.equal(await spendCount(context), 0);
-  assert.equal(usage.body.daily.reserved, 0);
-  assert.equal(usage.body.available, PLAN_CONFIG.pro.monthlyCredits);
+  assert.equal(await completedCount(context), 0);
+  assert.equal(usage.body.features.companion_chat.daily.reserved, 0);
+  assert.equal(usage.body.features.companion_chat.allowed, true);
 });

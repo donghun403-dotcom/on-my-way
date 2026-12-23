@@ -14,12 +14,8 @@ async function completeToday(page) {
   await page.locator("#completeTodayButton").click();
 }
 
-/* 에너지를 바닥까지 쓴 상태로 시작한다. 치어링이 크레딧 게이트
-   (ensureAiActionAvailable)를 지나지 않는다는 계약을 이 픽스처가 잡는다 —
-   게이트가 끼면 잔량 0에서 요청 자체가 나가지 않아 아래 단언들이 무너진다.
-   잔량이 넉넉한 픽스처였다면 "차감되지 않는다"는 단언은 바뀌지 않은 목 값을
-   다시 읽는 것뿐이라 실패할 수가 없다. */
-test("에너지가 바닥나도 오늘 전부 완료하면 올리가 AI로 축하하고, 잔량은 그대로다", async ({ page }) => {
+// 일반 대화가 월 한도에 도달해도 별도 응원은 정상 작동한다.
+test("월 대화 한도에 도달해도 오늘 전부 완료하면 올리가 AI로 축하한다", async ({ page }) => {
   const cheerRequests = [];
   await prepareApp(page);
   await mockAccountExperience(page, {
@@ -32,14 +28,14 @@ test("에너지가 바닥나도 오늘 전부 완료하면 올리가 AI로 축�
     return route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ ok: true, headline: "E2E 최고예요!", reply: "오늘 전부 해냈어요. 이 흐름 올리가 기억할게요!", chargedCredits: 0 }),
+      body: JSON.stringify({ ok: true, headline: "E2E 최고예요!", reply: "오늘 전부 해냈어요. 이 흐름 올리가 기억할게요!" }),
     });
   });
   const diagnostics = monitorPage(page);
 
   await page.goto("/app.html?tab=today");
   await waitForAppReady(page);
-  await expect(page.locator("#ollieEnergyBalance")).toHaveText("0 / 250");
+  await expect(page.locator("#currentPass")).toHaveText("Pro");
 
   await completeToday(page);
 
@@ -50,8 +46,8 @@ test("에너지가 바닥나도 오늘 전부 완료하면 올리가 AI로 축�
   expect(cheerRequests[0].eventType).toBe("celebrate");
   expect(cheerRequests[0].context.todayCompletion).toBe(100);
 
-  // 무료 치어링은 올리 에너지를 차감하지 않는다
-  await expect(page.locator("#ollieEnergyBalance")).toHaveText("0 / 250");
+  // 응원 이후에도 Pro 상태가 유지된다
+  await expect(page.locator("#currentPass")).toHaveText("Pro");
 
   const cheerState = await readStored(page, "omwCheerState");
   expect(cheerState.celebrate.source).toBe("ai");
@@ -102,7 +98,7 @@ test("서버 상한에 걸린 치어링은 오류 없이 로컬 문구로 대체
   expect(String(cheerState.celebrate.reply).length).toBeGreaterThan(5);
   // 상한 안내는 서버 사정이라 유저에게 보여줄 이유가 없다.
   await expect(page.locator(".app-toast")).not.toContainText("무료 응원은 이미");
-  await expect(page.locator("#ollieEnergyBalance")).toHaveText("250 / 250");
+  await expect(page.locator("#currentPass")).toHaveText("Pro");
   diagnostics.expectClean();
 });
 
@@ -125,6 +121,6 @@ test("게스트는 API 호출 없이 로컬 축하 문구를 받는다", async (
   expect(String(cheerState.celebrate.reply).length).toBeGreaterThan(5);
   // 게스트에게는 AI를 시도조차 하지 않는다 (서버가 401을 줄 요청을 만들지 않는다)
   expect(cheerRequests).toHaveLength(0);
-  await expect(page.locator("#ollieEnergyBalance")).toHaveText("로그인 필요");
+  await expect(page.locator("#currentPass")).toHaveText("이용권");
   diagnostics.expectClean();
 });

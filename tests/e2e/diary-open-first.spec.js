@@ -21,7 +21,7 @@ test("처음 방문에서 목표나 가입 없이 다이어리를 펼치고 한 
   await expect(page.locator("#diaryGoalDetails")).toBeHidden();
   await expect(page.locator(".diary-page-nav button")).toHaveText(["하루", "달력"]);
   await expect(page.locator("#calendarDayDetailList li")).toHaveCount(0);
-  await expect(page.locator("#ollieEnergyMeter")).toBeHidden();
+  await expect(page.locator("#openPassInfo")).toBeHidden();
   await page.locator("#tab-plan").click();
   await expect(page.locator("#diaryGoalInput")).toBeVisible();
   await expect(page.locator("#planOverviewGoal")).toBeHidden();
@@ -296,7 +296,7 @@ test("Pro는 목표 한 줄로 7일 추천을 받고 날짜와 내용을 고친 
   await waitForAppReady(page);
   await page.getByRole("button", { name: "올리와 계획 세우기" }).click();
   await page.locator("#diaryGoalInput").fill("한 달에 한 권 읽기");
-  await expect(page.locator("#goalSaveButton")).toContainText("2크레딧");
+  await expect(page.locator("#goalSaveButton")).toContainText("추천받기 · Pro");
   await page.locator("#goalSaveButton").click();
   const rows = page.locator(".goal-week-row");
   await expect(rows).toHaveCount(2);

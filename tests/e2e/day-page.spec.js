@@ -298,7 +298,6 @@ test("대화가 오가면 오늘의 하루 페이지가 곧바로 그 대화를 
         headline: "좋아요.",
         reply: "오늘은 5분이면 충분해요.",
         emotion: "기쁨",
-        chargedCredits: 1,
         usage,
       }),
     }),

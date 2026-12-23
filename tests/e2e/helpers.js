@@ -13,20 +13,12 @@ const testPlan = {
   createdAt: "2026-07-13T00:00:00.000Z",
 };
 
-const AI_CREDIT_COSTS = {
-  companion_chat: 1,
-  revise_plan: 2,
-  recovery_plan: 3,
-  reschedule_plan: 4,
-  diary_book: 10,
-};
-
-const AI_ACTION_LABELS = {
-  companion_chat: "올리와 지금 대화",
-  revise_plan: "계획 일부 수정",
-  recovery_plan: "회복 계획 생성",
-  reschedule_plan: "전체 일정 재조정",
-  diary_book: "다이어리 북 만들기",
+const FEATURE_LIMITS = {
+  companion_chat: [30, 250],
+  revise_plan: [15, 125],
+  recovery_plan: [10, 83],
+  reschedule_plan: [7, 62],
+  diary_book: [3, 25],
 };
 
 const PRO_ONLY_LOCK_REASON = "PRO로 전환하면 내 기록으로 만들 수 있어요.";
@@ -38,50 +30,23 @@ function createUsageResponse({
   paywallEnabled = false,
 } = {}) {
   plan = plan === "pro" ? "pro" : "free";
-  const dailyLimit = plan === "pro" ? 30 : 0;
-  const monthlyLimit = plan === "pro" ? 250 : 0;
+  const features = {};
+  for (const [name, [day, month]] of Object.entries(FEATURE_LIMITS)) {
+    const counter = (used, max) => {
+      const limit = plan === "pro" ? max : 0;
+      return { limit, used, reserved: 0, blocked: used >= limit };
+    };
+    const daily = counter(name === "companion_chat" ? dailyUsed : 0, day);
+    const monthly = counter(name === "companion_chat" ? monthlyUsed : 0, month);
+    features[name] = { daily, monthly, allowed: !daily.blocked && !monthly.blocked };
+  }
   return {
-    ok: true,
-    schemaVersion: 1,
-    policyVersion: "2026-07-15.v1",
-    timeZone: "Asia/Seoul",
-    plan,
-    planLabel: plan === "pro" ? "Pro" : "무료",
-    trial: { eligible: false, active: false, startedAt: null, endsAt: null, remainingCredits: 0 },
-    daily: {
-      used: dailyUsed,
-      reserved: 0,
-      limit: dailyLimit,
-      remaining: Math.max(0, dailyLimit - dailyUsed),
-      resetsAt: "2026-07-15T15:00:00.000Z",
-    },
-    monthly: {
-      used: monthlyUsed,
-      reserved: 0,
-      limit: monthlyLimit,
-      remaining: Math.max(0, monthlyLimit - monthlyUsed),
-      resetsAt: "2026-07-31T15:00:00.000Z",
-    },
-    creditCosts: { ...AI_CREDIT_COSTS },
-    actionLabels: { ...AI_ACTION_LABELS },
-    paywallEnabled,
-    /* 북은 PRO 전용이고 판정은 서버가 한다 — allowed는 유효 플랜이 정확히 "pro"인지다.
-       체험도 false여야 한다(getPlanConfig("trial")이 pro 설정을 돌려주는 함정과 무관하게). */
-    diaryBook: {
-      cost: AI_CREDIT_COSTS.diary_book,
-      proOnly: true,
-      allowed: plan === "pro",
-      lockReason: plan === "pro" ? "" : PRO_ONLY_LOCK_REASON,
-    },
-    actionUsage: {},
-    metrics: {
-      apiCalls: 0,
-      successfulCalls: 0,
-      failedCalls: 0,
-      chargedCredits: monthlyUsed,
-      totalTokens: 0,
-      estimatedCostUsd: 0,
-    },
+    ok: true, schemaVersion: 2, plan, planLabel: plan === "pro" ? "Pro" : "무료",
+    timeZone: "Asia/Seoul", paywallEnabled, features,
+    dailyResetsAt: new Date(Date.now() + 3600000).toISOString(),
+    monthlyResetsAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+    trial: { eligible: false, active: false, startedAt: null, endsAt: null },
+    diaryBook: { proOnly: true, allowed: plan === "pro", lockReason: plan === "pro" ? "" : PRO_ONLY_LOCK_REASON },
   };
 }
 
@@ -606,7 +571,7 @@ async function readStored(page, key) {
 }
 
 module.exports = {
-  AI_CREDIT_COSTS,
+  FEATURE_LIMITS,
   PRO_ONLY_LOCK_REASON,
   CHAT_CONSENT_STORAGE,
   captureAcceptance,

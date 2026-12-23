@@ -1,13 +1,13 @@
 // worker → EnergyLedger DO 통합 테스트.
 //
 // energy-ledger.test.mjs가 원장 로직을 보는 반면 여기서는 실제 라우트가 DO를 거쳐
-// 차감·원복·조회하는지, 그리고 동시 요청이 이중 차감되지 않는지를 본다.
+// 집계·원복·조회하는지, 그리고 동시 요청이 이중 집계되지 않는지를 본다.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createSessionToken } from "./auth-service.mjs";
 import worker from "./worker.mjs";
 import { EnergyLedgerObject } from "./energy-ledger-object.mjs";
-import { AI_CREDIT_COSTS, PAYMENT_FAILURE_GRACE_MS, PLAN_CONFIG } from "./plan-policy.mjs";
+import { AI_FEATURE_LIMITS, PAYMENT_FAILURE_GRACE_MS } from "./plan-policy.mjs";
 
 import { createEntitlementStore, createMemoryEntitlementDb } from "./entitlement-service.mjs";
 
@@ -33,7 +33,7 @@ function memoryKv() {
 
 /* 실제 DO를 흉내 낸다. 중요한 성질 두 가지를 지킨다:
    ① id마다 인스턴스가 하나다   ② 그 인스턴스의 요청은 직렬로 처리된다.
-   이 두 가지가 이중 차감을 막는 근거이므로 스텁도 반드시 이렇게 동작해야 한다. */
+   이 두 가지가 이중 집계을 막는 근거이므로 스텁도 반드시 이렇게 동작해야 한다. */
 function durableObjectNamespace() {
   const instances = new Map();
   const queues = new Map();
@@ -189,36 +189,37 @@ function bookAiHandler({ failLetter = false } = {}) {
   return handler;
 }
 
-test("에너지 조회는 DO 원장의 잔량을 돌려준다", async () => {
+test("DO가 기능별 이용 상태를 제공한다", async () => {
   const app = await harness({ plan: "pro" });
   try {
     const body = await (await app.usage()).json();
     assert.equal(body.ok, true);
-    assert.equal(body.balance, PLAN_CONFIG.pro.monthlyCredits, "첫 조회에 lazy-grant가 일어나야 한다");
-    assert.equal(body.monthly.remaining, PLAN_CONFIG.pro.monthlyCredits);
-    assert.ok("available" in body, "지갑 모델의 가용 잔량이 응답에 있어야 한다");
+    assert.equal(body.features.companion_chat.monthly.used, 0);
+    assert.equal(body.features.companion_chat.monthly.limit, AI_FEATURE_LIMITS.companion_chat.monthly);
+    assert.equal(body.features.diary_book.allowed, true);
+    assert.ok(!("available" in body || "balance" in body || "creditCosts" in body));
   } finally {
     app.restore();
   }
 });
 
-test("AI 호출 성공이 원장에서 차감되고 응답에 최신 잔량이 실린다", async () => {
+test("AI 호출 성공이 원장에서 집계되고 응답에 최신 사용량이 실린다", async () => {
   const app = await harness({ plan: "pro" });
   try {
     const response = await app.chat("req-success");
     const body = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(body.chargedCredits, AI_CREDIT_COSTS.companion_chat);
-    assert.equal(body.usage.balance, PLAN_CONFIG.pro.monthlyCredits - AI_CREDIT_COSTS.companion_chat);
+    assert.equal(body.chargedCredits, undefined);
+    assert.equal(body.usage.features.companion_chat.monthly.used, 1);
 
     const after = await (await app.usage()).json();
-    assert.equal(after.balance, body.usage.balance, "조회 잔량과 응답 잔량이 일치해야 한다");
+    assert.equal(after.features.companion_chat.monthly.used, body.usage.features.companion_chat.monthly.used, "조회 사용량과 응답 사용량이 일치해야 한다");
   } finally {
     app.restore();
   }
 });
 
-test("AI 실패 시 원장이 원복되어 잔량이 그대로다", async () => {
+test("AI 실패 시 원장이 원복되어 사용량이 그대로다", async () => {
   const app = await harness({
     plan: "pro",
     aiHandler: async () => new Response("upstream boom", { status: 500 }),
@@ -228,16 +229,16 @@ test("AI 실패 시 원장이 원복되어 잔량이 그대로다", async () => 
     assert.notEqual(response.status, 200);
 
     const after = await (await app.usage()).json();
-    assert.equal(after.balance, PLAN_CONFIG.pro.monthlyCredits, "실패한 호출은 재화를 먹지 않아야 한다");
-    assert.equal(after.daily.used, 0);
+    assert.equal(after.features.companion_chat.monthly.used, 0);
+    assert.equal(after.features.companion_chat.daily.used, 0);
   } finally {
     app.restore();
   }
 });
 
-/* 스펙 6장: 위기 신호에는 고정 응답을 주고 에너지를 차감하지 않는다.
-   힘든 말을 꺼낸 대가로 잔량이 줄면 안 되고, 그 답을 모델에 맡겨서도 안 된다. */
-test("위기 신호는 AI를 부르지 않고 에너지도 차감하지 않는다", async () => {
+/* 스펙 6장: 위기 신호에는 고정 응답을 주고 에너지를 집계하지 않는다.
+   힘든 말을 꺼낸 대가로 사용량이 줄면 안 되고, 그 답을 모델에 맡겨서도 안 된다. */
+test("위기 신호는 AI를 부르지 않고 에너지도 집계하지 않는다", async () => {
   let providerCalls = 0;
   const app = await harness({
     plan: "pro",
@@ -254,23 +255,23 @@ test("위기 신호는 AI를 부르지 않고 에너지도 차감하지 않는�
     const body = await response.json();
 
     assert.equal(response.status, 200, "위기 응답도 정상 응답으로 내려간다");
-    assert.equal(body.chargedCredits, 0);
+    assert.equal(body.chargedCredits, undefined);
     assert.equal(body.safety, "crisis");
     assert.match(body.reply, /109/, "전문가 도움을 안내한다");
     assert.equal(providerCalls, 0, "고정 응답이므로 provider를 부르지 않는다");
 
     const after = await (await app.usage()).json();
-    assert.equal(after.balance, PLAN_CONFIG.pro.monthlyCredits, "잔량이 그대로여야 한다");
-    assert.equal(after.reserved, 0, "예약 자체를 잡지 않는다");
-    assert.equal(after.daily.used, 0);
+    assert.equal(after.features.companion_chat.monthly.used, 0);
+    assert.equal(after.features.companion_chat.daily.reserved, 0, "예약 자체를 잡지 않는다");
+    assert.equal(after.features.companion_chat.daily.used, 0);
   } finally {
     app.restore();
   }
 });
 
-test("동시 요청이 이중 차감되지 않는다", async () => {
+test("동시 요청이 이중 집계되지 않는다", async () => {
   // 같은 유저가 서로 다른 requestId로 동시에 8건을 던진다.
-  // DO가 직렬화하므로 차감 총합은 정확히 성공 건수 × 단가여야 한다.
+  // DO가 직렬화하므로 집계 총합은 정확히 성공 건수여야 한다.
   const concurrency = 8;
   const app = await harness({ plan: "pro" });
   try {
@@ -280,35 +281,35 @@ test("동시 요청이 이중 차감되지 않는다", async () => {
     const succeeded = responses.filter((response) => response.status === 200).length;
 
     const after = await (await app.usage()).json();
-    const spent = PLAN_CONFIG.pro.monthlyCredits - after.balance;
+    const spent = after.features.companion_chat.monthly.used;
     assert.equal(
       spent,
-      succeeded * AI_CREDIT_COSTS.companion_chat,
-      "차감 총액이 성공 건수와 정확히 일치해야 한다 (이중 차감·누락 없음)",
+      succeeded,
+      "집계 총액이 성공 건수와 정확히 일치해야 한다 (이중 집계·누락 없음)",
     );
-    assert.equal(after.reserved, 0, "모든 예약이 확정되거나 풀려야 한다");
-    assert.ok(after.balance >= 0, "잔량이 음수가 되면 안 된다");
+    assert.equal(after.features.companion_chat.daily.reserved, 0, "모든 예약이 확정되거나 풀려야 한다");
+    assert.ok(after.features.companion_chat.daily.used <= AI_FEATURE_LIMITS.companion_chat.daily, "사용량이 음수가 되면 안 된다");
   } finally {
     app.restore();
   }
 });
 
-test("같은 requestId를 동시에 던져도 한 번만 차감된다", async () => {
+test("같은 requestId를 동시에 던져도 한 번만 집계된다", async () => {
   const app = await harness({ plan: "pro" });
   try {
     await Promise.all([app.chat("same-id"), app.chat("same-id"), app.chat("same-id")]);
     const after = await (await app.usage()).json();
-    const spent = PLAN_CONFIG.pro.monthlyCredits - after.balance;
+    const spent = after.features.companion_chat.monthly.used;
     assert.ok(
-      spent <= AI_CREDIT_COSTS.companion_chat,
-      `같은 requestId는 최대 1회만 차감되어야 하는데 ${spent} 차감됨`,
+      spent === 1,
+      `같은 requestId는 최대 1회만 집계되어야 하는데 ${spent} 집계됨`,
     );
   } finally {
     app.restore();
   }
 });
 
-test("잔량이 바닥나면 AI를 부르지 않고 거절한다", async () => {
+test("대화 한도에 도달하면 AI를 부르지 않고 거절한다", async () => {
   let providerCalls = 0;
   const app = await harness({
     plan: "pro",
@@ -321,15 +322,15 @@ test("잔량이 바닥나면 AI를 부르지 않고 거절한다", async () => {
     },
   });
   try {
-    const limit = PLAN_CONFIG.pro.dailyCreditLimit;
+    const limit = AI_FEATURE_LIMITS.companion_chat.daily;
     const attempts = limit + 4;
     for (let index = 0; index < attempts; index += 1) {
       await app.chat(`drain-${index}`);
     }
     const after = await (await app.usage()).json();
-    assert.ok(after.balance >= 0);
+    assert.ok(after.features.companion_chat.daily.used <= AI_FEATURE_LIMITS.companion_chat.daily);
     assert.ok(
-      providerCalls <= limit,
+      providerCalls === limit,
       `한도를 넘은 요청은 provider를 부르면 안 되는데 ${providerCalls}회 호출됨`,
     );
   } finally {
@@ -339,44 +340,44 @@ test("잔량이 바닥나면 AI를 부르지 않고 거절한다", async () => {
 
 /* ---------- 다이어리 북 — PRO 전용 · 항상 에너지 10 ---------- */
 
-test("PRO의 다이어리 북은 몇 권째든 에너지 10을 차감한다", async () => {
+test("다이어리 북은 한 권을 완성할 때마다 한 번씩 집계한다", async () => {
   const app = await harness({ plan: "pro", aiHandler: bookAiHandler() });
   try {
     const body = await (await app.book("book-1")).json();
     assert.equal(body.ok, true);
-    assert.equal(body.chargedCredits, AI_CREDIT_COSTS.diary_book);
+    assert.equal(body.chargedCredits, undefined);
     assert.equal(body.entitlement, undefined, "무료 자격은 폐지됐다");
     assert.equal(body.title, "작게 시작한 달");
     assert.equal(body.letter, "그 달의 편지예요.");
-    assert.equal(body.usage.balance, PLAN_CONFIG.pro.monthlyCredits - 10);
+    assert.equal(body.usage.features.diary_book.monthly.used, 1);
 
     const second = await (await app.book("book-2")).json();
-    assert.equal(second.chargedCredits, AI_CREDIT_COSTS.diary_book);
-    assert.equal(second.usage.balance, PLAN_CONFIG.pro.monthlyCredits - 20);
+    assert.equal(second.chargedCredits, undefined);
+    assert.equal(second.usage.features.diary_book.monthly.used, 2);
 
     const after = await (await app.usage()).json();
-    assert.equal(after.balance, second.usage.balance, "조회 잔량과 응답 잔량이 일치해야 한다");
-    assert.equal(after.diaryBook.cost, 10);
+    assert.equal(after.features.diary_book.monthly.used, second.usage.features.diary_book.monthly.used, "조회 사용량과 응답 사용량이 일치해야 한다");
+    assert.equal(after.diaryBook.cost, undefined);
     assert.equal(after.diaryBook.allowed, true);
   } finally {
     app.restore();
   }
 });
 
-/* 보고 항목 4: 북 실패 시 10이 소비되지 않는다는 것을 원장 잔량으로 확인한다. */
+/* 보고 항목 4: 북 실패 시 이용 횟수가 바뀌지 않음을 원장 사용량으로 확인한다. */
 test("북 생성이 실패하면 에너지 10이 소비되지 않는다", async () => {
   const app = await harness({ plan: "pro", aiHandler: bookAiHandler({ failLetter: true }) });
   try {
     const before = await (await app.usage()).json();
-    assert.equal(before.balance, PLAN_CONFIG.pro.monthlyCredits);
+    assert.equal(before.features.diary_book.monthly.used, 0);
 
     const response = await app.book("book-boom");
     assert.notEqual(response.status, 200);
 
     const after = await (await app.usage()).json();
-    assert.equal(after.balance, PLAN_CONFIG.pro.monthlyCredits, "실패한 발급은 에너지를 먹지 않는다");
-    assert.equal(after.reserved, 0, "예약이 남아 있으면 안 된다");
-    assert.equal(after.daily.used, 0);
+    assert.equal(after.features.diary_book.monthly.used, 0);
+    assert.equal(after.features.diary_book.daily.reserved, 0, "예약이 남아 있으면 안 된다");
+    assert.equal(after.features.diary_book.daily.used, 0);
   } finally {
     app.restore();
   }
@@ -386,7 +387,7 @@ test("북 생성이 실패하면 에너지 10이 소비되지 않는다", async 
    trial과 expired 모두 서버에서 거절되고, provider 호출 0회·원장 무변경이어야 한다.
    이 게이트는 HARD_PAYWALL_ENABLED와 무관하다 — 아래 harness는 플래그를 켜지 않는다. */
 
-test("기존 체험 계정은 무료로 처리되어 북 생성과 크레딧 지급이 차단된다", async () => {
+test("기존 체험 계정은 무료로 처리되어 북 생성과 AI 이용이 차단된다", async () => {
   const handler = bookAiHandler();
   // 판정은 저장된 라벨이 아니라 살아 있는 trialExpiresAt을 본다.
   const startedAt = Date.now();
@@ -398,7 +399,7 @@ test("기존 체험 계정은 무료로 처리되어 북 생성과 크레딧 지
   });
   try {
     const before = await (await app.usage()).json();
-    assert.equal(before.balance, 0, "기존 체험에도 새 크레딧을 지급하지 않는다");
+    assert.equal(before.features.diary_book.monthly.used, 0);
     assert.equal(before.diaryBook.allowed, false);
     assert.equal(before.diaryBook.proOnly, true);
 
@@ -410,10 +411,10 @@ test("기존 체험 계정은 무료로 처리되어 북 생성과 크레딧 지
     assert.equal(handler.callCount(), 0, "provider를 부르면 안 된다");
 
     const after = await (await app.usage()).json();
-    assert.equal(after.balance, 0, "에너지 15가 그대로여야 한다");
-    assert.equal(after.available, 0);
-    assert.equal(after.reserved, 0);
-    assert.equal(after.daily.used, 0);
+    assert.equal(after.features.diary_book.monthly.used, 0);
+    assert.equal(after.features.diary_book.allowed, false);
+    assert.equal(after.features.diary_book.daily.reserved, 0);
+    assert.equal(after.features.diary_book.daily.used, 0);
   } finally {
     app.restore();
   }
@@ -429,8 +430,8 @@ test("만료 계정은 차단이 꺼져 있어도 북 라우트에서 403이고 
     assert.equal(handler.callCount(), 0, "provider 비용을 만들지 않는다");
 
     const after = await (await app.usage()).json();
-    assert.equal(after.balance, PLAN_CONFIG.free.monthlyCredits, "원장이 움직이면 안 된다");
-    assert.equal(after.reserved, 0);
+    assert.equal(after.features.diary_book.monthly.used, 0);
+    assert.equal(after.features.diary_book.daily.reserved, 0);
   } finally {
     app.restore();
   }
@@ -446,8 +447,8 @@ test("달 표기가 틀린 요청은 AI를 부르지 않고 에너지도 그대�
     assert.equal(handler.callCount(), 0, "형식 오류는 provider에 닿지 않는다");
 
     const after = await (await app.usage()).json();
-    assert.equal(after.balance, PLAN_CONFIG.pro.monthlyCredits, "형식 오류는 재화를 먹지 않는다");
-    assert.equal(after.reserved, 0);
+    assert.equal(after.features.diary_book.monthly.used, 0);
+    assert.equal(after.features.diary_book.daily.reserved, 0);
   } finally {
     app.restore();
   }
@@ -496,7 +497,7 @@ test("웹의 같은 회원만 검증된 Play Pro를 쓰며 해지·환불이 이
     assert.equal(save.status, 200);
     const synced = await app.call("/api/account/state", { method: "GET" });
     assert.deepEqual(JSON.parse((await synced.json()).state.omwExecutionState).dailyMemories, [page]);
-    assert.equal((await (await app.usage()).json()).monthly.limit, 250);
+    assert.equal((await (await app.usage()).json()).features.companion_chat.monthly.limit, 250);
     assert.equal((await app.chat("paid")).status, 200);
     await store.updateEntitlement(row.entitlement_id, { state: "canceled", expires_at: Date.now() + 60_000 });
     assert.equal((await (await app.usage()).json()).plan, "pro");
@@ -524,8 +525,8 @@ test("모든 비구독 계정은 플래그와 무관하게 AI 호출·자동 응
         assert.equal(calls, 0);
         const usage = await (await app.usage()).json();
         assert.equal(usage.plan, "free");
-        assert.equal(usage.monthly.remaining, 0);
-        assert.equal(usage.reserved, 0);
+        assert.equal(usage.features.companion_chat.allowed, false);
+        assert.equal(usage.features.diary_book.daily.reserved, 0);
       } finally { app.restore(); }
     }
   }
@@ -605,7 +606,7 @@ test("차단이 켜진 만료 계정도 탈퇴와 결제 경로에 닿는다", a
   const app = await harness({ plan: "expired", userId: "locked-out-user", paywall: true });
   try {
     const usage = await (await app.usage()).json();
-    assert.equal(usage.balance, 0, "에너지가 0인 상태에서 확인해야 의미가 있다");
+    assert.equal(usage.features.companion_chat.allowed, false);
 
     // 결제 상태 조회 — 잠긴 계정이 낼 방법을 찾을 수 있어야 한다.
     const billing = await app.call("/api/account/billing", { method: "GET" });

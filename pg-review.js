@@ -1,4 +1,4 @@
-import { PLAN_CONFIG } from "./plan-policy.mjs";
+import { PLAN_CONFIG, AI_ACTION_LABELS, featureLimitText } from "./plan-policy.mjs";
 
 // 심사용 공용 MID에 연결한 브라우저 공개 식별자만 사용한다.
 // 결제 승인·회원 정보·구독 원장과 연결하지 않고 SDK 반환값도 보관하지 않는다.
@@ -10,6 +10,11 @@ if (location.search) {
   status.textContent = "테스트 창에서 돌아왔습니다. 구독은 시작되지 않았습니다.";
 }
 document.querySelector("#price").textContent = price.toLocaleString("ko-KR") + "원";
+for (const [action, label] of Object.entries(AI_ACTION_LABELS)) {
+  const item = document.createElement("li");
+  item.textContent = label + " · " + featureLimitText(action);
+  document.querySelector("#featureLimits").append(item);
+}
 review.disabled = false;
 
 function loadSdk() {
@@ -34,7 +39,7 @@ review.addEventListener("click", async () => {
       channelKey: "channel-key-c65fc79a-6c6a-4d1a-a3a7-91ef943481da",
       billingKeyMethod: "CARD",
       issueId: "test-" + crypto.randomUUID().replaceAll("-", ""),
-      issueName: "On My Way Pro 월 구독 (심사 테스트)",
+      issueName: "On My Way Pro 월간 이용권 (심사 테스트)",
       displayAmount: price,
       currency: "KRW",
       offerPeriod: { interval: "1m" },
