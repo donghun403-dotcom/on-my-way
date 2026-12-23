@@ -171,8 +171,9 @@ test("dailyCheer가 없는 기존 레코드도 빈 값으로 읽힌다", () => {
   const state = normalizeLedgerState(legacy, Date.UTC(2026, 6, 30, 3, 0, 0));
   assert.deepEqual(state.dailyCheer, { key: "", celebrate: 0, comfort: 0 });
   // 기존 필드는 그대로 살아 있어야 한다 — 정규화가 다른 값을 덮어쓰면 안 된다.
-  assert.equal(state.balance, 40);
-  assert.equal(state.daily.spent, 3);
+  assert.equal(legacy.balance, 40);
+  assert.equal(legacy.daily.spent, 3);
+  assert.equal(state.balance, undefined);
 
   /* 빈 값만 단언하면 "정규화가 통째로 빠진" 경우와 구분되지 않는다 — 그때도 기본값이
      나온다. 저장된 값이 살아 돌아오는 것까지 봐야 왕복이 고정된다. */
@@ -219,13 +220,13 @@ test("정당한 플랜 전환은 오늘 쓴 치어링을 되살리지 않는다"
 
 /* ---------- 라우트: 회계 + 부수효과 ---------- */
 
-test("자동 치어링은 크레딧을 쓰지 않고 하루 각 1회만 provider를 부른다", { concurrency: false }, async () => {
+test("자동 치어링은 일반 대화와 별도로 하루 각 1회만 provider를 부른다", { concurrency: false }, async () => {
   const context = await authenticatedWorker({ userId: "cheer-limit-user" });
   const calls = [];
   await withMockFetch(companionReplyMock((call) => calls.push(call)), async () => {
     const celebrate = await callCheer(context, { eventType: "celebrate", requestId: "cheer:1" });
     assert.equal(celebrate.response.status, 200);
-    assert.equal(celebrate.body.chargedCredits, 0);
+    assert.equal(celebrate.body.chargedCredits, undefined);
     assert.equal(celebrate.body.eventType, "celebrate");
     assert.equal(celebrate.body.headline, "오늘 전부 해냈어요");
     // 무료 치어링은 usage를 돌려주지 않는다 — 클라이언트 잔량 표시가 흔들리면 안 된다.
@@ -252,7 +253,7 @@ test("자동 치어링은 크레딧을 쓰지 않고 하루 각 1회만 provider
   assert.equal((await cheerClaim(context, "celebrate")).claimed, false);
   assert.equal((await cheerClaim(context, "comfort")).claimed, false);
   // 크레딧 원장은 자동 치어링으로 줄지 않는다
-  assert.equal((await ledgerClient(context).usage(context.userId, { plan: "pro" })).daily.used, 0);
+  assert.equal((await ledgerClient(context).usage(context.userId, { plan: "pro" })).features.companion_chat.daily.used, 0);
 });
 
 test("AI 실패는 오늘의 무료 치어링을 소진하지 않는다", { concurrency: false }, async () => {
@@ -267,7 +268,7 @@ test("AI 실패는 오늘의 무료 치어링을 소진하지 않는다", { conc
   await withMockFetch(companionReplyMock(() => { providerCalls += 1; }), async () => {
     const retried = await callCheer(context, { eventType: "celebrate", requestId: "cheer-retry:2" });
     assert.equal(retried.response.status, 200, "실패 뒤 자리가 되돌려지지 않아 재시도가 막혔다");
-    assert.equal(retried.body.chargedCredits, 0);
+    assert.equal(retried.body.chargedCredits, undefined);
   });
   assert.equal(providerCalls, 2);
   assert.equal((await cheerClaim(context, "celebrate")).claimed, false, "성공한 재시도가 자리를 소진하지 않았다");
@@ -362,19 +363,19 @@ test("원장 장애 문구는 올리 목소리이고 사실로 끝난다", { con
   const message = outcome.body.error;
   assert.match(message, /올리/, "올리를 주어로 말하지 않는다");
   assert.match(message, /다시 시도/, "할 수 있는 일이 없다");
-  assert.match(message, /에너지는 하나도 쓰지 않았어요/, "위로만 남고 사실이 없다");
+  assert.match(message, /이용 횟수에 포함되지 않아요/, "위로만 남고 사실이 없다");
   assert.doesNotMatch(message, /실패|오류|에러|unavailable|Error/i, "raw 에러 표현이 그대로 나갔다");
 });
 
 /* ---------- 경계: 대화는 상한과 무관하다 ---------- */
 
-test("유저가 먼저 말 거는 대화는 치어링 상한과 무관하게 크레딧을 쓴다", { concurrency: false }, async () => {
+test("유저가 먼저 말 거는 대화는 치어링 상한과 무관하게 집계된다", { concurrency: false }, async () => {
   const context = await authenticatedWorker({ userId: "cheer-chat-user" });
   await withMockFetch(companionReplyMock(), async () => {
     for (const eventType of [undefined, "chat", "unknown-event"]) {
       const chat = await callCheer(context, { eventType, message: "오늘 무엇부터 할까요?", requestId: `chat:${eventType}` });
       assert.equal(chat.response.status, 200);
-      assert.equal(chat.body.chargedCredits, 1);
+      assert.equal(chat.body.chargedCredits, undefined);
       assert.ok(chat.body.usage);
     }
   });

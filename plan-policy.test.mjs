@@ -3,14 +3,13 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import {
   AI_ACTION_LABELS,
-  AI_CREDIT_COSTS,
-  CREDIT_POLICY_VERSION,
+  AI_FEATURE_LIMITS,
+  featureLimitText,
   DEFAULT_TIME_ZONE,
   PAYMENT_FAILURE_GRACE_MS,
   PLAN_CONFIG,
   PRO_ONLY_AI_ACTIONS,
   allowsProOnlyFeature,
-  getAiCreditCost,
   getPlanConfig,
   isHardPaywallEnabled,
   isProOnlyAiAction,
@@ -110,40 +109,23 @@ test("폐지한 기능 이름이 화면 마크업에 남아 있지 않다", () =
   assert.deepEqual(offenders, []);
 });
 
-test("every AI action has the exact server-side cost and a user-facing label", () => {
-  // 라우트가 있는 행동만 값을 가진다 — 값이 붙어 있으면 UI가 없는 기능을 광고하게 된다.
-  assert.deepEqual(AI_CREDIT_COSTS, {
-    companion_chat: 1,
-    revise_plan: 2,
-    recovery_plan: 3,
-    reschedule_plan: 4,
-    diary_book: 10,
+test("기능별 이름, 한국 시간 기준 이용 한도와 화면 표기가 일치한다", () => {
+  assert.deepEqual(AI_FEATURE_LIMITS, {
+    companion_chat: { daily: 30, monthly: 250 },
+    revise_plan: { daily: 15, monthly: 125 },
+    recovery_plan: { daily: 10, monthly: 83 },
+    reschedule_plan: { daily: 7, monthly: 62 },
+    diary_book: { daily: 3, monthly: 25 },
   });
-  assert.deepEqual(AI_ACTION_LABELS, {
-    companion_chat: "올리와 지금 대화",
-    revise_plan: "계획 일부 수정",
-    recovery_plan: "회복 계획 생성",
-    reschedule_plan: "전체 일정 재조정",
-    diary_book: "다이어리 북 만들기",
-  });
-  assert.equal(getAiCreditCost("recovery_plan"), 3);
-  assert.equal(getAiCreditCost("not_real"), null);
-  assert.ok(Object.isFrozen(AI_CREDIT_COSTS));
-  // 체험 종료 편지는 폐지됐다. 값도 라벨도 남아 있으면 UI가 없는 기능을 광고하게 된다.
-  assert.equal(getAiCreditCost("trial_letter"), null);
-  assert.equal(AI_ACTION_LABELS.trial_letter, undefined);
-});
-
-/* 체험 크레딧은 15에서 올리지 않는다. 체험은 시간으로 끝나므로 에너지는 벽이 아니고,
-   예산은 창을 채울 만큼이 아니라 루프를 한 번 보여줄 만큼이면 된다. 전환하지 않는 사람 몫까지
-   전부 마케팅 비용이고 다중 provider 우회를 막지 않으므로 1인당 최대 4배로 증폭된다. */
-test("모든 AI 기능은 Pro 전용이며 사용량은 기존 한도를 따른다", () => {
-  assert.deepEqual(PRO_ONLY_AI_ACTIONS, Object.keys(AI_CREDIT_COSTS));
+  assert.deepEqual(Object.keys(AI_ACTION_LABELS), Object.keys(AI_FEATURE_LIMITS));
+  assert.deepEqual(PRO_ONLY_AI_ACTIONS, Object.keys(AI_FEATURE_LIMITS));
   assert.ok(PRO_ONLY_AI_ACTIONS.every(isProOnlyAiAction));
-  assert.equal(PLAN_CONFIG.free.dailyCreditLimit, 0);
-  assert.equal(PLAN_CONFIG.free.monthlyCredits, 0);
-  assert.equal(PLAN_CONFIG.pro.dailyCreditLimit, 30);
-  assert.equal(PLAN_CONFIG.pro.monthlyCredits, 250);
+  assert.ok(Object.isFrozen(AI_FEATURE_LIMITS.diary_book));
+  assert.equal(featureLimitText("diary_book"), "하루 3권 · 월 25권");
+  assert.equal(featureLimitText("companion_chat"), "하루 30회 · 월 250회");
+  assert.equal(featureLimitText("trial_letter"), "");
+  assert.equal(AI_ACTION_LABELS.trial_letter, undefined);
+  assert.equal(featureLimitText("constructor"), "");
 });
 
 /* ---------- 체험 종료 경계 ---------- */

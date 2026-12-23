@@ -1,6 +1,6 @@
 const { test, expect } = require("@playwright/test");
 const {
-  AI_CREDIT_COSTS,
+  FEATURE_LIMITS,
   createUsageResponse,
   expectNoHorizontalOverflow,
   formatPriceSymbol,
@@ -50,15 +50,16 @@ test("비로그인 가격표는 무료·Pro 이용 조건을 표시하고 결제
   await expect(freeCard).toContainText("기간 제한 없음");
   await expect(freeCard).toContainText("글·손글씨·사진·스티커");
   await expect(freeCard).toContainText("미포함");
-  await expect(proCard.locator('[data-policy-field="monthly-credits"]')).toHaveText("250개");
-  await expect(proCard.locator('[data-policy-field="daily-limit"]')).toHaveText("30크레딧");
-
-  /* 가격표가 광고하는 행동만 값을 싣는다. 값 목록을 통째로 비교하지 않고 화면이 고른 행동의
-     값이 정책과 같은지 본다 — 표에 무엇을 싣느냐는 화면의 결정이다. */
-  const creditCosts = pricing.locator("[data-policy-cost]");
-  await expect(creditCosts).toHaveCount(5);
-  const advertised = await creditCosts.evaluateAll((nodes) => nodes.map((node) => node.dataset.policyCost));
-  await expect(creditCosts).toHaveText(advertised.map((action) => `${AI_CREDIT_COSTS[action]}크레딧`));
+  await expect(proCard).toContainText("Pro 월간 이용권");
+  await expect(proCard).toContainText("매월 자동 결제");
+  await expect(proCard).toContainText("해지하면 다음 결제부터 중단");
+  await expect(pricing).not.toContainText(/크레딧|에너지|잔량|차감|이월|충전/i);
+  const limits = pricing.locator("[data-feature-limit]");
+  await expect(limits).toHaveCount(5);
+  for (const [action, [day, month]] of Object.entries(FEATURE_LIMITS)) {
+    const unit = action === "diary_book" ? "권" : "회";
+    await expect(pricing.locator('[data-feature-limit="' + action + '"]')).toHaveText("하루 " + day + unit + " · 월 " + month + unit);
+  }
   await expect(pricing.getByText("매일 축하·위로")).toBeVisible();
 
   const aiRow = pricing.locator(".pricing-comparison-row", { hasText: "올리 AI 대화" });
@@ -169,8 +170,8 @@ test("무료 사용자는 AI 한도 0와 결제 비활성 CTA를 본다", async 
   await expect(page.locator("#pricingUsagePlan")).toHaveText("무료");
   await expect(page.locator("#pricingFreeCard")).toHaveAttribute("aria-current", "true");
   await expect(page.locator("#pricingFreeCta")).toHaveAttribute("href", "app.html?tab=memory");
-  await expect(page.locator('[data-policy-usage="daily.limit"]')).toHaveText("0");
-  await expect(page.locator('[data-policy-usage="monthly.limit"]')).toHaveText("0");
+  await expect(usagePanel).toContainText("무료 다이어리를 이용하고 있어요.");
+  await expect(usagePanel.locator('[role="progressbar"]')).toHaveCount(0);
 
   const proCta = page.locator("#pricingProCta");
   await expectWebProCtaLocked(page, proCta);
@@ -491,7 +492,7 @@ test("FAQ는 명확한 레이블과 네이티브 키보드 토글을 제공한�
   await expect(faq).toContainText("내보내기와 올리의 북은 어떻게 다른가요?");
   const firstDetails = faq.locator("details").first();
   const firstSummary = firstDetails.locator("summary");
-  await expect(firstSummary).toHaveAccessibleName(/AI 크레딧은 무엇인가요\?/);
+  await expect(firstSummary).toHaveAccessibleName(/Pro 월간 이용권에는 무엇이 포함되나요\?/);
   await firstSummary.focus();
   await expect(firstSummary).toBeFocused();
   await expect(firstDetails).not.toHaveAttribute("open", "");
@@ -529,9 +530,35 @@ test("원장을 읽지 못하면 잔량 자리에 숫자 대신 확인 불가를
   await page.goto("/app.html");
   await waitForAppReady(page);
 
-  await expect(page.locator("#ollieEnergyBalance")).toHaveText("확인 불가");
+  await expect(page.locator("#currentPass")).toHaveText("확인 불가");
   // 잔량처럼 읽히는 "N / M" 표기가 남아 있으면 안 된다.
-  await expect(page.locator("#ollieEnergyBalance")).not.toHaveText(/\d+\s*\/\s*\d+/);
+  await expect(page.locator("#currentPass")).not.toHaveText(/\d+\s*\/\s*\d+/);
   // 만료가 아니므로 잠금 화면은 뜨지 않는다 — 판정은 degraded에도 실려 온다.
   await expect(page.locator("#trialPaywall")).toBeHidden();
+});
+
+test("심사 화면은 비로그인 월간 이용권 안내와 카드 등록 테스트만 제공한다", async ({ page }) => {
+  await page.route("**/api/**", route => route.abort());
+  await page.addInitScript(() => {
+    window.PortOne = {
+      requestIssueBillingKey: async ({ issueName, displayAmount, billingKeyMethod, offerPeriod }) => {
+        window.testOffer = { issueName, displayAmount, billingKeyMethod, offerPeriod };
+        return { code: "CANCELLED" };
+      },
+    };
+  });
+  await page.goto("/pg-review.html");
+  await expect(page.locator("h1")).toContainText("On My Way Pro 월간 이용권");
+  await expect(page.locator("#price")).toHaveText(formatPriceWon(await readProPriceKRW(page)));
+  await expect(page.locator("main")).not.toContainText(/크레딧|충전|차감|에너지|이월/);
+  await page.locator("summary").click();
+  await expect(page.locator("#featureLimits li")).toHaveCount(6);
+  await expect(page.locator("#featureLimits")).toContainText("하루 3권 · 월 25권");
+  await page.locator("#review").click();
+  await expect(page.locator("#result")).toContainText("취소");
+  expect(await page.evaluate(() => window.testOffer)).toEqual({
+    issueName: "On My Way Pro 월간 이용권 (심사 테스트)", displayAmount: await readProPriceKRW(page),
+    billingKeyMethod: "CARD", offerPeriod: { interval: "1m" },
+  });
+  await expectNoHorizontalOverflow(page);
 });

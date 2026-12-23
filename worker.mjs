@@ -8,8 +8,8 @@ import {
   safeAiSuccessDiagnostics,
 } from "./ai-output-contract.mjs";
 import { PLAN_REVISION_MAX_OUTPUT_TOKENS } from "./ai-plan-output-policy.mjs";
-// 에너지 원장은 유저별 Durable Object가 권위다. KV read-modify-write로는 서로 다른
-// 아이솔레이트의 동시 요청을 직렬화할 수 없어 이중 차감을 막지 못한다.
+// 이용 기록은 유저별 Durable Object가 권위다. KV read-modify-write로는 서로 다른
+// 아이솔레이트의 동시 요청을 직렬화할 수 없어 이중 처리을 막지 못한다.
 import { googlePlayConfig } from "./entitlement-service.mjs";
 import { EnergyLedgerObject } from "./energy-ledger-object.mjs";
 import { createEnergyLedgerClient, describeTrial } from "./energy-ledger-client.mjs";
@@ -122,10 +122,9 @@ const FUNNEL_STEPS = new Set([
   "pricing_plan_selected",
   "trial_started",
   "trial_completed",
-  "trial_credit_exhausted",
   "pro_cta_clicked",
-  "ai_credit_insufficient",
-  "ai_credit_charged",
+  "ai_feature_limited",
+  "ai_feature_completed",
   "usage_details_opened",
   /* SNS 유입과 첫 기록. 익명 횟수만 남긴다. 전체 방문 수는 Web Analytics가 이미 세므로 visit_other는 두지 않는다.
      ponytail: 방문마다 KV 쓰기 1회. 광고로 SNS 방문이 하루 수백 건이 되면 Analytics Engine으로 옮긴다. */
@@ -160,7 +159,7 @@ function funnelDateKey(now = Date.now()) {
    전에는 여기서 KV 유저 레코드의 cheerLog를 read-modify-write하고 모듈 스코프 Map
    락(withAiCreditUserLock)으로 직렬화했다. 그 락은 아이솔레이트 안에서만 유효한데
    Workers는 colo마다 아이솔레이트가 따로 뜨므로 colo 간 상호배제가 없었다. KV에는
-   CAS가 없어 그 구조로는 막을 방법이 없다 — 크레딧 차감을 DO로 옮긴 것과 같은 이유다.
+   CAS가 없어 그 구조로는 막을 방법이 없다 — 이용 횟수 기록을 DO로 옮긴 것과 같은 이유다.
    상한이 묶는 것이 provider 호출이라 새는 것은 화면 숫자가 아니라 실제 AI 비용이었다.
 
    기존 레코드의 user.cheerLog는 이제 아무도 읽지 않는다. 지우는 마이그레이션은 두지
@@ -220,7 +219,7 @@ export async function recordFunnelEvent({ step, photoStart, kv, now = Date.now()
 }
 
 const AI_GENERATION_ROUTES = Object.freeze({
-  // 목표의 첫 주 추천과 기존 계획 수정은 같은 Pro 권한·크레딧 원장을 사용한다.
+  // 목표의 첫 주 추천과 기존 계획 수정은 같은 Pro 권한·기능별 한도을 사용한다.
   "/api/ai/companion-chat": { action: "companion_chat", kind: "companion", maxBytes: 16_384 },
   "/api/ai/plan-revision": { action: "revise_plan", kind: "revision", maxBytes: 20_000 },
   "/api/ai/recovery-plan": { action: "recovery_plan", kind: "revision", maxBytes: 20_000 },
@@ -274,17 +273,7 @@ function aiErrorBody(error, usage = null) {
   return body;
 }
 
-/* 원장을 읽을 수 없을 때 숫자를 만들어 내지 않는다.
-
-   폐지한 KV 경로(ai-credits-service의 user.aiCredits)를 대신 읽으면 안 되는 이유:
-   원장이 권위가 된 뒤로 그 레코드에 쓰는 코드가 없어서 인수 시점 값에 얼어붙어 있고,
-   그 뒤 가입자는 아예 비어 있다. 버킷 기준도 다르다 — KV는 체험을 `trial:${startedAt}`로
-   스코프하는데 원장은 KST monthKey를 쓴다. 그래서 읽으면 "그럴듯하지만 틀린" 잔량이
-   나온다. 틀린 숫자는 없는 숫자보다 나쁘다: 유저가 그것을 믿고 오늘 할 일을 정한다.
-
-   플랜·체험·차단 여부는 남긴다. 이 셋은 원장이 아니라 회원 레코드와 배포 설정에서
-   오므로 여전히 정확하고, 비우면 잠금 화면이 판정을 못 해 만료 계정에 열린 화면을
-   보여 주게 된다. 가리는 것은 잔량뿐이다. */
+// 사용량 조회 장애 시 회원의 유효 플랜만 유지하고 AI 요청은 차단한다.
 function unavailableUsage({ plan, trial, paywallEnabled } = {}) {
   return {
     available: false,
@@ -417,20 +406,7 @@ async function handleAiGenerationRequest({ request, env, accountContext, route }
   const cheerEventType = route.kind === "companion" ? normalizeCheerEventType(input?.eventType) : "chat";
   const isFreeCheer = cheerEventType !== "chat";
 
-  /* 원장이 차감의 유일한 권위다. 바인딩이 없으면 요청을 받지 않는다.
-
-     전에는 KV read-modify-write로 물러났다. 그 경로의 락(withAiCreditUserLock)은 모듈
-     스코프 Map이라 한 아이솔레이트 안에서만 유효하고, Workers는 colo마다 아이솔레이트가
-     따로 뜬다. 즉 폴백이 발동하는 순간 DO를 쓴 이유(유저당 단일 실행)가 사라지고
-     동시 요청이 이중 차감될 수 있다. 청구 원장에서 조용한 성능 저하는 실패보다 나쁘다.
-
-     바인딩 누락은 배포 시점에 걸러진다(binding-health.mjs + verify-deployed-bindings.mjs).
-     여기 503은 그 그물을 빠져나온 경우의 마지막 방어선이다.
-
-     AI를 부르는 모든 경로는 원장을 통과한다 — 무료 치어링도 예외가 아니다.
-     전에는 "치어링은 재화를 안 쓰니 원장이 없어도 된다"고 열어 뒀는데, 그러면 원장 장애
-     시에 유료 대화는 503으로 막히고 상한 없는 무료 AI만 열려 있는 최악의 조합이 된다.
-     치어링이 쓰지 않는 것은 크레딧이지 provider 호출이 아니다. */
+  // 바인딩 장애 시 사용자별 직렬화가 보장되지 않으므로 모든 AI 요청을 중단한다.
   const ledger = createEnergyLedgerClient(env);
   if (!ledger) {
     console.error("Energy ledger binding missing", {
@@ -438,12 +414,9 @@ async function handleAiGenerationRequest({ request, env, accountContext, route }
       errorCategory: "ENERGY_LEDGER_UNAVAILABLE",
       action: route.action,
     });
-    /* 문구는 올리 목소리다(캐릭터 바이블 7장). 짧고 솔직하게 무엇이 막혔는지 말하고,
-       할 수 있는 일을 주고, 위로가 아니라 사실로 끝낸다 — 에너지가 빠지지 않았다는
-       사실이 이 순간 유저에게 가장 중요한 정보다. */
     return json({
       ok: false,
-      error: "지금은 올리를 부를 수 없어요. 조금 뒤에 다시 시도해 주세요 — 에너지는 하나도 쓰지 않았어요.",
+      error: "지금은 올리를 부를 수 없어요. 조금 뒤에 다시 시도해 주세요. 이번 요청은 이용 횟수에 포함되지 않아요.",
       code: "ENERGY_LEDGER_UNAVAILABLE",
     }, 503);
   }
@@ -451,16 +424,13 @@ async function handleAiGenerationRequest({ request, env, accountContext, route }
   const userTrial = describeTrial(user);
   const paywallEnabled = isHardPaywallEnabled(env);
 
-  /* 위기 신호는 예약보다 먼저 걸러 낸다. 잡았다가 되돌리는 방식이면 되돌리기가 실패했을 때
-     힘든 말을 꺼낸 대가로 에너지가 사라진다. 아예 재화 경로에 들어가지 않는 편이 확실하다.
-     AI도 부르지 않으므로 이 답에는 모델이 무슨 말을 할지 모르는 구간이 없다. */
+  // 위기 신호에는 모델을 호출하지 않고 고정 응답을 제공한다.
   if (route.kind === "companion" && !isFreeCheer && detectCrisisSignal(input?.message)) {
     const usage = await readLedgerUsage(ledger, user.id, { plan: userPlan, trial: userTrial, paywallEnabled });
     return json({
       ok: true,
       ...publicAiResult(createCrisisReply()),
       requestId,
-      chargedCredits: 0,
       ...(usage ? { usage } : {}),
     });
   }
@@ -473,22 +443,15 @@ async function handleAiGenerationRequest({ request, env, accountContext, route }
   let aiStartedAt = 0;
   try {
     if (isFreeCheer) {
-      /* 자동 치어링(축하·위로)은 유료 재화를 쓰지 않는 대신 하루 각 1회라는 별도
-         상한을 탄다. AI를 부르기 전에 자리를 잡아야 상한 초과 요청이 provider
-         비용을 만들지 않는다. 자리잡기 자체가 원장 오류로 실패하는 경우까지 try 안에
-         두어, 크레딧 예약이 실패했을 때와 같은 모양(aiErrorBody)으로 응답한다. */
       const claim = await ledger.cheerClaim(user.id, { plan: userPlan, eventType: cheerEventType, paywallEnabled });
       cheerClaimed = claim.claimed === true;
       if (!cheerClaimed) {
-        return json({ ok: false, error: "오늘의 무료 응원은 이미 전해드렸어요. 내일 또 만나요!", code: "CHEER_LIMIT_REACHED" }, 429);
+        return json({ ok: false, error: "오늘의 응원은 이미 전해드렸어요. 내일 또 만나요!", code: "CHEER_LIMIT_REACHED" }, 429);
       }
     } else {
       reservation = await ledger.reserve(user.id, { plan: userPlan, action: route.action, requestId, trial: userTrial, paywallEnabled });
 
-      /* 같은 requestId가 다시 오면 원장은 차감하지 않고 shouldExecute=false로 돌려준다.
-         그 신호를 무시하고 진행하면 재화는 안 빠지지만 provider는 두 번 불린다 — 유저에게는
-         공짜, 우리에게는 실제 비용이다. 폐지한 KV 경로는 이 자리에서 409를 던져 그 일이
-         없었는데, 원장 경로에는 그 문이 없었다. 응답 계약은 그대로 유지한다. */
+      // 중복 요청은 모델 호출 전에 거절한다.
       if (reservation?.shouldExecute === false) {
         return json({
           ok: false,
@@ -526,7 +489,7 @@ async function handleAiGenerationRequest({ request, env, accountContext, route }
 
     if (isFreeCheer) {
       // 자리는 이미 잡아 뒀다. 답이 나왔으니 그대로 소진 상태로 둔다.
-      return json({ ok: true, ...publicAiResult(result), requestId, eventType: cheerEventType, chargedCredits: 0 });
+      return json({ ok: true, ...publicAiResult(result), requestId, eventType: cheerEventType });
     }
 
     const committed = await ledger.commit(user.id, {
@@ -540,7 +503,6 @@ async function handleAiGenerationRequest({ request, env, accountContext, route }
       ok: true,
       ...publicAiResult(result),
       requestId,
-      chargedCredits: committed.chargedCredits,
       usage: committed.usage,
     });
   } catch (error) {
@@ -573,9 +535,9 @@ async function handleAiGenerationRequest({ request, env, accountContext, route }
           trial: userTrial,
         });
       } catch (releaseError) {
-        console.error("AI credit reservation release failed", {
+        console.error("AI feature reservation release failed", {
           correlationId: aiCorrelationId,
-          errorCategory: releaseError?.code || "AI_CREDIT_RELEASE_FAILED",
+          errorCategory: releaseError?.code || "AI_FEATURE_RELEASE_FAILED",
         });
       }
     }
@@ -706,9 +668,9 @@ async function handleFetch(request, env) {
       const user = await currentSessionUser(accountContext);
       if (!user) return json({ ok: false, error: "로그인 후 사용량을 확인할 수 있어요.", code: "AUTH_REQUIRED" }, 401);
       try {
-        // 조회 전용. 클라이언트가 만질 수 있는 에너지 표면은 이것뿐이다.
+        // 기능별 이용 현황은 조회만 가능하다.
         // 원장이 없으면 폐지된 KV 레코드를 읽지 않고 degraded 상태를 그대로 내보낸다
-        // (unavailableUsage 주석 참고). 화면은 잔량을 감추고 플랜 판정만 쓴다.
+        // (unavailableUsage 주석 참고). 화면은 횟수를 감추고 플랜 판정만 쓴다.
         return json(await readLedgerUsage(createEnergyLedgerClient(env), user.id, {
           plan: await resolveAccountPlan(env, user),
           trial: describeTrial(user),

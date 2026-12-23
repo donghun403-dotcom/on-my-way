@@ -71,7 +71,6 @@ const BOOK_REPLY = {
   title: "작게 시작한 달",
   foreword: "둥실, 이 달은 조용히 이어진 달이었어요.",
   letter: "그 날의 단어 앱을 저는 아직 기억해요. 곁에 있을게요.",
-  chargedCredits: 10,
 };
 
 /* 인쇄 경로는 2026-08-04에 지웠다(Android WebView가 window.print()를 구현하지 않는다 —
@@ -128,7 +127,7 @@ test("책 카드가 달 목록과 담기는 내용, 비용을 함께 보여준�
   await expect(page.locator("#diaryBookMonth")).toHaveValue(BOOK_MONTH);
   await expect(page.locator("#diaryBookContents")).toContainText("2일의 기록");
   await expect(page.locator("#diaryBookContents")).toContainText("4마디");
-  await expect(page.locator("#diaryBookCost")).toHaveText("10크레딧");
+  await expect(page.locator("#diaryBookCreate b")).toHaveText("Pro");
   await expect(page.locator("#diaryBookDone")).toBeHidden();
   diagnostics.expectClean();
 });
@@ -143,15 +142,15 @@ test("생성 전에 담기는 내용과 책이 사라지는 시점을 밝힌다"
 });
 
 /* 무료 권은 폐지됐다. 몇 권째든 값은 항상 10이라 "이번 달 무료"가 뜰 자리가 없다. */
-test("권당 10크레딧을 안내하고 실제 차감액을 표시한다", async ({ page }) => {
+test("권당 비용 없이 Pro 이용권과 완료 상태를 표시한다", async ({ page }) => {
   await prepareBook(page);
   await openBookCard(page);
-  await expect(page.locator("#diaryBookCost")).toHaveText("10크레딧");
+  await expect(page.locator("#diaryBookCreate b")).toHaveText("Pro");
 
   await page.locator("#diaryBookCreate").click();
   await expect(page.locator("#diaryBookStatus")).toContainText("한 권이 완성됐어요");
-  await expect(page.locator("#diaryBookStatus")).toContainText("AI 크레딧 10개를 사용했어요");
-  await expect(page.locator("#diaryBookCost")).toHaveText("10크레딧");
+  await expect(page.locator("#diaryBookStatus")).toContainText("한 권이 완성됐어요");
+  await expect(page.locator("#diaryBookCreate b")).toHaveText("Pro");
 });
 
 test("새로 만든 다른 달의 책은 이전 달 본문을 재사용하지 않는다", async ({ page }) => {
@@ -257,7 +256,7 @@ test("내 책 뷰어에는 샘플 배지와 Pro 유도가 붙지 않는다", asy
   await expect(page.locator("#sampleBookPages .book-cover-title")).toHaveText("작게 시작한 달");
 });
 
-test("만들기에 실패하면 크레딧이 확정 차감되지 않는다고 알린다", async ({ page }) => {
+test("만들기에 실패하면 이용 횟수에 포함되지 않는다고 알린다", async ({ page }) => {
   await prepareBook(page, { status: 503 });
   const diagnostics = monitorPage(page, {
     allowedConsoleMessages: ["status of 503"],
@@ -267,7 +266,7 @@ test("만들기에 실패하면 크레딧이 확정 차감되지 않는다고 �
   await page.locator("#diaryBookCreate").click();
 
   await expect(page.locator("#diaryBookStatus")).toContainText("E2E mock failure");
-  await expect(page.locator("#diaryBookStatus")).toContainText("확정 차감되지 않아요");
+  await expect(page.locator("#diaryBookStatus")).toContainText("이용 횟수에 포함되지 않아요");
   await expect(page.locator("#diaryBookDone")).toBeHidden();
   expect(await page.evaluate(() => window.__printCalls)).toBe(0);
   // 다시 시도할 수 있어야 한다.

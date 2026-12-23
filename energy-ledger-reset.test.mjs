@@ -22,7 +22,7 @@ import {
   normalizeLedgerState,
   resetLedgerForPlan,
 } from "./energy-ledger.mjs";
-import { PLAN_CONFIG } from "./plan-policy.mjs";
+
 
 const NOW = Date.UTC(2026, 6, 30, 3, 0, 0); // KST 2026-07-30 12:00
 const TODAY_KEY = "2026-07-30";
@@ -48,23 +48,14 @@ function memoryStorage() {
    "원래 그 값이었다"가 구분되지 않아 테스트가 아무것도 증명하지 못한다. */
 function seededState() {
   return {
-    schemaVersion: 1,
-    policyVersion: "seeded-policy",
-    // 기본값(Asia/Seoul)과 달라야 심은 값이 살아남았는지 알 수 있다. UTC+9라 일자 키는 같다.
-    timeZone: "Asia/Tokyo",
-    balance: 999,
-    reserved: 5,
-    purchasedBalance: 7,
-    lastGrantMonthKey: "2020-01",
-    lastGrantPlan: "trial",
-    trialGrantKey: "trial-round-1",
-    daily: { key: "2020-01-01", spent: 9, reserved: 2 },
+    ...emptyLedgerState(NOW, "Asia/Tokyo"),
+    daily: { key: TODAY_KEY, counts: { companion_chat: 4 } },
+    monthly: { key: THIS_MONTH_KEY, counts: { companion_chat: 17, diary_book: 1 } },
     dailyCheer: { key: TODAY_KEY, celebrate: NOW - 1_000, comfort: 0 },
     requests: {
-      "req-committed": { requestId: "req-committed", action: "companion_chat", cost: 1, status: "committed", createdAt: NOW - 9_000, updatedAt: NOW - 9_000, txnId: "t000000000001" },
-      "req-reserved": { requestId: "req-reserved", action: "companion_chat", cost: 1, status: "reserved", createdAt: NOW - 8_000, updatedAt: NOW - 8_000 },
+      "req-committed": { requestId: "req-committed", action: "companion_chat", status: "committed", createdAt: NOW - 9_000, updatedAt: NOW - 9_000, txnId: "t000000000001" },
+      "req-reserved": { requestId: "req-reserved", action: "companion_chat", status: "reserved", day: TODAY_KEY, month: THIS_MONTH_KEY, createdAt: NOW - 8_000, updatedAt: NOW - 8_000 },
     },
-    purchases: { "order-1": { orderId: "order-1", amount: 100, txnId: "t000000000002", at: NOW - 7_000 } },
     revision: 3,
     createdAt: NOW - 500_000,
     updatedAt: NOW - 100_000,
@@ -83,29 +74,12 @@ async function runReset() {
 /* 각 필드가 처분대로 움직였는지 구체적으로 본다. 라벨(RESET_DISPOSITION)이 일반 규칙을
    강제하고, 여기가 그 라벨이 뜻하는 실제 값을 못 박는다. */
 const EXPECTATIONS = {
-  schemaVersion: ({ after }) => assert.equal(after.schemaVersion, 1),
-  policyVersion: ({ after, empty }) => assert.equal(after.policyVersion, empty.policyVersion),
+  schemaVersion: ({ after }) => assert.equal(after.schemaVersion, 2),
+  policyVersion: ({ after, before }) => assert.equal(after.policyVersion, before.policyVersion),
   timeZone: ({ after }) => assert.equal(after.timeZone, "Asia/Tokyo"),
-  balance: ({ after }) => assert.equal(
-    after.balance,
-    PLAN_CONFIG.pro.monthlyCredits + 7,
-    "정기 지급분은 회수하고 다시 지급하되 구매분 7은 남아야 한다",
-  ),
-  reserved: ({ after }) => assert.equal(after.reserved, 0),
-  purchasedBalance: ({ after }) => assert.equal(after.purchasedBalance, 7, "돈을 낸 재화가 사라졌다"),
-  lastGrantMonthKey: ({ after }) => assert.equal(after.lastGrantMonthKey, THIS_MONTH_KEY),
-  lastGrantPlan: ({ after }) => assert.equal(after.lastGrantPlan, "pro"),
-  trialGrantKey: ({ after }) => assert.equal(
-    after.trialGrantKey,
-    "trial-round-1",
-    "회차 키가 지워졌다 — reset 뒤 같은 회차로 체험을 다시 받을 수 있다",
-  ),
-  daily: ({ after }) => assert.deepEqual(after.daily, { key: TODAY_KEY, spent: 0, reserved: 0 }),
-  dailyCheer: ({ after, before }) => assert.deepEqual(
-    after.dailyCheer,
-    before.dailyCheer,
-    "오늘 쓴 무료 응원이 되살아났다 — 전환을 반복하면 상한이 사라진다",
-  ),
+  daily: ({ after }) => assert.equal(after.daily.counts.companion_chat, 4),
+  monthly: ({ after }) => assert.equal(after.monthly.counts.companion_chat, 17),
+  dailyCheer: ({ after }) => assert.equal(after.dailyCheer.celebrate, NOW - 1_000),
   requests: ({ after, before }) => {
     assert.deepEqual(
       Object.keys(after.requests).sort(),
@@ -113,9 +87,8 @@ const EXPECTATIONS = {
       "요청 레코드가 사라졌다 — 이미 쓴 requestId가 다시 통한다",
     );
     assert.equal(after.requests["req-committed"].status, "committed", "확정된 레코드를 건드렸다");
-    assert.equal(after.requests["req-reserved"].status, "released", "진행 중이던 예약이 해제로 옮겨지지 않았다");
+    assert.equal(after.requests["req-reserved"].status, "reserved", "진행 중인 요청을 취소하지 않는다");
   },
-  purchases: ({ after, before }) => assert.deepEqual(after.purchases, before.purchases),
   revision: ({ after, before }) => assert.ok(after.revision > before.revision, "revision이 올라가지 않았다"),
   createdAt: ({ after }) => assert.equal(after.createdAt, NOW - 500_000),
   updatedAt: ({ after }) => assert.equal(after.updatedAt, NOW),

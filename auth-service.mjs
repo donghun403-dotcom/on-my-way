@@ -1,5 +1,5 @@
 import { adminActorSource, createAdminAuditStore } from "./admin-audit.mjs";
-import { ensureAiTrialAbuseMarker, getAiCreditUsage, withAiCreditUserLock } from "./ai-credits-service.mjs";
+import { ensureAiTrialAbuseMarker, withAiCreditUserLock } from "./ai-credits-service.mjs";
 import { PAYMENT_FAILURE_GRACE_MS, PLAN_CONFIG, keepOwnedDiaryDecorations, resolveEffectivePlan } from "./plan-policy.mjs";
 import { createBillingLedger, fingerprint } from "./billing-ledger.mjs";
 import {
@@ -1564,10 +1564,7 @@ export async function handleAccountApi(ctx) {
     const requested = Number(ctx.url.searchParams.get("limit") || 0);
     const limit = Math.min(Math.max(requested || ADMIN_PAGE_SIZE, 1), ADMIN_PAGE_SIZE);
     const page = await store(ctx).listUsersPage({ cursor: ctx.url.searchParams.get("cursor") || undefined, limit });
-    const publicUsers = await Promise.all(page.users.map(async (member) => ({
-      ...publicUser(member),
-      aiUsage: await getAiCreditUsage({ store: store(ctx), userId: member.id }).catch(() => null),
-    })));
+    const publicUsers = page.users.map(publicUser);
     return { status: 200, json: { users: publicUsers, cursor: page.cursor ?? null, total: page.total } };
   }
 

@@ -2,7 +2,6 @@
 //
 // DO는 fetch 인터페이스만 노출하므로 매 호출마다 URL·직렬화를 다루게 된다.
 // 그 지저분함을 여기 가둬서 worker 쪽은 reserve/commit/release만 부르면 되게 한다.
-// 이 모듈은 절대 외부 라우트에 연결되지 않는다 — 차감 경로는 서버 내부에만 있다.
 
 import { resolveEffectivePlan } from "./plan-policy.mjs";
 
@@ -10,7 +9,7 @@ const INTERNAL_ORIGIN = "https://energy-ledger.internal";
 
 export class EnergyLedgerUnavailableError extends Error {
   constructor() {
-    super("에너지 원장을 사용할 수 없어요.");
+    super("이용 상태를 확인할 수 없어요.");
     this.name = "EnergyLedgerUnavailableError";
     this.code = "ENERGY_LEDGER_UNAVAILABLE";
     this.status = 503;
@@ -18,7 +17,7 @@ export class EnergyLedgerUnavailableError extends Error {
 }
 
 function ledgerError(payload, status) {
-  const error = new Error(payload?.error || "에너지 원장 요청이 실패했어요.");
+  const error = new Error(payload?.error || "이용 상태를 확인할 수 없어요.");
   error.code = payload?.code || "ENERGY_LEDGER_FAILED";
   error.status = Number(status) || 500;
   if (payload?.details) error.details = payload.details;
@@ -33,7 +32,6 @@ export function resolveUserPlan(user, now = Date.now()) {
 }
 
 // 체험 자격·기간은 회원 레코드의 사실이므로 원장이 아니라 여기서 만든다.
-// 남은 크레딧은 원장이 실제 잔량으로 채워 넣는다.
 export function describeTrial(user) {
   const iso = value => Number.isFinite(new Date(Number(value)).getTime()) && Number(value) > 0 ? new Date(Number(value)).toISOString() : null;
   return {
@@ -67,8 +65,6 @@ export function createEnergyLedgerClient(env) {
     return payload;
   }
 
-  /* paywallEnabled는 배포 설정이라 원장이 알 수 없다. 만료 계정의 월 지급액이 이 값으로
-     갈리므로 매 호출에 실어 보낸다 — 값이 빠지면 원장은 안전한 쪽(지급 0)으로 판단한다. */
   return {
     reserve: (userId, { plan, action, requestId, now, trial, paywallEnabled }) =>
       call(userId, "/reserve", { plan, action, requestId, now, trial, paywallEnabled }),
@@ -77,19 +73,10 @@ export function createEnergyLedgerClient(env) {
     release: (userId, { plan, requestId, now, errorCode, trial, paywallEnabled }) =>
       call(userId, "/release", { plan, requestId, now, errorCode, trial, paywallEnabled }),
     usage: (userId, { plan, now, trial, paywallEnabled } = {}) => call(userId, "/usage", { plan, now, trial, paywallEnabled }),
-    /* 무료 치어링의 하루 각 1회 상한. 크레딧을 쓰지 않아도 provider를 부르므로 상한은
-       크레딧과 같은 자리(유저당 단일 실행)에서 잡아야 한다. claimed:false는 오류가 아니라
-       "오늘은 이미 썼다"는 정상 결과다 — 던지지 않는 이유는 energy-ledger.mjs의 claimCheer 참고. */
     cheerClaim: (userId, { plan, eventType, now, paywallEnabled }) =>
       call(userId, "/cheer-claim", { plan, eventType, now, paywallEnabled }),
     cheerRelease: (userId, { plan, eventType, now, paywallEnabled }) =>
       call(userId, "/cheer-release", { plan, eventType, now, paywallEnabled }),
-    purchase: (userId, { plan, orderId, amount, expiresAt, now, meta, paywallEnabled }) =>
-      call(userId, "/purchase", { plan, orderId, amount, expiresAt, now, meta, paywallEnabled }),
-    /* 체험 회차별 지급. 같은 trialKey로 몇 번을 불러도 재지급되지 않는다.
-       체험 시작은 reset이 아니라 반드시 이것을 쓴다 — reset은 부를 때마다 다시 지급한다. */
-    trialGrant: (userId, { plan, trialKey, now, trial, paywallEnabled }) =>
-      call(userId, "/trial-grant", { plan, trialKey, now, trial, paywallEnabled }),
     reset: (userId, { plan, now, reason, paywallEnabled } = {}) => call(userId, "/reset", { plan, now, reason, paywallEnabled }),
     transactions: (userId, { limit } = {}) => call(userId, "/transactions", { limit }),
   };
