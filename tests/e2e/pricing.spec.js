@@ -31,6 +31,7 @@ test("KG이니시스 결제창에 동의한 구매자 정보와 월 구독 금�
   });
   await page.goto("/index.html#pricing");
   await waitForBootstrap(page);
+  await expect(page.locator("#pricingProCtaStatus")).not.toContainText("토스페이먼츠");
   await page.locator("#pricingProCta").click();
   await page.locator("#billingContinueTrialButton").click();
   await expect(page.locator("#billingConfirmDialog")).toBeHidden();

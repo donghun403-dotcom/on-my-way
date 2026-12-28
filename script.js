@@ -2682,13 +2682,13 @@ function renderPricingExperience() {
     pricingProCtaStatus.textContent = offerPlay
       ? "웹 결제는 준비 중이에요. Android 앱에서 Pro를 구독하면 같은 계정으로 웹에서도 이용할 수 있어요."
       : paymentsEnabled
-      ? nativeBilling ? "구독과 결제는 Google Play가 처리해요." : "카드 결제는 토스페이먼츠가 안전하게 처리해요."
+      ? nativeBilling ? "구독과 결제는 Google Play가 처리해요." : "카드 등록 전에 월 이용료와 자동 결제 조건을 확인할 수 있어요."
       : "웹 결제가 열리기 전에는 청구되지 않아요.";
   }
   renderPricingUsage();
 }
 
-/* 셸에서는 구글 플레이가 결제 수단이다. /api/health의 payments는 웹 카드 결제(토스)
+/* 셸에서는 구글 플레이가 결제 수단이다. /api/health의 payments는 웹 카드 결제
    연동 여부라 셸에서는 항상 false이고, 그 값 하나로 CTA의 disabled를 정하면 다리가
    있어도 모든 Pro 버튼이 죽는다 — 기기에서 "안 눌린다"로 나타난 게 이것이다.
    서버가 못 떠도 다리가 있으면 결제는 된다(구매 판정은 어차피 서버 검증이 한다). */
