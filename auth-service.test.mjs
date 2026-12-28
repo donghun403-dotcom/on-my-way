@@ -168,6 +168,9 @@ test("KG이니시스 카드를 확인한 주문만 최초 승인하고 같은 �
   const card = "billing-key-fixture-only";
   let keyOwner = "another-account";
   let keyChannel = channel;
+  let keyAge = 0;
+  const buyer = { name: "테스트회원", phoneNumber: "010-0000-0000", email: "billingtest@example.com" };
+  let contact = buyer;
   let paidAt = Date.now();
   let dropChargeResponse = true;
   let lookupOffline = false;
@@ -182,7 +185,7 @@ test("KG이니시스 카드를 확인한 주문만 최초 승인하고 같은 �
     if (url.pathname.startsWith("/billing-keys/")) {
       if (options.method === "DELETE") { deleted = true; return Response.json({ deletedAt: new Date().toISOString() }); }
       return Response.json({ status: "ISSUED", storeId: cfg.storeId, issueId: cfg.issueId, billingKey: decodeURIComponent(url.pathname.split("/").at(-1)),
-        channels: [keyChannel], customer: { id: keyOwner }, issuedAt: new Date().toISOString(), methods: [{ type: "BillingKeyPaymentMethodCard" }] });
+        channels: [keyChannel], customer: { id: keyOwner, ...contact }, issuedAt: new Date(Date.now() - keyAge).toISOString(), methods: [{ type: "BillingKeyPaymentMethodCard" }] });
     }
     const id = url.pathname.split("/")[2];
     if (options.method === "POST") {
@@ -193,7 +196,8 @@ test("KG이니시스 카드를 확인한 주문만 최초 승인하고 같은 �
       assert.equal(body.channelKey, cfg.channelKey);
       assert.deepEqual(body.amount, { total: PRO_PRICE_KRW });
       assert.equal(body.currency, "KRW");
-      assert.equal(body.customer.id, cfg.customerKey);
+      assert.deepEqual(body.customer, { id: cfg.customerKey, name: { full: buyer.name }, phoneNumber: "01000000000", email: buyer.email });
+      assert.equal(body.productCount, 1);
       assert.match(options.headers["Idempotency-Key"], /^"[-A-Za-z0-9_]+"$/);
       assert.ok(!payments.has(id), "one charge per period");
       payments.set(id, { id, status: "PAID", method: { type: "PaymentMethodCard" }, paidAt: new Date(paidAt).toISOString(), transactionId: "receipt-" + id,
@@ -213,17 +217,33 @@ test("KG이니시스 카드를 확인한 주문만 최초 승인하고 같은 �
   await assert.rejects(activate("wrong-channel"), { code: "PORTONE_BILLING_KEY_MISMATCH" });
   assert.equal(payments.size, 0);
   keyChannel = channel;
+  keyAge = 31 * 60_000;
+  await assert.rejects(activate("stale"), { code: "PORTONE_BILLING_KEY_MISMATCH" });
+  keyAge = 0;
+  contact = { ...buyer, phoneNumber: undefined };
+  await assert.rejects(activate("missing-phone"), { code: "PORTONE_CUSTOMER_INCOMPLETE" });
+  assert.equal(postCount, 0);
+  contact = buyer;
   const activation = await activate(card);
   assert.equal(activation.json.user.plan, "pro");
   assert.equal(await openPortOneKey(env, user), card);
   assert.ok(!JSON.stringify([user, activation, env.BILLING_DB.events, ...env.BILLING_DB.orders.values()]).includes(card));
   assert.ok(!JSON.stringify(activation).includes(user.billingKey));
+  for (const privateValue of [buyer.email, buyer.name, "01000000000", buyer.phoneNumber]) {
+    assert.ok(!JSON.stringify([user, activation, env.BILLING_DB.events, ...env.BILLING_DB.orders.values()]).includes(privateValue));
+  }
   await assert.rejects(openPortOneKey(env, { ...user, id: "other-account" }), { code: "PORTONE_KEY_UNAVAILABLE" });
   assert.equal((await activate(card)).json.alreadyActive, true);
   assert.equal(payments.size, 1);
   assert.equal((await call("status", { fetcher })).json.pending, false);
   const initialEnd = user.currentPeriodEnd;
   paidAt = initialEnd;
+  keyAge = 32 * 86400_000;
+  contact = { ...buyer, email: undefined };
+  assert.equal((await renewDueSubscriptions({ env, store, now: paidAt, fetcher })).retrying, 1);
+  assert.equal(postCount, 1);
+  assert.ok(!user.pendingRenewalOrderId);
+  contact = buyer;
   assert.equal((await renewDueSubscriptions({ env, store, now: paidAt, fetcher })).renewed, 1);
   assert.equal(payments.size, 2);
   assert.ok(user.currentPeriodEnd > initialEnd);

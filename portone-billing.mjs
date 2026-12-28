@@ -117,16 +117,26 @@ function matchesChannel(env, channel) {
     && channel.type === (env.PORTONE_CHANNEL_MODE === "live" ? "LIVE" : "TEST");
 }
 
-export async function verifyPortOneBillingKey(env, { billingKey, customerKey, issueId, fetcher }) {
+export async function verifyPortOneBillingKey(env, { billingKey, customerKey, issueId, renewal = false, fetcher }) {
   const info = await request(env, "/billing-keys/" + encodeURIComponent(billingKey), { fetcher });
   if (info.status !== "ISSUED" || info.billingKey !== billingKey || info.storeId !== env.PORTONE_STORE_ID
-    || info.customer?.id !== customerKey || info.issueId !== issueId
+    || !customerKey || info.customer?.id !== customerKey
     || !Array.isArray(info.channels) || !info.channels.some(channel => matchesChannel(env, channel))
     || !Array.isArray(info.methods) || !info.methods.some(method => method.type === "BillingKeyPaymentMethodCard")
-    || !Number.isFinite(Date.parse(info.issuedAt)) || Math.abs(Date.now() - Date.parse(info.issuedAt)) > 30 * 60_000) {
+    || !Number.isFinite(Date.parse(info.issuedAt))
+    || (!renewal && (!issueId || info.issueId !== issueId || Math.abs(Date.now() - Date.parse(info.issuedAt)) > 30 * 60_000))) {
     throw paymentError("PORTONE_BILLING_KEY_MISMATCH");
   }
-  return info.billingKey;
+  // 이니시스는 최초·갱신 청구에도 이름, 연락처, 이메일을 요구한다.
+  // 카드 발급 내역에서 매번 읽고, 원장이나 회원 레코드에 사본을 두지 않는다.
+  const full = info.customer.name?.trim();
+  const phoneNumber = info.customer.phoneNumber?.replace(/[- ]/g, "");
+  const email = info.customer.email?.trim();
+  if (!full || utf8.encode(full).length > 30 || !/^01[016789][0-9]{7,8}$/.test(phoneNumber || "")
+    || !/^[a-zA-Z0-9.]+@[a-zA-Z0-9.]+[.][a-zA-Z]+$/.test(email || "")) {
+    throw paymentError("PORTONE_CUSTOMER_INCOMPLETE");
+  }
+  return { billingKey, customer: { id: customerKey, name: { full }, phoneNumber, email } };
 }
 
 export async function lookupPortOnePayment(env, order, fetcher) {
@@ -148,10 +158,12 @@ export async function lookupPortOnePayment(env, order, fetcher) {
 
 export async function chargePortOne(env, order, idempotencyKey, fetcher) {
   if (!portOneConfig(env).enabled) throw paymentError("PORTONE_DISABLED");
+  if (!order.customer?.name?.full || !order.customer.phoneNumber || !order.customer.email
+    || order.customer.id !== order.customerKey) throw paymentError("PORTONE_CUSTOMER_INCOMPLETE");
   await request(env, "/payments/" + encodeURIComponent(order.orderId) + "/billing-key", {
     fetcher, method: "POST", idempotencyKey,
     body: { storeId: env.PORTONE_STORE_ID, channelKey: env.PORTONE_CHANNEL_KEY, billingKey: order.billingKey,
-      orderName: PRODUCT_NAME, customer: { id: order.customerKey }, amount: { total: order.amount }, currency: "KRW" },
+      orderName: PRODUCT_NAME, productCount: 1, customer: order.customer, amount: { total: order.amount }, currency: "KRW" },
   });
   // 빌링키 결제 응답은 접수 정보만 주므로 별도 조회에서 금액과 구매자, 카드, 채널을 검증한다.
   try {

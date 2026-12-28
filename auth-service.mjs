@@ -677,9 +677,9 @@ async function ensureCustomerKey(ctx, user) {
   return user.customerKey;
 }
 
-async function chargeSubscription(env, user, { orderId, idempotencyKey, fetcher = fetch }) {
+async function chargeSubscription(env, user, { orderId, idempotencyKey, fetcher = fetch, customer }) {
   if (userBillingProvider(user) === "portone") {
-    return chargePortOne(env, { orderId, billingKey: await openPortOneKey(env, user), customerKey: user.customerKey, amount: PLAN_CONFIG.pro.priceKRW }, idempotencyKey, fetcher);
+    return chargePortOne(env, { orderId, customer, billingKey: await openPortOneKey(env, user), customerKey: user.customerKey, amount: PLAN_CONFIG.pro.priceKRW }, idempotencyKey, fetcher);
   }
   return tossBillingRequest(env, `/v1/billing/${encodeURIComponent(user.billingKey)}`, {
     fetcher,
@@ -1527,7 +1527,7 @@ export async function handleAccountApi(ctx) {
     try {
       // 새 인증은 사용자가 이번에 선택한 카드다. 이전 실패의 빌링키를 재사용하지 않는다.
       const issued = portOne
-        ? { billingKey: await verifyPortOneBillingKey(ctx.env, { billingKey: authKey, customerKey: account.customerKey, issueId, fetcher }) }
+        ? await verifyPortOneBillingKey(ctx.env, { billingKey: authKey, customerKey: account.customerKey, issueId, fetcher })
         : await tossBillingRequest(ctx.env, "/v1/billing/authorizations/issue", {
           body: { authKey, customerKey: account.customerKey },
           idempotencyKey: `${order.idempotencyKey}_issue`,
@@ -1541,7 +1541,9 @@ export async function handleAccountApi(ctx) {
       await store(ctx).putUser(user);
 
       chargeStarted = true;
-      const payment = await chargeSubscription(ctx.env, user, { orderId: order.orderId, idempotencyKey: order.idempotencyKey, fetcher });
+      const payment = await chargeSubscription(ctx.env, user, {
+        orderId: order.orderId, idempotencyKey: order.idempotencyKey, fetcher, customer: issued.customer,
+      });
       return await applyLedgerSuccess(payment);
     } catch (error) {
       // 발급 검증 전에는 청구가 발생하지 않는다. 청구가 시작된 뒤에는 원거래를 확인해야 한다.
@@ -1720,13 +1722,22 @@ async function renewPortOne(ctx, user, now) {
     amount: PLAN_CONFIG.pro.priceKRW, now,
     logicalRequestKey: `portone:${user.currentPeriodEnd}:${user.paymentRetryCount || 0}`,
   });
-  if (order.status === "created" && !await ledger.claimPaymentOrder({ orderId: order.orderId, now })) return "unknown";
+  // 카드 조회만 실패한 경우 승인 대기로 전환하지 않는다. 다음 실행에서 조회를 재시도할 수 있다.
+  let card;
+  if (order.status === "created") {
+    card = await verifyPortOneBillingKey(ctx.env, {
+      billingKey: await openPortOneKey(ctx.env, user), customerKey: user.customerKey, renewal: true, fetcher: ctx.fetcher,
+    });
+    if (!await ledger.claimPaymentOrder({ orderId: order.orderId, now })) return "unknown";
+  }
   user.pendingRenewalOrderId = order.orderId;
   await ctx.store.putUser(user);
   if (order.status !== "created") return settlePortOneOrder(ctx, user, order.orderId, now);
   let payment;
   try {
-    payment = await chargeSubscription(ctx.env, user, { orderId: order.orderId, idempotencyKey: order.idempotencyKey, fetcher: ctx.fetcher });
+    payment = await chargeSubscription(ctx.env, user, {
+      orderId: order.orderId, idempotencyKey: order.idempotencyKey, fetcher: ctx.fetcher, customer: card.customer,
+    });
   } catch {
     return settlePortOneOrder(ctx, user, order.orderId, now);
   }
