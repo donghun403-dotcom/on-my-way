@@ -109,12 +109,12 @@ async function withProvider(operation) {
 
 /* ---------- ① 체험 크레딧 리필 ---------- */
 
-test("체험을 반복 요청해도 원장과 사용 가능 크레딧은 변하지 않는다", async () => {
+test("체험을 반복 요청해도 원장과 이용 권한은 변하지 않는다", async () => {
   const ctx = await trialContext();
   const before = await grantTransactionCount(ctx);
   for(let i=0; i<3; i++) assert.equal((await call(ctx, "/api/ai/trial/start", {method:"POST"})).status, 410);
   assert.equal(await grantTransactionCount(ctx), before);
-  assert.equal((await usage(ctx)).monthly.remaining, 0);
+  assert.equal((await usage(ctx)).features.companion_chat.allowed, false);
 });
 
 /* ---------- ② 멱등성 레코드 소멸 ---------- */
@@ -131,7 +131,7 @@ test("정당한 플랜 전환 뒤에도 이미 쓴 requestId는 409로 막힌다
 
   // 체험 → PRO 전환. 이 경로가 원장을 플랜 기준으로 다시 세운다.
   await ledgerClient(ctx).reset(ctx.userId, { plan: "pro", reason: "plan_change" });
-  assert.equal((await usage(ctx)).balance, PLAN_CONFIG.pro.monthlyCredits, "전환은 PRO 지급으로 다시 세운다");
+  assert.equal((await usage(ctx)).features.companion_chat.daily.used, 1, "전환으로 사용 기록이 지워지면 안 된다");
 
   const replay = await withProvider(() => chatCall(ctx, "switch-replay-1"));
   assert.equal(replay.result.status, 409, "전환 뒤에 같은 requestId가 다시 통했다");

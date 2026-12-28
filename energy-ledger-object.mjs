@@ -1,23 +1,10 @@
-// 유저별 에너지 원장 Durable Object.
-//
-// 이 클래스가 존재하는 이유는 단 하나다: **유저당 단일 실행 보장**.
-// 기존 원장은 KV 유저 레코드를 read-modify-write 했고, 직렬화는 `userOperationLocks`라는
-// 모듈 스코프 Map에 의존했다. 그 Map은 아이솔레이트 안에서만 유효하므로 서로 다른
-// 아이솔레이트에 떨어진 동시 요청은 같은 레코드를 읽고 각자 예약한 뒤 덮어써서
-// 이중 차감이 가능했다. KV에는 CAS가 없어 그 구조로는 막을 방법이 없다.
-// DO는 id마다 단 하나의 인스턴스가 단일 스레드로 도므로 이 문제 자체가 사라진다.
-//
-// 외부에 직접 노출하지 않는다. worker만 바인딩을 통해 부른다 —
-// 차감 API를 공개하지 않는다는 원칙이 여기서도 유지된다.
-
+// 사용자별 기능 이용 횟수와 중복 요청을 단일 트랜잭션에서 처리한다.
 import {
   EnergyLedgerError,
   claimCheer,
   commitEnergy,
   getEnergyUsage,
-  grantTrialCredits,
   listTransactions,
-  purchaseEnergy,
   releaseCheer,
   releaseEnergy,
   reserveEnergy,
@@ -44,7 +31,7 @@ function errorBody(error) {
     return { body, status: error.status };
   }
   return {
-    body: { ok: false, code: "ENERGY_LEDGER_FAILED", error: "에너지 원장을 사용할 수 없어요." },
+    body: { ok: false, code: "ENERGY_LEDGER_FAILED", error: "이용 상태를 확인할 수 없어요." },
     status: 500,
   };
 }
@@ -65,14 +52,9 @@ export class EnergyLedgerObject {
     const timeZone = body.timeZone ? String(body.timeZone) : undefined;
     // 체험 상태는 회원 레코드의 사실이라 worker가 넘겨준다.
     const trial = body.trial && typeof body.trial === "object" ? body.trial : undefined;
-    /* 차단 여부도 원장의 사실이 아니라 배포 설정이라 worker가 넘겨준다. 기본값을 true로 두는
-       이유는 안전한 쪽이 "지급하지 않는다"이기 때문이다 — 값이 빠지면 만료 계정은 0을 받는다. */
     const paywallEnabled = body.paywallEnabled !== false;
 
     try {
-      // 모든 연산을 storage.transaction 안에서 돈다. DO가 이미 단일 실행이라
-      // 경합은 없지만, 트랜잭션은 중간 예외 시 부분 기록(거래는 남고 상태는 안 바뀌는 등)을
-      // 막아 준다 — append-only 기록과 잔액이 어긋나면 감사 기록의 의미가 없다.
       const result = await this.ctx.storage.transaction(async (txn) => {
         const storage = wrapStorage(txn);
         switch (url.pathname) {
@@ -82,30 +64,12 @@ export class EnergyLedgerObject {
             return commitEnergy(storage, { plan, requestId: body.requestId, now, timeZone, meta: body.meta, trial, paywallEnabled });
           case "/release":
             return releaseEnergy(storage, { plan, requestId: body.requestId, now, timeZone, errorCode: body.errorCode, trial, paywallEnabled });
-          case "/purchase":
-            return purchaseEnergy(storage, {
-              plan,
-              orderId: body.orderId,
-              amount: body.amount,
-              expiresAt: body.expiresAt,
-              now,
-              timeZone,
-              meta: body.meta,
-              paywallEnabled,
-            });
           case "/usage":
             return getEnergyUsage(storage, { plan, now, timeZone, trial, paywallEnabled });
-          /* 무료 치어링 상한. 크레딧이 오가지 않지만 provider를 부르므로 상한도 크레딧과
-             같은 단일 실행 보장 안에 있어야 한다. AI를 부르는 모든 경로는 원장을 통과한다. */
           case "/cheer-claim":
             return claimCheer(storage, { plan, eventType: body.eventType, now, timeZone, paywallEnabled });
           case "/cheer-release":
             return releaseCheer(storage, { plan, eventType: body.eventType, now, timeZone, paywallEnabled });
-          /* 체험 회차별 지급. reset과 달리 같은 회차로 다시 오면 아무 일도 하지 않는다.
-             체험 시작 엔드포인트는 반드시 이쪽을 쓴다 — reset을 쓰면 반복 호출로
-             크레딧이 무한히 채워진다. */
-          case "/trial-grant":
-            return grantTrialCredits(storage, { plan, trialKey: body.trialKey, now, timeZone, trial, paywallEnabled });
           case "/reset":
             return resetLedgerForPlan(storage, { plan, now, timeZone, reason: String(body.reason || "migration"), paywallEnabled });
           case "/transactions":

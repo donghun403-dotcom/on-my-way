@@ -150,5 +150,6 @@ test("원장이 있으면 usage는 degraded가 아니다", async () => {
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.notEqual(body.degraded, true);
-  assert.equal(typeof body.balance, "number");
+  assert.equal(body.balance, undefined);
+  assert.equal(body.features.companion_chat.allowed, true);
 });

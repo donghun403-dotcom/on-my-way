@@ -16,6 +16,7 @@ const ENTRIES = [
   "serve-local.cjs",   // 로컬 개발 서버
   "script.js",         // 클라이언트
   "pwa-install.js",    // 홈과 다이어리의 웹 설치 버튼
+  "pg-review.js",      // pg-review.html의 독립적인 정기결제 심사 화면
   "sw.js",             // 브라우저가 독립적으로 실행하는 서비스 워커
   "core-loop-v2.js",
   "sample-diary-book.js",
@@ -59,6 +60,12 @@ function reachableFrom(root, entries) {
   }
   return seen;
 }
+
+test("정기결제 심사 페이지에서만 별도의 결제창 모듈을 실행한다", () => {
+  const script = /<script type="module" src="\/pg-review\.js"><\/script>/;
+  assert.match(fs.readFileSync("pg-review.html", "utf8"), script);
+  for (const file of ["index.html", "app.html"]) assert.doesNotMatch(fs.readFileSync(file, "utf8"), /pg-review\.js/);
+});
 
 test("저장소 루트의 모든 모듈은 실제 진입점에서 도달할 수 있다", () => {
   const root = process.cwd();

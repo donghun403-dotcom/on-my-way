@@ -904,7 +904,6 @@ test("AI 변경안 중복 submit은 요청 한 번만 만들고 승인 전 원�
       contentType: "application/json",
       body: JSON.stringify({
         ok: true,
-        chargedCredits: 2,
         revision: {
           revisedTasks: ["고객 후보 5명 정리", "인터뷰 요청 3건 발송", "응답 한 줄 기록", "다음 제안 준비"],
           weeklySchedule: ["월", "화", "수", "목", "금", "토", "일"].map((day) => ({ day, isRestDay: false, tasks: [{ time: "19:00", durationMinutes: 20, task: "고객 인터뷰 요청", completionRule: "요청 1건 발송" }] })),

@@ -1,5 +1,4 @@
-export const CREDIT_POLICY_VERSION = "2026-12-07.v1";
-export const POLICY_VERSION = CREDIT_POLICY_VERSION;
+export const POLICY_VERSION = "2026-12-23.monthly-pass";
 export const DEFAULT_TIME_ZONE = "Asia/Seoul";
 
 // A saved item belongs to one page. Its owner can still move or remove it after Pro ends.
@@ -40,21 +39,15 @@ export const PLAN_CONFIG = deepFreeze({
   free: {
     displayName: "무료",
     priceKRW: 0,
-    monthlyCredits: 0,
-    dailyCreditLimit: 0,
     maxGoals: 1,
     maxActivePlans: 1,
-    creditsRollover: false,
     features: { basicRecords: true, diaryStationery: false, fullReschedule: false, recoveryPlan: false, detailedInsights: false },
   },
   pro: {
     displayName: "Pro",
     priceKRW: 3_900,
-    monthlyCredits: 250,
-    dailyCreditLimit: 30,
     maxGoals: null,
     maxActivePlans: null,
-    creditsRollover: false,
     features: {
       basicRecords: true,
       diaryStationery: true,
@@ -69,29 +62,25 @@ export const PLAN_CONFIG = deepFreeze({
    첫 실패로부터 3일은 PRO 권한을 유지하고 결제 수단 갱신을 안내한다. */
 export const PAYMENT_FAILURE_GRACE_MS = 3 * 24 * 60 * 60 * 1_000;
 
-// 계획 생성과 목표 이해 정리는 수동 온보딩으로 대체돼 라우트가 사라졌다.
-// 여기 남는 것은 실제로 호출할 수 있는 행동뿐이다 — 매일 축하·위로는 무료라 값이 없다.
-export const AI_CREDIT_COSTS = deepFreeze({
-  companion_chat: 1,
-  revise_plan: 2,
-  recovery_plan: 3,
-  reschedule_plan: 4,
-  /* 다이어리 북 1권 (AI 호출은 머리말 + 편지 2회). 플랜과 무관하게 항상 10이다 —
-     무료 엔타이틀먼트를 두면 그 발급은 에너지 원장 밖에서 일어나고, 원장이 AI 비용의
-     상한이라는 성질이 깨진다. 북은 앱에서 가장 비싼 단일 동작이라 그 구멍이 가장 크다.
-     PRO는 월 250이므로 10은 실질 장벽이 아니고, 회계만 정직해진다. */
-  diary_book: 10,
+// Pro 기간 중 기능별 과다 이용을 제한한다. 한 기능을 사용해도 다른 기능에는 영향이 없다.
+// 제공량을 합산하거나 금액으로 환산하지 않는다. 기준은 한국 시간의 일자와 달력 월이다.
+export const AI_FEATURE_LIMITS = deepFreeze({
+  companion_chat: { daily: 30, monthly: 250 },
+  revise_plan: { daily: 15, monthly: 125 },
+  recovery_plan: { daily: 10, monthly: 83 },
+  reschedule_plan: { daily: 7, monthly: 62 },
+  diary_book: { daily: 3, monthly: 25 },
 });
 
 export const AI_ACTION_LABELS = deepFreeze({
   companion_chat: "올리와 지금 대화",
-  revise_plan: "계획 일부 수정",
+  revise_plan: "7일 일정 추천·계획 일부 수정",
   recovery_plan: "회복 계획 생성",
   reschedule_plan: "전체 일정 재조정",
   diary_book: "다이어리 북 만들기",
 });
 
-export const PRO_ONLY_AI_ACTIONS = Object.freeze(Object.keys(AI_CREDIT_COSTS));
+export const PRO_ONLY_AI_ACTIONS = Object.freeze(Object.keys(AI_FEATURE_LIMITS));
 
 export function isProOnlyAiAction(action) {
   return PRO_ONLY_AI_ACTIONS.includes(action);
@@ -109,12 +98,12 @@ export const PRO_AI_MESSAGE = "AI 기능은 Pro에서 이용할 수 있어요. �
 export const EFFECTIVE_PLANS = Object.freeze(["free", "pro"]);
 export const PLAN_LABELS = Object.freeze({ free: "무료", pro: "Pro" });
 
-export const POLICY_LABELS = deepFreeze({
-  credit: "AI 크레딧",
-  dailyCredits: "오늘 사용한 AI 크레딧",
-  monthlyCredits: "이번 달 사용한 AI 크레딧",
-  noRollover: "사용하지 않은 크레딧은 다음 기간으로 이월되지 않아요.",
-});
+export function featureLimitText(action) {
+  const limit = AI_FEATURE_LIMITS[action];
+  if (!Object.hasOwn(AI_FEATURE_LIMITS, action)) return "";
+  const unit = action === "diary_book" ? "권" : "회";
+  return "하루 " + limit.daily + unit + " · 월 " + limit.monthly + unit;
+}
 
 export const AI_ACTION_REQUIRED_FEATURE = deepFreeze({
   recovery_plan: "recoveryPlan",
@@ -124,10 +113,6 @@ export const AI_ACTION_REQUIRED_FEATURE = deepFreeze({
 export function getPlanConfig(plan) {
   if (["trial", "trial_pending", "expired"].includes(plan)) return PLAN_CONFIG.free;
   return Object.hasOwn(PLAN_CONFIG, plan) ? PLAN_CONFIG[plan] : null;
-}
-
-export function getAiCreditCost(action) {
-  return Object.hasOwn(AI_CREDIT_COSTS, action) ? AI_CREDIT_COSTS[action] : null;
 }
 
 /* ---------- 체험 종료 경계 ---------- */

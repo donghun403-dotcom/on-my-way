@@ -13,14 +13,14 @@ test("시트는 하나만 열리고 ESC, 배경, 닫기 버튼과 포커스 복�
   await expect(page.locator("#addScheduleSheet")).toBeVisible();
   await expect(page.locator("#closeAddSchedule")).toBeFocused();
 
-  const creditInfoButton = page.getByRole("button", { name: "AI 크레딧 이용 안내" });
-  const creditInfoDialog = page.getByRole("dialog", { name: "AI 크레딧 이용 안내" });
-  await creditInfoButton.focus();
+  const passInfoButton = page.getByRole("button", { name: "Pro 이용권 안내" });
+  const passInfoDialog = page.getByRole("dialog", { name: "Pro 이용권 안내" });
+  await passInfoButton.focus();
   await page.keyboard.press("Enter");
   await expect(page.locator("#addScheduleSheet")).toBeHidden();
-  await expect(creditInfoDialog).toBeVisible();
+  await expect(passInfoDialog).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(creditInfoDialog).toBeHidden();
+  await expect(passInfoDialog).toBeHidden();
   await expect(page.locator("body")).not.toHaveClass(/sheet-open/);
 
   await opener.click();

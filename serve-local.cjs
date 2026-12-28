@@ -8,7 +8,20 @@ const root = path.resolve(__dirname);
 const aiCompanionChatModule = import("./ai-companion-chat.mjs");
 const aiPlanRevisionModule = import("./ai-plan-revision.mjs");
 const planPolicyModule = import("./plan-policy.mjs");
-const aiCreditsServiceModule = import("./ai-credits-service.mjs");
+const featureModule = import("./energy-ledger.mjs");
+const localUsage = new Map();
+
+// 개발 서버에서도 운영과 동일한 기능별 권한·중복·실패 규칙을 적용한다.
+async function localFeature(user, operation, options = {}) {
+  const { resolveEffectivePlan } = await planPolicyModule;
+  const { withAiCreditUserLock } = await import("./ai-credits-service.mjs");
+  const features = await featureModule;
+  const storage = {
+    get: key => structuredClone(localUsage.get(user.id + ":" + key)),
+    put: (key, value) => localUsage.set(user.id + ":" + key, structuredClone(value)),
+  };
+  return withAiCreditUserLock(user.id, () => features[operation](storage, { ...options, plan: resolveEffectivePlan(user) }));
+}
 const authServiceModule = import("./auth-service.mjs");
 const workerModule = import("./worker.mjs");
 const localEnv = {
@@ -275,32 +288,21 @@ async function handleLocalAiGenerationRequest({ request, response, route }) {
     return;
   }
 
-  const {
-    commitAiCredits,
-    getAiCreditUsage,
-    releaseAiCredits,
-    reserveAiCredits,
-  } = await aiCreditsServiceModule;
-  /* 개발 패리티: 자동 치어링은 운영과 마찬가지로 재화를 차감하지 않는다.
-     하루 각 1회 상한은 일부러 옮기지 않았다 — localUserStore도 파일로 getUser/putUser를
-     하므로 구현은 가능하지만, 그러면 개발자가 축하 문구를 한 번 보고 나서 다음 KST
-     자정까지 기다려야 한다. 상한 자체의 회귀는 worker-cheer.test.mjs가 지킨다. */
   const { normalizeCheerEventType } = await aiCompanionChatModule;
   const cheerEventType = route.kind === "companion" ? normalizeCheerEventType(input?.eventType) : "chat";
   const isFreeCheer = cheerEventType !== "chat";
 
   let reservation = null;
-  let providerCalled = false;
+  let claimed = false;
   const model = localEnv.OPENAI_MODEL || "gpt-5.4-mini";
 
   try {
-    if (!isFreeCheer) {
-      reservation = await reserveAiCredits({
-        store: localUserStore,
-        userId: user.id,
-        action: route.action,
-        requestId,
-      });
+    if (isFreeCheer) {
+      ({ claimed } = await localFeature(user, "claimCheer", { eventType: cheerEventType }));
+      if (!claimed) return sendJson(response, 429, { ok: false, code: "CHEER_LIMIT_REACHED", error: "내일 다시 만나요." });
+    } else {
+      reservation = await localFeature(user, "reserveEnergy", { action: route.action, requestId });
+      if (!reservation.shouldExecute) return sendJson(response, 409, { ok: false, code: "AI_REQUEST_DUPLICATE", error: "이미 처리한 요청이에요." });
     }
 
     let result;
@@ -321,45 +323,24 @@ async function handleLocalAiGenerationRequest({ request, response, route }) {
         model,
       });
     }
-    providerCalled = true;
 
     if (isFreeCheer) {
-      sendJson(response, 200, { ok: true, ...publicAiResult(result), requestId, eventType: cheerEventType, chargedCredits: 0 });
+      sendJson(response, 200, { ok: true, ...publicAiResult(result), requestId, eventType: cheerEventType });
       return;
     }
 
-    const committed = await commitAiCredits({
-      store: localUserStore,
-      userId: user.id,
-      requestId,
-      ...providerMetadata(result, model),
-    });
+    const committed = await localFeature(user, "commitEnergy", { requestId, meta: providerMetadata(result, model) });
     sendJson(response, 200, {
       ok: true,
       ...publicAiResult(result),
       requestId,
-      chargedCredits: committed.chargedCredits,
       usage: committed.usage,
     });
   } catch (error) {
     console.error(`AI ${route.action} request failed`, error);
-    if (reservation?.shouldExecute) {
-      try {
-        await releaseAiCredits({
-          store: localUserStore,
-          userId: user.id,
-          requestId,
-          providerCalled: error?.providerCalled ?? providerCalled,
-          providerUsage: error?.providerUsage || {},
-          providerRequestId: error?.providerRequestId || "",
-          errorCode: error?.code || "AI_REQUEST_FAILED",
-          model,
-        });
-      } catch (releaseError) {
-        console.error("AI credit reservation release failed", releaseError);
-      }
-    }
-    const usage = await getAiCreditUsage({ store: localUserStore, userId: user.id }).catch(() => null);
+    if (claimed) await localFeature(user, "releaseCheer", { eventType: cheerEventType }).catch(() => {});
+    if (reservation?.shouldExecute) await localFeature(user, "releaseEnergy", { requestId }).catch(() => {});
+    const usage = await localFeature(user, "getEnergyUsage").catch(() => null);
     sendJson(response, error?.status || 500, aiErrorBody(error, usage));
   }
 }
@@ -534,8 +515,7 @@ const server = http.createServer(async (request, response) => {
       return;
     }
     try {
-      const { getAiCreditUsage } = await aiCreditsServiceModule;
-      sendJson(response, 200, await getAiCreditUsage({ store: localUserStore, userId: user.id }));
+      sendJson(response, 200, await localFeature(user, "getEnergyUsage"));
     } catch (error) {
       sendJson(response, error?.status || 500, aiErrorBody(error));
     }

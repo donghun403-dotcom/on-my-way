@@ -272,6 +272,65 @@ test("게스트 데이터가 없으면 선택을 묻지 않는다", async ({ pag
 /* 실제 화면에서 고르는 데까지가 수정 범위다. 네이티브 confirm은 쓰지 않는다. */
 const RELOGIN_USER = { id: "account-a", provider: "kakao", name: "재로그인 사용자", email: "a@example.com", plan: "expired", role: "member" };
 
+test("로그인 전 기록의 사본 저장이 실패하면 원본을 지우거나 회원 계정으로 전송하지 않는다", async ({ page }) => {
+  await mockAccountExperience(page, { user: RELOGIN_USER });
+  const syncRequests = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/account/state") syncRequests.push(request.method());
+  });
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("quota-test")) return;
+    sessionStorage.setItem("quota-test", "1");
+    localStorage.setItem("onmyway:active-scope", "anonymous:before-login");
+    localStorage.setItem("omwExecutionState", JSON.stringify({ dailyMemories: [{ id: "guest-memory", diaryDate: "2026-12-13", note: "처음 쓴 글" }] }));
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "onmyway:anonymous:before-login:state") throw new DOMException("quota", "QuotaExceededError");
+      return setItem.call(this, key, value);
+    };
+  });
+  await page.goto("/app.html?tab=memory");
+  await expect(page.getByRole("alert")).toContainText("저장 공간");
+  await expect(page.locator("#view-memory")).toHaveCount(0);
+  expect(syncRequests).toEqual([]);
+  expect(await page.evaluate(() => localStorage.getItem("onmyway:active-scope"))).toBe("anonymous:before-login");
+  expect((await readStored(page, "omwExecutionState")).dailyMemories[0].note).toBe("처음 쓴 글");
+  await page.getByRole("button", { name: "다시 시도" }).click();
+  await waitForAppReady(page);
+  const snapshot = await readStored(page, "onmyway:anonymous:before-login:state");
+  expect(JSON.parse(snapshot.omwExecutionState).dailyMemories[0].note).toBe("처음 쓴 글");
+});
+
+test("저장 충돌이 나면 응답을 기다리는 중에 저장한 일기까지 사본에 담는다", async ({ page }) => {
+  await mockAccountExperience(page, { user: RELOGIN_USER });
+  await page.goto("/app.html?tab=memory");
+  await waitForAppReady(page);
+  await page.route("**/api/account/state", async (route) => {
+    await page.evaluate(() => localStorage.setItem("omwExecutionState", JSON.stringify({ note: "더 적은 내용" })));
+    return route.fulfill({ status: 409, json: { state: { omwExecutionState: '{"note":"다른 기기"}' }, revision: 3 } });
+  });
+  const result = await page.evaluate(async () => {
+    window.clearInterval(accountSyncTimer);
+    localStorage.setItem("omwExecutionState", JSON.stringify({ note: "처음 쓴 글" }));
+    const status = await saveAccountStateToServer();
+    const key = Object.keys(localStorage).find((name) => name.startsWith("onmyway:user:account-a:sync-conflict:"));
+    const backup = JSON.parse(localStorage.getItem(key));
+    return { status, note: JSON.parse(backup.omwExecutionState).note };
+  });
+  expect(result).toEqual({ status: "conflict-applied", note: "더 적은 내용" });
+  expect((await readStored(page, "omwExecutionState")).note).toBe("다른 기기");
+});
+
+async function waitForAccountScope(page, state) {
+  // A scope change reloads the page. Wait for the final document's authentication result.
+  await expect(async () => {
+    const readyState = await page.evaluate(async () =>
+      typeof accountExperienceReady !== "undefined" && await accountExperienceReady
+        ? document.body.dataset.authState : null);
+    expect(readyState).toBe(state);
+  }).toPass({ timeout: 15_000 });
+}
+
 /* 로그아웃 중에 게스트가 새 계획을 만든 기기를 재현한다. 활성 스코프는 익명이고
    계정 스냅샷에는 예전 계획이 들어 있어, 부팅 때 익명 → 계정 전환이 일어난다. */
 async function seedReloginConflict(page) {
@@ -297,7 +356,7 @@ function readGuestSnapshotPlanId(page) {
 
 test("계획을 비운 뒤 홈과 재로그인에서 같은 게스트 계획을 다시 묻지 않는다", async ({ page }) => {
   const account = await seedReloginConflict(page);
-  await page.goto("/app.html?tab=plan");
+  await page.goto("/app.html?tab=plan", { waitUntil: "domcontentloaded" });
   await waitForAppReady(page);
   await page.locator("#closePlanChoice").click();
   const home = await page.context().newPage();
@@ -313,18 +372,18 @@ test("계획을 비운 뒤 홈과 재로그인에서 같은 게스트 계획을 
   await home.close();
   await expect.poll(() => account.accountState.omwExecutionPlan).toBeUndefined();
   await page.goto("/");
-  await page.waitForFunction(() => accountExperienceReady);
+  await waitForAccountScope(page, "member");
   await expect(page.locator("#planChoiceSheet")).toBeHidden();
   expect(await readGuestSnapshotPlanId(page)).toBe(GUEST_PLAN.planId);
   expect(await readStored(page, "omwExecutionPlan")).toBeNull();
 
   account.user = null;
-  await page.reload();
-  await page.waitForFunction(() => accountExperienceReady);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await waitForAccountScope(page, "anonymous");
   expect(await readStored(page, "omwExecutionPlan")).toMatchObject(GUEST_PLAN);
   account.user = RELOGIN_USER;
-  await page.reload();
-  await page.waitForFunction(() => accountExperienceReady);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await waitForAccountScope(page, "member");
   expect(await page.evaluate(() => localStorage.getItem("onmyway:active-scope"))).toBe("user:account-a");
   await expect(page.locator("#planChoiceSheet")).toBeHidden();
   expect(await readStored(page, "omwExecutionPlan")).toBeNull();
@@ -406,7 +465,7 @@ test("이미 비운 계정에서 로그인 전 계획만 골라 지워도 양쪽
 
 test("이미 초기화한 이전 버전은 오래된 요청을 정리하고 새 게스트 계획은 제안한다", async ({ page }) => {
   const account = await seedReloginConflict(page);
-  await page.goto("/app.html?tab=plan");
+  await page.goto("/app.html?tab=plan", { waitUntil: "domcontentloaded" });
   await waitForAppReady(page);
   await expect(page.locator("#planChoiceSheet")).toBeVisible();
   // Reproduce the exact persisted fields written by the first release of '계획 비우기'.
@@ -415,14 +474,14 @@ test("이미 초기화한 이전 버전은 오래된 요청을 정리하고 새 
     savePlanBundleState({ dailyMemories: [{ id: "day", note: "보관한 기록" }], diaryTasksByDate: {} });
   });
   await page.goto("/");
-  await page.waitForFunction(() => accountExperienceReady);
+  await waitForAccountScope(page, "member");
   await expect(page.locator("#planChoiceSheet")).toBeHidden();
   expect(await page.evaluate(() => localStorage.getItem("onmyway:pending-plan-choice"))).toBeNull();
   expect(await page.evaluate(() => getExecutionState().dailyMemories[0].note)).toBe("보관한 기록");
 
   account.user = null;
-  await page.reload();
-  await page.waitForFunction(() => accountExperienceReady);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await waitForAccountScope(page, "anonymous");
   expect(await readStored(page, "omwExecutionPlan")).toMatchObject(GUEST_PLAN);
   await page.evaluate(() => writeExecutionPlan({ goal: "새로 만든 목표", planId: "new-guest", createdAt: new Date().toISOString() }));
   account.user = RELOGIN_USER;
@@ -440,7 +499,7 @@ test("목표 없이 일기만 쓰던 계정도 로그인 전에 만든 계획을
   await expect(page.locator("#memorySaveHint")).toContainText("저장 완료");
   account.user = null;
   await page.goto("/");
-  await page.waitForFunction(() => accountExperienceReady);
+  await waitForAccountScope(page, "anonymous");
   await page.evaluate((plan) => writeExecutionPlan(plan), GUEST_PLAN);
   account.user = RELOGIN_USER;
   await page.reload();

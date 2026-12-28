@@ -5,6 +5,8 @@ import {
   createSessionToken,
   verifySessionToken,
   handleAccountApi,
+  handlePortOneWebhook,
+  applySuccessfulPayment,
   parseCookies,
   renewDueSubscriptions,
   reconcileExternallyApprovedPayment,
@@ -14,7 +16,7 @@ import {
 } from "./auth-service.mjs";
 import { commitAiCredits, getAiCreditUsage, reserveAiCredits, startAiTrial } from "./ai-credits-service.mjs";
 import { createBillingLedger, createMemoryBillingDb } from "./billing-ledger.mjs";
-import { lookupPortOnePayment } from "./portone-billing.mjs";
+import { lookupPortOnePayment, openPortOneKey } from "./portone-billing.mjs";
 import { createAdminAuditStore, createMemoryAdminAuditDb } from "./admin-audit.mjs";
 import { PAYMENT_FAILURE_GRACE_MS, PLAN_CONFIG, resolveEffectivePlan, resolveTrialEndsAt } from "./plan-policy.mjs";
 import { describeTrial } from "./energy-ledger-client.mjs";
@@ -96,11 +98,62 @@ function context({ path, method = "GET", env = {}, store, legalStore, body = {},
   };
 }
 
-test("KG이니시스 카드를 확인한 주문만 최초 승인하고 같은 카드로 갱신·해지한다", async () => {
-  const env = testEnv({ BILLING_PROVIDER: "portone", PAYMENTS_ENABLED: "true", ALLOW_DEV_LOGIN: "true",
+const randomSecret = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
+
+function portOneTestEnv() {
+  return testEnv({ BILLING_PROVIDER: "portone", PAYMENTS_ENABLED: "true", ALLOW_DEV_LOGIN: "true",
     PORTONE_STORE_ID: "store-00000000-0000-0000-0000-000000000001",
     PORTONE_CHANNEL_KEY: "channel-key-00000000-0000-0000-0000-000000000002",
-    PORTONE_CHANNEL_MODE: "test", PORTONE_API_SECRET: "fixture-only" });
+    PORTONE_CHANNEL_MODE: "test", PORTONE_API_SECRET: "fixture-only",
+    PORTONE_KEY_ENCRYPTION_SECRET: randomSecret(), PORTONE_WEBHOOK_SECRET: "whsec_" + randomSecret() });
+}
+
+async function signedWebhook(env, data, { type = "Transaction.Paid", time = Math.floor(Date.now() / 1000), id = "fixture" } = {}) {
+  const raw = JSON.stringify({ type, data: { storeId: env.PORTONE_STORE_ID, ...data } });
+  const bytes = Uint8Array.from(atob(env.PORTONE_WEBHOOK_SECRET.slice(6)), ch => ch.charCodeAt(0));
+  const key = await crypto.subtle.importKey("raw", bytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode([id, time, raw].join(".")));
+  const headers = new Headers({ "webhook-id": id, "webhook-timestamp": String(time),
+    "webhook-signature": "v1," + btoa(String.fromCharCode(...new Uint8Array(signature))) });
+  return { raw, headers };
+}
+
+test("KG이니시스 결제 월말은 한국 시간 기준으로 다음 달의 마지막 날에 맞춘다", () => {
+  const user = { billingProvider: "portone" };
+  const approvedAt = "2027-01-31T00:30:00+09:00";
+  applySuccessfulPayment(user, { orderId: "test", approvedAt }, Date.parse(approvedAt));
+  assert.equal(user.currentPeriodEnd, Date.parse("2027-02-28T00:30:00+09:00"));
+});
+
+test("KG이니시스의 결제 설정과 서명 검증은 테스트·운영 환경 및 상점을 구분한다", async () => {
+  const env = { ...portOneTestEnv(), USERS_KV: {}, ASSETS: { fetch: () => new Response("<html><head></head></html>", { headers: { "Content-Type": "text/html" } }) } };
+  const origin = "https://example.test";
+  const home = async (changes = {}, path = "/") => worker.fetch(new Request(origin + path), { ...env, ...changes });
+  for (const changes of [{ BILLING_DB: null }, { APP_ENV: "production" }, { PORTONE_CHANNEL_MODE: "live" },
+    { PORTONE_WEBHOOK_SECRET: "" }, { PORTONE_KEY_ENCRYPTION_SECRET: "short" }, { PORTONE_API_SECRET: "" },
+    { APP_ENV: "preview" }, { PAYMENTS_ENABLED: "false" }, { BILLING_PROVIDER: "unsupported" }]) {
+    assert.equal((await (await home(changes, "/api/health")).json()).services.payments, false);
+    assert.doesNotMatch((await home(changes)).headers.get("content-security-policy"), /portone/);
+  }
+  assert.equal((await (await home({}, "/api/health")).json()).services.payments, true);
+  assert.match((await home()).headers.get("content-security-policy"), /cdn\.portone\.io\/v2\/browser-sdk\.js/);
+  assert.doesNotMatch((await home({}, "/privacy")).headers.get("content-security-policy"), /portone/);
+  const callback = await home({ APP_ENV: "production", PORTONE_CHANNEL_MODE: "live" }, "/app.html?billing=portone&billingKey=fixture");
+  assert.equal(callback.headers.get("cache-control"), "no-store");
+  assert.doesNotMatch(await callback.text(), /cloudflareinsights/);
+  const path = origin + "/api/billing/portone/webhook";
+  const post = ({ raw, headers }) => worker.fetch(new Request(path, { method: "POST", body: raw, headers }), env);
+  const event = await signedWebhook(env, { paymentId: "omw_p1_unknown" });
+  assert.equal((await worker.fetch(new Request(path), env)).status, 405);
+  assert.equal((await post(event)).status, 204);
+  assert.equal((await post({ ...event, raw: event.raw + " " })).status, 401);
+  assert.equal((await post({ ...event, raw: "x".repeat(65537) })).status, 413);
+  assert.equal((await post(await signedWebhook(env, { storeId: "different-store" }))).status, 401);
+  assert.equal((await post(await signedWebhook(env, {}, { time: Math.floor(Date.now() / 1000) - 360 }))).status, 401);
+});
+
+test("KG이니시스 카드를 확인한 주문만 최초 승인하고 같은 카드로 갱신·해지한다", async () => {
+  const env = portOneTestEnv();
   const store = memoryStore();
   const login = await handleAccountApi(context({ path: "/api/auth/dev-login", method: "POST", env, store, body: { provider: "google", name: "구독 테스트" } }));
   const cookie = login.cookies[0];
@@ -115,8 +168,10 @@ test("KG이니시스 카드를 확인한 주문만 최초 승인하고 같은 �
   const card = "billing-key-fixture-only";
   let keyOwner = "another-account";
   let keyChannel = channel;
-  let paidAt = Date.parse("2026-12-01T10:00:00Z");
+  let paidAt = Date.now();
   let dropChargeResponse = true;
+  let lookupOffline = false;
+  let postCount = 0;
   const payments = new Map();
   let deleted = false;
   const fetcher = async (href, options) => {
@@ -127,10 +182,11 @@ test("KG이니시스 카드를 확인한 주문만 최초 승인하고 같은 �
     if (url.pathname.startsWith("/billing-keys/")) {
       if (options.method === "DELETE") { deleted = true; return Response.json({ deletedAt: new Date().toISOString() }); }
       return Response.json({ status: "ISSUED", storeId: cfg.storeId, issueId: cfg.issueId, billingKey: decodeURIComponent(url.pathname.split("/").at(-1)),
-        channels: [keyChannel], customer: { id: keyOwner } });
+        channels: [keyChannel], customer: { id: keyOwner }, issuedAt: new Date().toISOString(), methods: [{ type: "BillingKeyPaymentMethodCard" }] });
     }
     const id = url.pathname.split("/")[2];
     if (options.method === "POST") {
+      postCount += 1;
       const body = JSON.parse(options.body);
       assert.equal(body.billingKey, card);
       assert.equal(body.storeId, cfg.storeId);
@@ -140,22 +196,29 @@ test("KG이니시스 카드를 확인한 주문만 최초 승인하고 같은 �
       assert.equal(body.customer.id, cfg.customerKey);
       assert.match(options.headers["Idempotency-Key"], /^"[-A-Za-z0-9_]+"$/);
       assert.ok(!payments.has(id), "one charge per period");
-      payments.set(id, { id, status: "PAID", paidAt: new Date(paidAt).toISOString(), transactionId: "receipt-" + id,
+      payments.set(id, { id, status: "PAID", method: { type: "PaymentMethodCard" }, paidAt: new Date(paidAt).toISOString(), transactionId: "receipt-" + id,
         storeId: cfg.storeId, channel, amount: body.amount, currency: "KRW", customer: body.customer, billingKey: card });
       if (dropChargeResponse) { dropChargeResponse = false; throw new Error("response lost"); }
       return Response.json({ payment: { paidAt: new Date(paidAt).toISOString() } });
     }
+    if (lookupOffline) throw new Error("lookup offline");
     return payments.has(id) ? Response.json(payments.get(id)) : Response.json({ type: "PAYMENT_NOT_FOUND" }, { status: 404 });
   };
   const activate = (billingKey, issueId = cfg.issueId) => call("activate", { method: "POST", fetcher, body: { billingKey, issueId } });
   assert.equal((await activate(card, "invalid")).status, 400);
+  assert.equal((await activate("..")).status, 400);
   await assert.rejects(activate("other-card"), { code: "PORTONE_BILLING_KEY_MISMATCH" });
   keyOwner = cfg.customerKey;
   keyChannel = { ...channel, type: "LIVE" };
   await assert.rejects(activate("wrong-channel"), { code: "PORTONE_BILLING_KEY_MISMATCH" });
   assert.equal(payments.size, 0);
   keyChannel = channel;
-  assert.equal((await activate(card)).json.user.plan, "pro");
+  const activation = await activate(card);
+  assert.equal(activation.json.user.plan, "pro");
+  assert.equal(await openPortOneKey(env, user), card);
+  assert.ok(!JSON.stringify([user, activation, env.BILLING_DB.events, ...env.BILLING_DB.orders.values()]).includes(card));
+  assert.ok(!JSON.stringify(activation).includes(user.billingKey));
+  await assert.rejects(openPortOneKey(env, { ...user, id: "other-account" }), { code: "PORTONE_KEY_UNAVAILABLE" });
   assert.equal((await activate(card)).json.alreadyActive, true);
   assert.equal(payments.size, 1);
   assert.equal((await call("status", { fetcher })).json.pending, false);
@@ -164,23 +227,62 @@ test("KG이니시스 카드를 확인한 주문만 최초 승인하고 같은 �
   assert.equal((await renewDueSubscriptions({ env, store, now: paidAt, fetcher })).renewed, 1);
   assert.equal(payments.size, 2);
   assert.ok(user.currentPeriodEnd > initialEnd);
-  const cancel = await call("cancel", { method: "POST", fetcher });
+  // 실제 승인 이후 네트워크가 끊긴 상태로 멱등 키 수명보다 긴 시간이 지나도 같은 기간에는 재청구하지 않는다.
+  paidAt = user.currentPeriodEnd;
+  dropChargeResponse = true;
+  lookupOffline = true;
+  for (const now of [paidAt, paidAt + 86400_000]) {
+    assert.equal((await renewDueSubscriptions({ env, store, now, fetcher })).retrying, 1);
+  }
+  assert.equal(user.currentPeriodEnd, paidAt);
+  assert.equal(postCount, 3);
+  assert.equal((await call("cancel", { method: "POST", fetcher })).status, 409);
+  const paymentId = user.pendingRenewalOrderId;
+  const notify = async (type = "Transaction.Paid") => {
+    const { headers, raw } = await signedWebhook(env, { paymentId }, { type });
+    return handlePortOneWebhook({ env, store, fetcher }, headers, raw);
+  };
+  assert.equal(await notify(), 503);
+  lookupOffline = false;
+  const current = payments.get(paymentId);
+  payments.set(paymentId, { ...current, amount: { total: 1 } });
+  assert.equal(await notify(), 503);
+  assert.equal(user.currentPeriodEnd, paidAt);
+  payments.set(paymentId, current);
+  assert.equal(await notify(), 204);
+  const end = user.currentPeriodEnd;
+  assert.ok(end > paidAt);
+  assert.equal(await notify(), 204);
+  assert.equal(user.currentPeriodEnd, end);
+  assert.equal(user.pendingRenewalOrderId, null);
+  assert.equal(postCount, 3);
+  for (const type of ["Transaction.Cancelled", "Transaction.PartialCancelled"]) {
+    assert.equal(await notify(type), 204);
+    assert.equal(await notify(type), 204);
+    assert.equal(env.BILLING_DB.events.filter(row => row.event_type === "review_" + type).length, 1);
+  }
+  assert.equal(user.currentPeriodEnd, end);
+  const disabled = { ...env, PAYMENTS_ENABLED: "false" };
+  assert.equal((await renewDueSubscriptions({ env: disabled, store, now: end, fetcher })).processed, 0);
+  const cancel = await call("cancel", { method: "POST", env: disabled, fetcher });
   assert.equal(cancel.status, 200);
   assert.equal(deleted, true);
   assert.equal(user.billingKey, null);
   assert.equal((await renewDueSubscriptions({ env, store, now: user.currentPeriodEnd + 1, fetcher })).renewed, 0);
-  assert.equal(payments.size, 2);
+  assert.equal(payments.size, 3);
+  assert.equal(postCount, 3);
 });
 
 test("KG이니시스 승인 조회는 주문·가격·구매자·카드·채널을 모두 검증한다", async () => {
   const env = { APP_ENV: "staging", PORTONE_CHANNEL_MODE: "test",
     PORTONE_STORE_ID: "store-00000000-0000-0000-0000-000000000001",
-    PORTONE_CHANNEL_KEY: "channel-key-00000000-0000-0000-0000-000000000002", PORTONE_API_SECRET: "fixture-only" };
+    PORTONE_CHANNEL_KEY: "channel-key-00000000-0000-0000-0000-000000000002", PORTONE_API_SECRET: "fixture-only",
+    PORTONE_KEY_ENCRYPTION_SECRET: randomSecret(), PORTONE_WEBHOOK_SECRET: "whsec_" + randomSecret() };
   const order = { orderId: "omw_p1_example", customerKey: "payer", billingKey: "registered-card", amount: PRO_PRICE_KRW };
   const channel = { key: env.PORTONE_CHANNEL_KEY, pgProvider: "INICIS_V2", type: "TEST" };
-  const paid = { status: "PAID", id: order.orderId, customer: { id: order.customerKey }, billingKey: order.billingKey,
+  const paid = { status: "PAID", method: { type: "PaymentMethodCard" }, id: order.orderId, customer: { id: order.customerKey }, billingKey: order.billingKey,
     transactionId: "receipt", storeId: env.PORTONE_STORE_ID, channel, currency: "KRW", amount: { total: order.amount }, paidAt: "2026-12-09T00:00:00Z" };
-  for (const change of [{ id: "other" }, { customer: { id: "other" } }, { billingKey: "other" }, { transactionId: "" },
+  for (const change of [{ method: { type: "PaymentMethodTransfer" } }, { id: "other" }, { customer: { id: "other" } }, { billingKey: "other" }, { transactionId: "" },
     { storeId: "other" }, { channel: { ...channel, key: "other" } }, { channel: { ...channel, type: "LIVE" } },
     { channel: { ...channel, pgProvider: "KCP" } }, { currency: "USD" }, { amount: { total: 1 } }, { paidAt: "" }]) {
     await assert.rejects(lookupPortOnePayment(env, order, async () => Response.json({ ...paid, ...change })),
@@ -1947,8 +2049,8 @@ test("Worker responses include release security headers", async () => {
   // blob: 이 빠지면 네이티브 셸의 .md 내보내기가 조용히 실패한다 (실기기 2회차, 2026-08-03).
   // 웹에서는 증상이 없어 이 테스트가 없으면 다음 CSP 정리에서 지워진다.
   assert.ok(csp.get("connect-src").includes("blob:"));
-  assert.deepEqual(csp.get("frame-src"), ["https://*.tosspayments.com", "https://checkout-service.prod.iamport.co", "https://payment-bridge.prod.iamport.co", "https://service.iamport.kr", "https://*.inicis.com"]);
-  assert.ok(scriptSources.includes("https://cdn.portone.io"));
+  assert.deepEqual(csp.get("frame-src"), ["https://*.tosspayments.com"]);
+  assert.ok(!scriptSources.some(source => source.includes("portone")));
 
   const matchesCloudflareBeaconFixture = (candidate) => {
     const url = new URL(candidate);

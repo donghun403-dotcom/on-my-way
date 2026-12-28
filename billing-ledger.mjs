@@ -151,7 +151,7 @@ function d1Adapter(db) {
     },
     async insertEvent(values) {
       return run(
-        "INSERT INTO billing_events (event_id, order_id, user_id, previous_status, new_status, event_type, metadata_json, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT INTO billing_events (event_id, order_id, user_id, previous_status, new_status, event_type, metadata_json, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(event_id) DO NOTHING",
         values.eventId, values.orderId, values.userId, values.previousStatus, values.newStatus, values.eventType, values.metadataJson, values.now,
       );
     },
@@ -204,7 +204,7 @@ function memoryAdapter(db) {
       if (!row) return;
       Object.assign(row, { status: values.status, payment_key: values.paymentKey || row.payment_key, failure_code: values.failureCode, failure_message: values.failureMessage, updated_at: values.now, completed_at: values.completedAt });
     },
-    async insertEvent(values) { db.events.push({ event_id: values.eventId, order_id: values.orderId, user_id: values.userId, previous_status: values.previousStatus, new_status: values.newStatus, event_type: values.eventType, metadata_json: values.metadataJson, created_at: values.now }); },
+    async insertEvent(values) { if (db.events.some(row => row.event_id === values.eventId)) return; db.events.push({ event_id: values.eventId, order_id: values.orderId, user_id: values.userId, previous_status: values.previousStatus, new_status: values.newStatus, event_type: values.eventType, metadata_json: values.metadataJson, created_at: values.now }); },
     async atomic(statements) { for (const statement of statements) await statement.run(); },
   };
 }
@@ -230,10 +230,12 @@ export function createBillingLedger(db) {
     return normalizeOrder(await adapter.getOrderById(assertText(orderIdValue, "orderId")));
   }
 
-  async function appendEvent({ orderId: orderIdValue, eventType, metadata = {}, now = Date.now() }) {
+  async function appendEvent({ orderId: orderIdValue, eventType, metadata = {}, deduplicationKey, now = Date.now() }) {
     const order = await getOrder(orderIdValue);
     if (!order) throw new Error("billing order not found");
-    await adapter.insertEvent(createEventValues({ order, previousStatus: order.status, newStatus: order.status, eventType: assertText(eventType, "eventType"), metadata, now }));
+    const event = createEventValues({ order, previousStatus: order.status, newStatus: order.status, eventType: assertText(eventType, "eventType"), metadata, now });
+    if (deduplicationKey) event.eventId = "evt_" + await fingerprint(JSON.stringify([order.orderId, eventType, deduplicationKey]));
+    await adapter.insertEvent(event);
   }
 
   async function transition({ orderId: orderIdValue, nextStatus, eventType, paymentKey = null, failureCode = null, failureMessage = null, now = Date.now(), metadata = {} }) {

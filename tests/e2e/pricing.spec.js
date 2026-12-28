@@ -1,6 +1,6 @@
 const { test, expect } = require("@playwright/test");
 const {
-  AI_CREDIT_COSTS,
+  FEATURE_LIMITS,
   createUsageResponse,
   expectNoHorizontalOverflow,
   formatPriceSymbol,
@@ -22,7 +22,7 @@ test("KG이니시스 결제창에 동의한 구매자 정보와 월 구독 금�
     } };
   });
   const config = { enabled: true, configured: true, provider: "portone", environment: "test",
-    customerKey: "buyer", issueId: "server-issued", storeId: "store-test", channelKey: "channel-test" };
+    nextPaymentDate: "2027-01-28", customerKey: "buyer", issueId: "server-issued", storeId: "store-test", channelKey: "channel-test" };
   await page.route("**/api/billing/config", route => route.fulfill({ json: config }));
   const activations = [];
   await page.route("**/api/billing/activate", route => {
@@ -35,12 +35,17 @@ test("KG이니시스 결제창에 동의한 구매자 정보와 월 구독 금�
   await page.locator("#billingContinueTrialButton").click();
   await expect(page.locator("#billingConfirmDialog")).toBeHidden();
   await page.locator("#pricingProCta").click();
+  await expect(page.locator("#billingNextDate")).toContainText("2027-01-28");
+  await page.getByLabel("휴대폰 번호").fill("010");
+  await page.locator("#billingConfirmButton").click();
+  await expect(page.locator("#billingConfirmDialog")).toBeVisible();
+  expect(activations).toHaveLength(0);
   await page.getByLabel("휴대폰 번호").fill("010-0000-0000");
   await page.locator("#billingConfirmButton").click();
   await expect.poll(() => activations.length).toBe(1);
   const request = await page.evaluate(() => window.__portOneRequest);
   expect(request).toMatchObject({ issueId: config.issueId, displayAmount: 3900, currency: "KRW", billingKeyMethod: "CARD", offerPeriod: { interval: "1m" },
-    channelKey: config.channelKey, customer: { id: config.customerKey, fullName: user.name, phoneNumber: "01000000000", email: user.email } });
+    channelKey: config.channelKey, customer: { customerId: config.customerKey, fullName: user.name, phoneNumber: "01000000000", email: user.email } });
   expect(new URL(request.redirectUrl).searchParams.get("issueId")).toBe(config.issueId);
   expect(activations[0]).toEqual({ billingKey: "issued-fixture", issueId: config.issueId });
   await page.goto("/app.html?billing=portone&issueId=return-id&billingKey=return-card&txType=ISSUE_BILLING_KEY");
@@ -48,6 +53,10 @@ test("KG이니시스 결제창에 동의한 구매자 정보와 월 구독 금�
   await expect.poll(() => activations.length).toBe(2);
   expect(activations[1]).toEqual({ billingKey: "return-card", issueId: "return-id" });
   expect(page.url()).not.toMatch(/return-card|return-id|txType/);
+  await page.goto("/app.html?billing=portone&issueId=cancel-id&billingKey=cancel-card&code=CANCELLED&pgMessage=declined");
+  await waitForAppReady(page);
+  expect(page.url()).not.toMatch(/billingKey|issueId|pgMessage|CANCELLED/);
+  expect(activations).toHaveLength(2);
 });
 
 async function expectWebProCtaLocked(page, proCta) {
@@ -81,21 +90,23 @@ test("비로그인 가격표는 무료·Pro 이용 조건을 표시하고 결제
   const proCard = page.locator("#pricingProCard");
   await expect(pricing).toBeVisible();
   await expect(page.locator("#pricingPolicyStatus")).toContainText("무료와 Pro 이용 안내");
+  await expect.poll(() => page.evaluate(() => document.querySelector("#pricingTitle").getBoundingClientRect().top >= document.querySelector(".site-header").getBoundingClientRect().bottom)).toBe(true);
   const proPrice = await readProPriceKRW(page);
   await expect(page.locator("#pricingFreePrice")).toHaveText("₩0");
   await expect(page.locator("#pricingProPrice")).toHaveText(formatPriceSymbol(proPrice));
   await expect(freeCard).toContainText("기간 제한 없음");
   await expect(freeCard).toContainText("글·손글씨·사진·스티커");
   await expect(freeCard).toContainText("미포함");
-  await expect(proCard.locator('[data-policy-field="monthly-credits"]')).toHaveText("250개");
-  await expect(proCard.locator('[data-policy-field="daily-limit"]')).toHaveText("30크레딧");
-
-  /* 가격표가 광고하는 행동만 값을 싣는다. 값 목록을 통째로 비교하지 않고 화면이 고른 행동의
-     값이 정책과 같은지 본다 — 표에 무엇을 싣느냐는 화면의 결정이다. */
-  const creditCosts = pricing.locator("[data-policy-cost]");
-  await expect(creditCosts).toHaveCount(5);
-  const advertised = await creditCosts.evaluateAll((nodes) => nodes.map((node) => node.dataset.policyCost));
-  await expect(creditCosts).toHaveText(advertised.map((action) => `${AI_CREDIT_COSTS[action]}크레딧`));
+  await expect(proCard).toContainText("Pro 월간 이용권");
+  await expect(proCard).toContainText("매월 자동 결제");
+  await expect(proCard).toContainText("해지하면 다음 결제부터 중단");
+  await expect(pricing).not.toContainText(/크레딧|에너지|잔량|차감|이월|충전/i);
+  const limits = pricing.locator("[data-feature-limit]");
+  await expect(limits).toHaveCount(5);
+  for (const [action, [day, month]] of Object.entries(FEATURE_LIMITS)) {
+    const unit = action === "diary_book" ? "권" : "회";
+    await expect(pricing.locator('[data-feature-limit="' + action + '"]')).toHaveText("하루 " + day + unit + " · 월 " + month + unit);
+  }
   await expect(pricing.getByText("매일 축하·위로")).toBeVisible();
 
   const aiRow = pricing.locator(".pricing-comparison-row", { hasText: "올리 AI 대화" });
@@ -109,12 +120,79 @@ test("비로그인 가격표는 무료·Pro 이용 조건을 표시하고 결제
   // 가격표에 보이는 금액은 전부 정책 값이어야 한다. 다른 숫자가 남아 있으면 여기서 걸린다.
   expect(pricingCopy.match(VISIBLE_PRICE) || []).toEqual([formatPriceSymbol(proPrice)]);
   await expectWebPaymentStateCopy(page);
+  await expect(page.locator("#pricingPlayLink")).toBeHidden();
   await expectWebProCtaLocked(page, page.locator("#pricingProCta"));
   await expectNoHorizontalOverflow(page);
   await page.locator("#pricingFreeCta").click();
   await waitForAppReady(page);
   await expect(page.locator("#memoryNote")).toBeVisible();
   diagnostics.expectClean();
+});
+
+test("웹 결제를 준비하는 동안 Play 연동이 확인될 때만 앱을 안내한다", async ({ page }) => {
+  const account = await mockAccountExperience(page);
+  await page.route("**/api/health", (route) => route.fulfill({ json: { ok: true, services: { payments: false, storeBilling: true } } }));
+  await page.goto("/#pricing");
+  await waitForBootstrap(page);
+  const play = page.locator("#pricingPlayLink");
+  await expect(play).toBeVisible();
+  await expect(play).toHaveAttribute("href", "https://play.google.com/store/apps/details?id=com.olivenrich.onmyway");
+  await expect(page.locator("#pricingProCtaStatus")).toContainText("같은 계정");
+  await expect(page.locator("#pricingProCta")).toBeHidden();
+  account.user = { id: "paid", provider: "google", name: "올리버", plan: "pro", role: "member" };
+  account.usage = createUsageResponse({ plan: "pro" });
+  await page.reload();
+  await waitForBootstrap(page);
+  await expect(page.locator("#pricingProCta")).toHaveText("현재 이용 중");
+  await expect(play).toBeHidden();
+});
+
+test("가격표에서 계절별 문구와 샘플 북을 결제나 AI 호출 없이 미리 본다", async ({ page }) => {
+  await mockAccountExperience(page);
+  const calls = [];
+  page.on("request", (r) => {
+    if (/\/api\/(ai|billing)\//.test(r.url()) && r.method() === "POST") calls.push(r.url());
+  });
+  await page.goto("/#pricing");
+  await waitForBootstrap(page);
+  for (const name of ["winter", "spring", "summer", "autumn"]) {
+    const pick = page.locator(`[data-season-preview="${name}"]`);
+    await pick.click();
+    await expect(pick).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("#seasonPostcard")).toHaveAttribute("src", `assets/diary-stationery/postcard-${name}.webp`);
+    await page.locator(".season-print img").evaluateAll((images) => Promise.all(images.map((img) => img.decode())));
+  }
+  await page.locator("#pricingProCard .diary-preview-link").click();
+  await waitForAppReady(page);
+  await expect(page.locator("#sampleBookDialog")).toBeVisible();
+  await expect(page.locator("#sampleBookNote")).toContainText("올리버");
+  await expect(page.locator("#sampleBookCta")).toHaveText("Pro 혜택 보기");
+  await expect(page).not.toHaveURL(/sample-book/);
+  expect(calls).toEqual([]);
+});
+
+test("Pro 선택 후 로그인하면 가격표로 돌아와 다시 선택할 때까지 결제를 시작하지 않는다", async ({ page }) => {
+  const account = await mockAccountExperience(page, { paymentsEnabled: true });
+  const billing = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/billing/") && r.method() === "POST") billing.push(r.url());
+  });
+  await page.route("**/api/auth/google/start**", (route) => {
+    const redirect = new URL(route.request().url()).searchParams.get("redirect");
+    account.user = { id: "pricing-login", provider: "google", name: "올리버", plan: "free", role: "member" };
+    account.usage = createUsageResponse({ plan: "free" });
+    // WebKit은 route.fulfill을 통한 302 응답을 지원하지 않는다.
+    return route.fulfill({ contentType: "text/html", body: `<script>location.replace(${JSON.stringify(redirect + "&auth=success")})</script>` });
+  });
+  await page.goto("/#pricing");
+  await waitForBootstrap(page);
+  await page.locator("#pricingProCta").click();
+  await page.locator('#authSheet [data-auth-provider="google"]').click();
+  await expect(page.locator("#pricingProCta")).toHaveText("Pro 시작하기");
+  await expect(page.locator("#pricingTitle")).toBeVisible();
+  await expect(page).toHaveURL(/\/#pricing$/);
+  await expect(page.locator("#billingConfirmButton")).toBeHidden();
+  expect(billing).toEqual([]);
 });
 
 test("무료 사용자는 AI 한도 0와 결제 비활성 CTA를 본다", async ({ page }) => {
@@ -139,8 +217,8 @@ test("무료 사용자는 AI 한도 0와 결제 비활성 CTA를 본다", async 
   await expect(page.locator("#pricingUsagePlan")).toHaveText("무료");
   await expect(page.locator("#pricingFreeCard")).toHaveAttribute("aria-current", "true");
   await expect(page.locator("#pricingFreeCta")).toHaveAttribute("href", "app.html?tab=memory");
-  await expect(page.locator('[data-policy-usage="daily.limit"]')).toHaveText("0");
-  await expect(page.locator('[data-policy-usage="monthly.limit"]')).toHaveText("0");
+  await expect(usagePanel).toContainText("무료 다이어리를 이용하고 있어요.");
+  await expect(usagePanel.locator('[role="progressbar"]')).toHaveCount(0);
 
   const proCta = page.locator("#pricingProCta");
   await expectWebProCtaLocked(page, proCta);
@@ -461,7 +539,7 @@ test("FAQ는 명확한 레이블과 네이티브 키보드 토글을 제공한�
   await expect(faq).toContainText("내보내기와 올리의 북은 어떻게 다른가요?");
   const firstDetails = faq.locator("details").first();
   const firstSummary = firstDetails.locator("summary");
-  await expect(firstSummary).toHaveAccessibleName(/AI 크레딧은 무엇인가요\?/);
+  await expect(firstSummary).toHaveAccessibleName(/Pro 월간 이용권에는 무엇이 포함되나요\?/);
   await firstSummary.focus();
   await expect(firstSummary).toBeFocused();
   await expect(firstDetails).not.toHaveAttribute("open", "");
@@ -499,9 +577,35 @@ test("원장을 읽지 못하면 잔량 자리에 숫자 대신 확인 불가를
   await page.goto("/app.html");
   await waitForAppReady(page);
 
-  await expect(page.locator("#ollieEnergyBalance")).toHaveText("확인 불가");
+  await expect(page.locator("#currentPass")).toHaveText("확인 불가");
   // 잔량처럼 읽히는 "N / M" 표기가 남아 있으면 안 된다.
-  await expect(page.locator("#ollieEnergyBalance")).not.toHaveText(/\d+\s*\/\s*\d+/);
+  await expect(page.locator("#currentPass")).not.toHaveText(/\d+\s*\/\s*\d+/);
   // 만료가 아니므로 잠금 화면은 뜨지 않는다 — 판정은 degraded에도 실려 온다.
   await expect(page.locator("#trialPaywall")).toBeHidden();
+});
+
+test("심사 화면은 비로그인 월간 이용권 안내와 카드 등록 테스트만 제공한다", async ({ page }) => {
+  await page.route("**/api/**", route => route.abort());
+  await page.addInitScript(() => {
+    window.PortOne = {
+      requestIssueBillingKey: async ({ issueName, displayAmount, billingKeyMethod, offerPeriod }) => {
+        window.testOffer = { issueName, displayAmount, billingKeyMethod, offerPeriod };
+        return { code: "CANCELLED" };
+      },
+    };
+  });
+  await page.goto("/pg-review.html");
+  await expect(page.locator("h1")).toContainText("On My Way Pro 월간 이용권");
+  await expect(page.locator("#price")).toHaveText(formatPriceWon(await readProPriceKRW(page)));
+  await expect(page.locator("main")).not.toContainText(/크레딧|충전|차감|에너지|이월/);
+  await page.locator("summary").click();
+  await expect(page.locator("#featureLimits li")).toHaveCount(6);
+  await expect(page.locator("#featureLimits")).toContainText("하루 3권 · 월 25권");
+  await page.locator("#review").click();
+  await expect(page.locator("#result")).toContainText("취소");
+  expect(await page.evaluate(() => window.testOffer)).toEqual({
+    issueName: "On My Way Pro 월간 이용권 (심사 테스트)", displayAmount: await readProPriceKRW(page),
+    billingKeyMethod: "CARD", offerPeriod: { interval: "1m" },
+  });
+  await expectNoHorizontalOverflow(page);
 });

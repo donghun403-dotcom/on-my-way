@@ -3,31 +3,31 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>On My Way - 나의 실천 다이어리</title>
+    <title>On My Way - 사진 일기 쓰기와 일정 관리</title>
     <meta
       name="description"
       content="달력에서 일정을 확인하고 실천을 체크하세요. 사진, 감정, 꾸미기로 나의 하루를 기록하는 On My Way 다이어리."
     />
     <meta name="robots" content="index,follow,max-image-preview:large" />
     <link rel="canonical" href="https://onmyway.olivenrich.com/app.html" />
-    <meta property="og:title" content="On My Way App | 오늘도 올리와 한 걸음" />
-    <meta property="og:description" content="오늘의 작은 실행을 확인하고 올리와 함께 목표를 향해 성장하세요." />
+    <meta property="og:title" content="On My Way | 사진과 한 줄로 쓰는 무료 다이어리" />
+    <meta property="og:description" content="다시 걷고 싶은 길, 오래 바라본 하늘, 또 먹고 싶은 한입. 가입 없이 사진 세 장에 한 줄을 더해 보세요." />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="On My Way" />
     <meta property="og:locale" content="ko_KR" />
     <meta property="og:url" content="https://onmyway.olivenrich.com/app.html" />
-    <meta property="og:image" content="https://onmyway.olivenrich.com/assets/og-ollie-share-v2.jpg" />
-    <meta property="og:image:url" content="https://onmyway.olivenrich.com/assets/og-ollie-share-v2.jpg" />
-    <meta property="og:image:secure_url" content="https://onmyway.olivenrich.com/assets/og-ollie-share-v2.jpg" />
+    <meta property="og:image" content="https://onmyway.olivenrich.com/assets/og-ollie-share-v3.jpg" />
+    <meta property="og:image:url" content="https://onmyway.olivenrich.com/assets/og-ollie-share-v3.jpg" />
+    <meta property="og:image:secure_url" content="https://onmyway.olivenrich.com/assets/og-ollie-share-v3.jpg" />
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="작은 별을 들고 목표를 향해 한 걸음 나아가는 올리" />
+    <meta property="og:image:alt" content="산책길과 노을 사진 옆에 꼭 안고 있는 올리와 리치" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="On My Way App | 오늘도 올리와 한 걸음" />
-    <meta name="twitter:description" content="오늘의 작은 실행을 확인하고 올리와 함께 목표를 향해 성장하세요." />
-    <meta name="twitter:image" content="https://onmyway.olivenrich.com/assets/og-ollie-share-v2.jpg" />
-    <meta name="twitter:image:alt" content="작은 별을 들고 목표를 향해 한 걸음 나아가는 올리" />
+    <meta name="twitter:title" content="On My Way | 사진과 한 줄로 쓰는 무료 다이어리" />
+    <meta name="twitter:description" content="다시 걷고 싶은 길, 오래 바라본 하늘, 또 먹고 싶은 한입. 가입 없이 사진 세 장에 한 줄을 더해 보세요." />
+    <meta name="twitter:image" content="https://onmyway.olivenrich.com/assets/og-ollie-share-v3.jpg" />
+    <meta name="twitter:image:alt" content="산책길과 노을 사진 옆에 꼭 안고 있는 올리와 리치" />
     <link rel="icon" href="assets/logo-ollie-symbol.png" type="image/png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" sizes="180x180" href="/assets/pwa/apple-touch-icon.png?v=2" />
@@ -42,7 +42,7 @@
     <link rel="preload" href="assets/fonts/pretendard/PretendardVariable.subset.90.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="assets/fonts/pretendard/pretendard-variable.css" />
     <link rel="stylesheet" href="styles.css" />
-    <link rel="preload" href="assets/ollie-action.png" as="image" />
+    <link rel="preload" href="assets/ollie-action.webp" as="image" />
   </head>
   <body class="execution-page" data-app-ready="false" data-auth-ready="false" data-auth-state="pending" data-pricing-ready="false" data-pricing-state="pending">
     <header class="execution-header">
@@ -50,12 +50,9 @@
         <img class="brand-logo" src="assets/logo-horizontal-ollie.png" alt="On My Way" />
       </a>
       <div class="execution-header-actions">
-        <div class="ollie-energy-meter" id="ollieEnergyMeter" aria-label="남은 AI 크레딧" aria-busy="true">
-          <span class="energy-leaf" aria-hidden="true">◆</span>
-          <div><small>AI 크레딧</small><strong id="ollieEnergyBalance">확인 중</strong></div>
-          <div class="ollie-energy-track" id="ollieEnergyProgress" role="progressbar" aria-label="이번 기간 AI 크레딧 사용량" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0"><span id="ollieEnergyBar" style="width: 0%"></span></div>
-          <button class="energy-charge-button" id="openEnergyCharge" type="button" aria-label="AI 크레딧 이용 안내" title="AI 크레딧 이용 안내"><span aria-hidden="true">＋</span><em>안내</em></button>
-        </div>
+        <button class="pass-info-button" id="openPassInfo" type="button" aria-label="Pro 이용권 안내" aria-haspopup="dialog">
+          <strong id="currentPass">이용권</strong> <span>안내</span>
+        </button>
         <button class="menu-toggle" id="menuToggle" type="button" aria-label="메뉴 열기" aria-expanded="false" aria-controls="appMenuDrawer">
           <span class="menu-toggle-icon" aria-hidden="true">☰</span><em>메뉴</em>
         </button>
@@ -66,7 +63,7 @@
     <aside class="app-menu-drawer" id="appMenuDrawer" aria-label="계정 메뉴" hidden>
       <div class="drawer-account" id="drawerAccount">
         <div class="drawer-guest" id="drawerGuest">
-          <img src="assets/ollie-comfort.png" alt="" />
+          <img src="assets/ollie-comfort.webp" alt="" />
           <div>
             <strong>아직 로그인 전이에요</strong>
             <p>로그인하면 계획과 기록이 계정에 안전하게 이어져요.</p>
@@ -107,7 +104,7 @@
         <button id="closePlanChoice" type="button" aria-label="나중에 고르기">×</button>
       </div>
       <div class="plan-choice-ollie">
-        <img class="mascot-art" src="assets/ollie-thinking.png" alt="" />
+        <img class="mascot-art" src="assets/ollie-thinking.webp" alt="" />
         <p id="planChoiceMessage">로그인 전에 만든 계획과 계정에 저장된 계획이 둘 다 있어요. 고른 쪽으로 이어갈게요.</p>
       </div>
       <div class="plan-choice-options">
@@ -135,7 +132,7 @@
         </div>
         <div class="auth-ollie-visual" aria-hidden="true">
           <span>반가워요!</span>
-          <img src="assets/ollie-comfort.png" alt="" />
+          <img src="assets/ollie-comfort.webp" alt="" />
         </div>
         <button class="account-sheet-close" type="button" id="closeAuthSheet" aria-label="로그인 닫기">×</button>
       </div>
@@ -191,21 +188,13 @@
       </div>
       <section class="mypage-usage-card" id="myPageUsageCard" aria-labelledby="myPageUsageTitle" aria-busy="true">
         <div class="mypage-usage-heading">
-          <div><span>AI CREDITS</span><strong id="myPageUsageTitle">AI 크레딧 사용량</strong></div>
-          <small id="myPageUsageStatus" role="status">사용량을 불러오는 중이에요.</small>
+          <div><span>PRO</span><strong id="myPageUsageTitle">내 이용권</strong></div>
+          <small id="myPageUsageStatus" role="status">이용권을 확인하고 있어요.</small>
         </div>
-        <div class="mypage-usage-row">
-          <div><span>오늘</span><strong id="myPageDailyUsage">—</strong><small id="myPageDailyReset">—</small></div>
-          <div class="mypage-usage-progress" id="myPageDailyProgress" role="progressbar" aria-label="오늘 AI 크레딧 사용량" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0"><span></span></div>
-        </div>
-        <div class="mypage-usage-row">
-          <div><span>이번 달</span><strong id="myPageMonthlyUsage">—</strong><small id="myPageMonthlyReset">—</small></div>
-          <div class="mypage-usage-progress" id="myPageMonthlyProgress" role="progressbar" aria-label="이번 달 AI 크레딧 사용량" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0"><span></span></div>
-        </div>
-
+        <div id="myPageFeatureUsage" class="pass-features"></div>
       </section>
       <ul class="mypage-benefit-list" id="myPageBenefits">
-        <li>플랜별 월간·일일 AI 크레딧</li>
+        <li>Pro 구독 기간에는 문구 상자와 올리 AI 이용 가능</li>
         <li>계획 변경은 확인 후에만 적용</li>
         <li>계획과 기록은 계정에 계속 유지</li>
       </ul>
@@ -218,12 +207,6 @@
       </nav>
       <p class="auth-sheet-terms" id="myPagePaymentNote">Pro 결제는 현재 출시 준비 중이에요. 결제 기능이 열리기 전에는 비용이 청구되지 않습니다.</p>
     </aside>
-
-    <div class="ollie-energy-warning" id="ollieEnergyWarning" role="status" aria-live="polite" hidden>
-      <span aria-hidden="true">●</span>
-      <p><strong>사용 가능한 AI 크레딧이 얼마 남지 않았어요.</strong> 다음 제공 시점을 확인하거나 플랜 안내를 살펴보세요.</p>
-      <button type="button" id="warningChargeButton">이용 안내</button>
-    </div>
 
     <main class="execution-app" id="top">
       <!-- ============ 계획 (Plan) ============ -->
@@ -427,7 +410,7 @@
             <details class="revision-advanced">
               <summary><span><strong>세부 조건 설정</strong><small>시간·요일·우선순위를 직접 정하고 싶을 때</small></span><b aria-hidden="true">＋</b></summary>
               <div class="revision-advanced-body">
-            <button class="energy-action-button" id="weeklyOptimizeButton" type="button">전체 일정 재조정 <span data-ai-credit-cost="reschedule_plan">—</span><small>크레딧</small></button>
+            <button class="pass-action-button" id="weeklyOptimizeButton" type="button">전체 일정 재조정 · Pro</button>
             <div class="revision-goal-type-row">
               <label class="revision-field" for="revisionGoalType">
                 <span>어떤 종류의 목표인가요?</span>
@@ -521,8 +504,8 @@
               rows="4"
               placeholder="예: 화·목 저녁으로 옮기고, 하루 30분 안에 끝나도록 줄여주세요."
             ></textarea>
-            <button class="plan-cta" id="regeneratePlanButton" type="button">변경안 만들기 <span class="button-energy-cost"><b data-ai-credit-cost="revise_plan">—</b>크레딧</span></button>
-            <p class="revision-safety-note">AI 크레딧은 변경안을 만들 때 사용돼요. 승인 전까지 현재 계획은 바뀌지 않아요.</p>
+            <button class="plan-cta" id="regeneratePlanButton" type="button">변경안 만들기 · Pro</button>
+            <p class="revision-safety-note">Pro에서 올리가 변경안을 제안해요. 승인 전까지 현재 계획은 바뀌지 않아요.</p>
           </div>
 
           <div class="edit-step plan-review-step" id="planReviewStep" hidden>
@@ -545,7 +528,7 @@
             기록 원본 내보내기 <small>.md</small>
           </button>
           <section class="memory-conversation-card memory-conversation-summary" id="memoryConversationSummary" aria-labelledby="memoryConversationTitle" hidden>
-            <img src="assets/ollie-comfort.png" alt="오늘 대화를 기억하는 올리" loading="lazy" />
+            <img src="assets/ollie-comfort.webp" alt="오늘 대화를 기억하는 올리" loading="lazy" />
             <div>
               <span>오늘 올리와 나눈 대화</span>
               <h2 id="memoryConversationTitle">대화에서 남은 한마디</h2>
@@ -595,7 +578,7 @@
             <summary><strong>다이어리 북</strong></summary>
           <section class="diary-book-card" id="diaryBookCard" aria-labelledby="diaryBookTitle">
             <header class="diary-book-head">
-              <img src="assets/ollie-celebrate.png" alt="" loading="lazy" />
+              <img src="assets/ollie-celebrate.webp" alt="" loading="lazy" />
               <div>
                 <small>올리 다이어리 북</small>
                 <h2 id="diaryBookTitle">한 달을 한 권으로</h2>
@@ -609,10 +592,10 @@
                 <select id="diaryBookMonth"></select>
               </label>
               <p class="diary-book-contents" id="diaryBookContents" aria-live="polite"></p>
-              <p class="diary-book-notice">이 책에는 그 달의 감정 기록과 올리와 나눈 대화가 그대로 담겨요. 만든 파일은 이 기기에 저장되고 서버에는 올라가지 않아요.</p>
+              <p class="diary-book-notice">그달의 감정 기록과 올리와 나눈 대화가 담겨요. 책은 자동 저장되지 않아요. 페이지를 닫거나 새로고침하거나 다른 책을 만들면 사라져요.</p>
               <button class="diary-book-create" id="diaryBookCreate" type="button">
                 <span>이 달을 한 권으로 만들기</span>
-                <b id="diaryBookCost"></b>
+                <b>Pro</b>
               </button>
               <p class="diary-book-status" id="diaryBookStatus" role="status" aria-live="polite"></p>
             </div>
@@ -678,7 +661,7 @@
           <div class="companion-world">
             <img class="ollie-diary-print" src="assets/diary-ollie-rich.webp" width="1080" height="608" loading="lazy" decoding="async" alt="풀밭에서 함께 일기를 쓰는 올리와 리치" />
             <div class="companion-speech">
-              <img class="mascot-art" id="companionHomeImage" src="assets/ollie-thinking.png" alt="" />
+              <img class="mascot-art" id="companionHomeImage" src="assets/ollie-thinking.webp" alt="" />
               <div><strong id="companionMoodLine">오늘 첫 걸음을 기다리고 있어요.</strong>
                 <p id="companionMessage">5분만 시작해도 우리 여정은 계속돼요.</p></div>
             </div>
@@ -693,7 +676,7 @@
               <strong id="companionRelationshipTitle"><span id="companionName">올리</span>와 이어온 시간</strong>
             </div>
             <dl>
-              <div><dt>함께한 날</dt><dd id="companionDays">1일</dd></div>
+              <div><dt>기록·실천한 날</dt><dd id="companionDays">0일</dd></div>
               <div><dt>관계 단계</dt><dd id="companionNextGrowth">새싹 친구</dd></div>
               <div><dt>관계 XP</dt><dd id="bondXpText">0 / 40 XP</dd></div>
             </dl>
@@ -702,7 +685,7 @@
           <div class="companion-xp companion-compatibility-meter" aria-hidden="true" hidden>
             <span id="companionXpBar" style="width: 0%"></span>
           </div>
-          <p class="touch-companion-hint" id="touchCompanionHint">하루 첫 쓰다듬기는 관계 XP +5 · 단계마다 새 표정과 대화, 장소가 열려요.</p>
+          <p class="touch-companion-hint" id="touchCompanionHint">오늘 첫 일기 +3 XP · 할 일 첫 완료 +10 XP · 하루 목표 모두 완료 +8 XP</p>
         </section>
 
         <details class="execution-card companion-run-card growth-detail-disclosure" id="matePanel" open>
@@ -714,12 +697,12 @@
             <ol class="ollie-growth-milestones" id="ollieGrowthMilestones" aria-label="올리 성장 단계">
               <li data-growth-count="1"><span aria-hidden="true">🍃</span><strong>첫 잎</strong><small>첫 행동 완료</small></li>
               <li data-growth-count="3"><span aria-hidden="true">🌱</span><strong>새순</strong><small>행동 3회</small></li>
-              <li data-growth-milestone><span aria-hidden="true">🫒</span><strong>첫 열매</strong><small>첫 마일스톤 완료</small></li>
+              <li data-growth-milestone><span aria-hidden="true">🫒</span><strong>첫 열매</strong><small>하루 목표 모두 완료</small></li>
               <li data-growth-recovery><span aria-hidden="true">🌈</span><strong>다시 걷기</strong><small>놓친 뒤 다시 시작</small></li>
             </ol>
             <div class="companion-run-body">
               <div class="companion-run-visual">
-                <img class="mascot-art" id="executionCompanion" src="assets/ollie-comfort.png" alt="다정하게 응원하는 올리" />
+                <img class="mascot-art" id="executionCompanion" src="assets/ollie-comfort.webp" alt="다정하게 응원하는 올리" />
                 <span class="bond-reaction" id="bondReaction" aria-hidden="true">♥ +5</span>
               </div>
               <div>
@@ -739,7 +722,7 @@
             </div>
             <section class="journey-map-card journey-map-panel" id="journeyMapCard" aria-labelledby="journeyPlaceSummary">
               <div class="journey-map-summary">
-                <div><span>지금 머무는 곳</span><strong id="journeyPlaceSummary">작은 방</strong><small id="journeyNextSummary">다음 장소까지 25% 남음</small></div>
+                <div><span>지금 머무는 곳</span><strong id="journeyPlaceSummary">작은 방</strong><small id="journeyNextSummary">목표 할 일을 정하면 여정이 시작돼요.</small></div>
                 <span class="soft-badge" id="journeyBadge">출발</span>
               </div>
               <div class="journey-story-panel">
@@ -749,13 +732,16 @@
                   <p id="journeyPlaceStory">첫 마음을 심고, 아주 작은 시작을 준비하는 포근한 공간이에요.</p>
                 </div>
                 <div class="journey-next-place">
-                  <span>다음 장소까지</span>
-                  <strong id="journeyNextText">25% 남음</strong>
-                  <div><span id="journeyNextBar" style="width: 0%"></span></div>
+                  <span id="journeyNextLabel">다음 장소까지</span>
+                  <strong id="journeyNextText">산책길</strong>
+                  <div role="progressbar" aria-label="현재 목표의 전체 실천율" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="journeyNextBar" style="width: 0%"></span></div>
                 </div>
               </div>
               <div class="journey-map" id="journeyMap" aria-label="목표 여정 지도"></div>
-              <a class="journey-pro-link" href="index.html?from=ollie#pricing">PRO · 전체 성장 여정 보기</a>
+              <div class="journey-links">
+                <button type="button" class="plan-section-link" id="journeyGoalLink" data-plan-page-link="goal">목표 할 일 보기</button>
+                <a class="journey-pro-link" href="index.html?from=ollie#pricing">Pro로 올리와 대화하기</a>
+              </div>
             </section>
           </div>
         </details>
@@ -786,7 +772,9 @@
               <button type="button" id="diaryOpenToday">오늘</button>
               <button type="button" data-diary-day-step="1" aria-label="다음 날짜">›</button>
             </div>
-            <span class="diary-day-detail" aria-hidden="true"><img id="diaryDayArt" class="diary-plate" width="1080" height="608" alt="" decoding="async" /></span>
+            <a class="diary-day-detail" href="https://www.clevelandart.org/art/1960.81" rel="noreferrer" aria-label="클리블랜드 미술관에서 〈수련 (아가판투스)〉 원작 보기">
+              <img id="diaryDayArt" class="diary-plate" width="192" height="144" alt="" decoding="async" />
+            </a>
           </header>
           <form class="memory-compose-card" id="memoryForm">
             <div class="diary-ink-tools" id="diaryInkTools" role="group" aria-label="손글씨 도구" hidden>
@@ -850,10 +838,12 @@
                   <label><input type="radio" name="stationery" value="plain" disabled /><span class="stationery-chip" data-stationery="plain">그림 엽서</span></label>
                 </fieldset>
                 <p id="diaryStationeryHint">계절 삽화와 종이 색은 무료예요. Pro에서는 날짜마다 속지 무늬도 고를 수 있어요.</p>
+                <a class="diary-preview-link" href="index.html#pricing" target="_blank" rel="noopener" hidden>Pro 꾸미기 미리보기 ↗</a>
               </details>
               <details class="diary-extra-group stationery-picker" id="diarySupplyKit">
                 <summary>문구 상자 <small>Pro</small></summary>
                 <p id="diarySupplyHint">Pro에서 엽서와 날씨 스티커, 테이프와 우표를 붙일 수 있어요.</p>
+                <a class="diary-preview-link" href="index.html#pricing" target="_blank" rel="noopener" hidden>계절별 엽서와 스티커 미리보기 ↗</a>
                 <div id="diarySupplyChoices">
                   <h3 id="diaryPostcardHeading">계절 엽서</h3>
                   <div id="diaryPostcardChoices" class="diary-sticker-grid diary-supply-choices" role="group" aria-labelledby="diaryPostcardHeading"></div>
@@ -893,7 +883,7 @@
                 <div>
                   <label class="memory-field memory-title-field" for="memoryTitle"><span>오늘의 다이어리 제목</span><input id="memoryTitle" type="text" maxlength="60" placeholder="예: 망설였지만 결국 시작한 날" /></label>
                   <div class="memory-input-grid">
-                    <label class="memory-field" for="memoryObstacle"><span>오늘 가장 방해된 것</span><select id="memoryObstacle"><option value="none">특별히 없었어요</option><option value="time">시간이 부족했어요</option><option value="energy">에너지가 부족했어요</option><option value="difficulty">과제가 너무 컸어요</option><option value="focus">집중이 흐트러졌어요</option></select></label>
+                    <label class="memory-field" for="memoryObstacle"><span>오늘 가장 방해된 것</span><select id="memoryObstacle"><option value="none">특별히 없었어요</option><option value="time">시간이 부족했어요</option><option value="energy">기운이 부족했어요</option><option value="difficulty">과제가 너무 컸어요</option><option value="focus">집중이 흐트러졌어요</option></select></label>
                     <label class="memory-field" for="memoryNextStep"><span>내일의 가장 작은 행동</span><input id="memoryNextStep" type="text" maxlength="120" placeholder="예: 단어 앱 5분 열기" /></label>
                   </div>
                 </div>
@@ -930,9 +920,20 @@
           <p class="diary-storage-note" id="diaryStorageNote"></p>
         </section>
 
-        <div class="diary-leaf diary-month-art" data-diary-panel="calendar" hidden>
+        <figure class="diary-leaf diary-month-art" data-diary-panel="calendar" hidden>
           <img id="diaryMonthArt" class="diary-plate" width="1080" height="608" alt="" loading="lazy" decoding="async" />
-        </div>
+          <figcaption class="diary-art-label">
+            <a href="https://www.clevelandart.org/art/1960.81" rel="noreferrer" aria-label="클리블랜드 미술관에서 〈수련 (아가판투스)〉 원작 보기">
+              <img data-art-original src="assets/diary-gallery/2026-12-original.webp" width="88" height="62" alt="" loading="lazy" />
+              <span class="diary-art-credit">
+                <span class="diary-art-original">원작 · 클로드 모네</span>
+                <strong data-art-title>수련 (아가판투스)</strong>
+                <span class="diary-art-source"><span data-art-date>1915–1926년경</span> · <span data-art-museum>클리블랜드 미술관</span></span>
+              </span>
+              <span class="diary-art-arrow" aria-hidden="true">원작 보기 ↗</span>
+            </a>
+          </figcaption>
+        </figure>
         <section class="diary-leaf schedule-calendar-card" id="diaryCalendarPanel" aria-labelledby="calendarMonthTitle" data-diary-panel="calendar" hidden>
           <div class="card-title compact">
             <div>
@@ -1020,12 +1021,12 @@
                 <button type="button" data-recovery-action="tomorrow">오늘은 쉬고 내일 다시 시작하기</button>
                 <button type="button" data-recovery-action="talk" data-chat-entry="recovery">올리에게 지금 상태 말하기</button>
               </div>
-              <p class="recovery-credit-note">선택한 회복 방식은 바로 일정과 기록에 남고, AI 크레딧은 사용하지 않아요.</p>
+              <p class="recovery-info-note">선택한 회복 방식은 바로 일정과 기록에 남아요.</p>
             </section>
             <details class="today-progress-details diary-coach">
               <summary>올리의 오늘 응원</summary>
               <div class="coach-card">
-                <img id="dailyCoachImage" src="assets/ollie-comfort.png" alt="" aria-hidden="true" loading="lazy" />
+                <img id="dailyCoachImage" src="assets/ollie-comfort.webp" alt="" aria-hidden="true" loading="lazy" />
                 <div>
                   <p class="eyebrow" id="dailyCoachKicker">올리의 오늘 응원</p>
                   <h3 id="dailyCoachTitle">오늘 할 수 있는 한 가지부터 시작해요.</h3>
@@ -1085,19 +1086,18 @@
     <aside class="companion-chat-sheet chat-sheet" id="companionChatSheet" role="dialog" aria-modal="true" aria-labelledby="companionChatTitle" tabindex="-1" hidden>
       <div class="sheet-handle" aria-hidden="true"></div>
 
-      <!-- ① 헤더 — 에너지 잔량을 상시 표시한다 -->
+      <!-- ① 헤더와 이용권 안내 -->
       <div class="sheet-title-row chat-header">
         <div>
           <h2 id="companionChatTitle">올리와 대화해요</h2>
           <p id="companionChatSubtitle">오늘 어땠는지 이야기해요</p>
         </div>
         <!-- 닫기가 DOM에서 먼저다 — 시트가 열릴 때 첫 초점은 다른 시트와 같이 닫기여야 한다.
-             화면에서는 row-reverse로 에너지가 왼쪽, 닫기가 오른쪽에 놓인다. -->
+             화면에서는 row-reverse로 이용 안내가 왼쪽, 닫기가 오른쪽에 놓인다. -->
         <div class="chat-header-side">
           <button id="closeCompanionChat" type="button" aria-label="대화 닫기">×</button>
-          <button class="chat-energy" id="chatEnergyBadge" type="button" aria-label="남은 에너지 안내 열기">
-            <span class="energy-leaf" aria-hidden="true">◆</span>
-            <b id="chatEnergyBalance">확인 중</b>
+          <button class="chat-pass" id="chatPassInfo" type="button" aria-label="Pro 이용 조건 열기" aria-haspopup="dialog">
+            <b id="chatPassStatus">이용 안내</b>
           </button>
         </div>
       </div>
@@ -1121,9 +1121,9 @@
       <div class="chat-body" id="chatBody">
         <label class="chat-diary-context">
           <input id="chatDiaryContext" type="checkbox" />
-          <span><strong>올리가 다이어리를 참고하도록 동의</strong><small>메시지를 보낼 때 최근 7일의 일기 일부, 할 일과 체크 상태, 최근 대화 일부를 답변 생성용으로 OpenAI에 보냅니다. 언제든 끌 수 있어요.</small></span>
+          <span><strong>올리가 다이어리를 참고하도록 동의</strong><small id="diaryConsentUpdate" hidden>참고 항목이 늘어났어요. 다시 동의하기 전까지 꺼져 있어요.</small><small>메시지를 보낼 때 최근 7일의 일기 일부·기분, 목표와 개인 일정의 이름·예정 시각·체크 상태·집중 시간, 최근 대화 일부와 현재 목표의 진도·연속 실천일을 답변 생성용으로 OpenAI에 보냅니다. 언제든 끌 수 있어요.</small></span>
         </label>
-        <!-- ② 기분 칩 — AI 호출 없음(에너지 0). 기존 에너지 체크인이 이 자리로 옮겨왔다 -->
+        <!-- ② 오늘의 기분 -->
         <div class="chat-mood" role="group" aria-label="오늘 기분">
           <span class="chat-mood-label">오늘 기분</span>
           <div class="chat-mood-options">
@@ -1136,7 +1136,7 @@
         <!-- ③ 대화 영역 — 올리는 좌, 유저는 우. 오늘의 대화가 위로 쌓인다 -->
         <div class="chat-thread" id="chatThread" role="log" aria-live="polite" aria-label="오늘 올리와 나눈 대화">
           <div class="chat-turn is-ollie is-thinking" id="companionChatThinking" hidden>
-            <img class="mascot-art chat-turn-face" id="companionChatOllieImage" src="assets/ollie-thinking.png" alt="" />
+            <img class="mascot-art chat-turn-face" id="companionChatOllieImage" src="assets/ollie-thinking.webp" alt="" />
             <div class="chat-bubble">
               <p class="chat-thinking"><i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i><span>올리가 생각하는 중</span></p>
             </div>
@@ -1147,46 +1147,37 @@
         <div class="chat-actions" id="chatActionChips" aria-label="올리가 제안한 다음 행동" hidden></div>
       </div>
 
-      <!-- ⑤ 입력창 — 에너지가 없으면 충전 안내로 전환된다 -->
+      <!-- ⑤ 입력창과 이용 상태 -->
       <div class="chat-composer" id="chatComposer">
         <label class="chat-input-label" for="companionChatInput">
-          <span class="chat-input-cost">메시지 1개 = 에너지 <b data-ai-credit-cost="companion_chat">—</b></span>
+          <span class="chat-input-label">올리와 대화 · Pro</span>
           <textarea id="companionChatInput" rows="2" aria-label="올리에게 보낼 메시지" placeholder="올리에게 하고 싶은 이야기"></textarea>
         </label>
         <button class="chat-send-button" id="sendCompanionMessage" type="button">보내기</button>
       </div>
-      <div class="chat-recharge" id="chatRecharge" role="status" hidden>
-        <p id="chatRechargeMessage">이번 달 에너지를 다 썼어요. 다음 제공일에 다시 채워져요.</p>
-        <a class="chat-recharge-link" href="index.html#pricing">Pro는 월 <span data-policy-plan="pro" data-policy-field="price-won">—</span> · 매달 에너지 <span data-policy-plan="pro" data-policy-field="monthly-credits">—</span> <b aria-hidden="true">→</b></a>
+      <div class="chat-notice" id="chatNotice" role="status" hidden>
+        <p id="chatNoticeMessage">올리와의 대화는 Pro에서 이용할 수 있어요.</p>
+        <a class="chat-notice-link" href="index.html#pricing">Pro 월간 이용권 · 월 <span data-policy-plan="pro" data-policy-field="price-won">—</span> <b aria-hidden="true">→</b></a>
       </div>
 
       <!-- ⑥ 다이어리 안내 -->
       <p class="chat-diary-note">오늘 나눈 이야기는 <strong>계획 탭의 지난 기록</strong>에서 다시 볼 수 있어요.</p>
     </aside>
 
-    <div class="sheet-overlay" id="energyChargeOverlay" hidden></div>
-    <aside class="companion-chat-sheet energy-charge-sheet" id="energyChargeSheet" role="dialog" aria-modal="true" aria-labelledby="energyChargeTitle" tabindex="-1" hidden>
+    <div class="sheet-overlay" id="passInfoOverlay" hidden></div>
+    <aside class="companion-chat-sheet pass-info-sheet" id="passInfoSheet" role="dialog" aria-modal="true" aria-labelledby="passInfoTitle" tabindex="-1" hidden>
       <div class="sheet-handle" aria-hidden="true"></div>
       <div class="sheet-title-row">
         <div>
-          <span>AI CREDITS</span>
-          <h2 id="energyChargeTitle">AI 크레딧 이용 안내</h2>
+          <span>ON MY WAY</span>
+          <h2 id="passInfoTitle">Pro 이용권 안내</h2>
         </div>
-        <button id="closeEnergyCharge" type="button" aria-label="AI 크레딧 안내 닫기">×</button>
+        <button id="closePassInfo" type="button" aria-label="이용권 안내 닫기">×</button>
       </div>
-      <div class="energy-charge-balance">
-        <span class="energy-leaf" aria-hidden="true">◆</span>
-        <div><small>이번 기간 남은 크레딧</small><strong id="energyChargeBalance">확인 중</strong></div>
-      </div>
-      <div class="energy-pack-list credit-cost-summary" aria-label="기능별 AI 크레딧">
-        <span>매일 축하·위로 <strong>0크레딧</strong></span>
-        <span>올리와 대화 <strong><b data-ai-credit-cost="companion_chat">—</b>크레딧</strong></span>
-        <span>계획 일부 수정 <strong><b data-ai-credit-cost="revise_plan">—</b>크레딧</strong></span>
-        <span>회복 계획 생성 <strong><b data-ai-credit-cost="recovery_plan">—</b>크레딧</strong></span>
-        <span>전체 일정 재조정 <strong><b data-ai-credit-cost="reschedule_plan">—</b>크레딧</strong></span>
-      </div>
-      <a class="energy-pro-link" href="index.html#pricing">무료와 Pro의 차이가 궁금하다면 <strong>플랜 비교 보기 →</strong></a>
-      <p class="chat-response" role="status">AI 크레딧은 플랜에 따라 매월 새로 제공되며 이월되지 않아요. 추가 크레딧 판매는 현재 제공하지 않습니다.</p>
+      <p class="pass-info-copy">월 <b data-policy-plan="pro" data-policy-field="price-won">—</b>에 문구 상자와 추가 속지, 올리 AI를 한 달 동안 이용해요. 매월 자동 결제되며 해지하면 다음 결제부터 중단돼요.</p>
+      <div class="pass-features" id="passFeatures" aria-label="Pro 기능별 이용 한도"></div>
+      <p class="pass-info-copy">각 기능의 한도는 한국 시간 기준 매일 자정과 매월 1일에 새로 계산해요. 7일 일정 추천과 계획 일부 수정은 합산해요.</p>
+      <a class="pass-compare-link" href="index.html#pricing">무료와 Pro 플랜 비교하기 →</a>
     </aside>
 
     <div class="sheet-overlay" id="addScheduleOverlay" hidden></div>
@@ -1267,8 +1258,8 @@
         <button type="button" data-plan-adjust-scope="remaining" aria-pressed="true">남은 계획 전체</button>
       </div>
       <div class="plan-adjust-choice">
-        <button id="planAiAdjustButton" type="button"><strong>AI로 변경안 만들기</strong><span>크레딧 사용 · 적용 전 미리보기</span></button>
-        <button id="planDirectAdjustButton" type="button"><strong>직접 편집하기</strong><span>크레딧 없음 · 범위 안 일정을 하나씩 수정</span></button>
+        <button id="planAiAdjustButton" type="button"><strong>AI로 변경안 만들기</strong><span>Pro · 적용 전 미리보기</span></button>
+        <button id="planDirectAdjustButton" type="button"><strong>직접 편집하기</strong><span>범위 안 일정을 하나씩 수정</span></button>
       </div>
     </aside>
 
@@ -1276,7 +1267,7 @@
 
     <section class="focus-mode" id="focusMode" role="dialog" aria-modal="true" aria-labelledby="focusModeTitle" tabindex="-1" hidden>
       <button id="closeFocusMode" type="button" aria-label="집중 모드 닫기">×</button>
-      <img class="mascot-art" src="assets/ollie-action.png" alt="힘차게 시작을 응원하는 올리" />
+      <img class="mascot-art" src="assets/ollie-action.webp" alt="힘차게 시작을 응원하는 올리" />
       <span class="focus-mode-kicker" id="focusModeKicker">올리랑 똑딱, 집중할 시간</span>
       <span id="focusTimer" role="timer" aria-label="집중 시간">00:00</span>
       <h2 id="focusModeTitle">지금 할 한 가지</h2>
@@ -1302,7 +1293,7 @@
 
     <div class="ollie-celebration" id="ollieCelebration" aria-hidden="true" hidden>
       <div class="ollie-celebration-card">
-        <img class="mascot-art" id="ollieCelebrationImage" src="assets/ollie-celebrate.png" alt="" />
+        <img class="mascot-art" id="ollieCelebrationImage" src="assets/ollie-celebrate.webp" alt="" />
         <b class="ollie-celebration-stamp" id="ollieCelebrationStamp">참 잘했어요</b>
         <p id="ollieCelebrationMessage"></p>
       </div>
@@ -1327,7 +1318,7 @@
         </header>
         <div class="sample-book-pages" id="sampleBookPages" aria-describedby="sampleBookTitle"></div>
         <footer class="sample-book-foot" id="sampleBookFoot">
-          <p>Pro를 시작하면 내 기록으로 이런 한 권을 만들 수 있어요. 한 권에 에너지 <b data-ai-credit-cost="diary_book">10</b>이 들어요.</p>
+          <p>Pro 이용 기간에 내 기록으로 다이어리 북을 만들 수 있어요.</p>
           <a data-pro-purchase href="index.html#pricing" id="sampleBookCta">Pro 시작하기</a>
         </footer>
       </div>
@@ -1336,16 +1327,17 @@
     <!-- 잠금을 잠시 내리고 기록을 보는 동안 떠 있는 줄. 돌아갈 길을 잃지 않게 한다. -->
     <dialog class="billing-confirm-dialog" id="billingConfirmDialog" aria-labelledby="billingConfirmTitle">
       <form method="dialog" class="billing-confirm-card">
-        <span>Pro 정기결제</span>
+        <span>Pro 월간 이용권 · 정기결제</span>
         <p id="billingTestNotice" hidden>테스트 결제입니다. 실제 금액은 청구되지 않아요.</p>
         <h2 id="billingConfirmTitle">월 <span data-policy-plan="pro" data-policy-field="price-won">—</span>으로 Pro를 시작할까요?</h2>
-        <p>오늘 첫 결제가 승인되면 Pro가 바로 시작돼요. 이후 1개월마다 자동 결제됩니다.</p>
+        <p>첫 결제 승인 즉시 문구 상자와 올리 AI를 한 달간 이용하고, 이후 매월 자동 결제돼요. AI에는 기능별 이용 한도가 적용돼요.</p>
         <p>마이페이지에서 언제든 해지할 수 있으며, 해지 후에도 결제한 기간까지 이용할 수 있어요. <a href="/terms" target="_blank" rel="noopener">이용약관·환불 안내</a></p>
         <div class="billing-contact" id="billingBuyerFields" hidden>
-          <p>포트원·KG이니시스 카드 등록에 필요한 정보입니다.</p>
-          <label>구매자 이름<input id="billingBuyerName" autocomplete="name" maxlength="80" required></label>
-          <label>휴대폰 번호<input id="billingBuyerPhone" type="tel" autocomplete="tel" inputmode="tel" placeholder="010-1234-5678" pattern="0[0-9\- ]{8,13}[0-9]" required></label>
-          <label>이메일<input id="billingBuyerEmail" type="email" autocomplete="email" maxlength="254" required></label>
+          <p id="billingNextDate"></p>
+          <p>카드 등록을 진행하면 아래 정보와 구매자 식별자가 포트원과 KG이니시스에 전달됩니다. <a href="/privacy" target="_blank" rel="noopener">개인정보 처리방침</a></p>
+          <label>구매자 이름<input id="billingBuyerName" autocomplete="name" maxlength="30" required disabled></label>
+          <label>휴대폰 번호<input id="billingBuyerPhone" type="tel" autocomplete="tel" inputmode="tel" maxlength="13" placeholder="010-1234-5678" required disabled></label>
+          <label>이메일<input id="billingBuyerEmail" type="email" autocomplete="email" maxlength="254" required disabled></label>
         </div>
         <div class="billing-confirm-actions">
           <button class="primary" id="billingConfirmButton" type="submit" value="confirm"><span data-policy-plan="pro" data-policy-field="price-won">—</span> 결제하고 Pro 시작</button>
@@ -1388,6 +1380,7 @@
             tab.classList.toggle("active", isActive);
             tab.setAttribute("aria-selected", isActive ? "true" : "false");
           });
+          if (name === "mate") renderCompanionExperience(getPlanBundle());
           if (save) {
             try {
               sessionStorage.setItem(STORAGE_KEY, name);

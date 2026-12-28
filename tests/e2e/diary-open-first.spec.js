@@ -21,7 +21,7 @@ test("처음 방문에서 목표나 가입 없이 다이어리를 펼치고 한 
   await expect(page.locator("#diaryGoalDetails")).toBeHidden();
   await expect(page.locator(".diary-page-nav button")).toHaveText(["하루", "달력"]);
   await expect(page.locator("#calendarDayDetailList li")).toHaveCount(0);
-  await expect(page.locator("#ollieEnergyMeter")).toBeHidden();
+  await expect(page.locator("#openPassInfo")).toBeHidden();
   await page.locator("#tab-plan").click();
   await expect(page.locator("#diaryGoalInput")).toBeVisible();
   await expect(page.locator("#planOverviewGoal")).toBeHidden();
@@ -296,7 +296,7 @@ test("Pro는 목표 한 줄로 7일 추천을 받고 날짜와 내용을 고친 
   await waitForAppReady(page);
   await page.getByRole("button", { name: "올리와 계획 세우기" }).click();
   await page.locator("#diaryGoalInput").fill("한 달에 한 권 읽기");
-  await expect(page.locator("#goalSaveButton")).toContainText("2크레딧");
+  await expect(page.locator("#goalSaveButton")).toContainText("추천받기 · Pro");
   await page.locator("#goalSaveButton").click();
   const rows = page.locator(".goal-week-row");
   await expect(rows).toHaveCount(2);
@@ -654,12 +654,44 @@ test("두 손가락으로 스티커와 사진의 크기와 각도를 바로 바�
   await expect(photo).toHaveCSS("--piece-angle", photoAngle);
 });
 
+test("다이어리에서 로그인할 때 날짜별 초안을 하나씩 확인하고 저장 실패 시 작성한 내용을 유지한다", async ({ page }) => {
+  await mockAccountExperience(page);
+  await page.goto("/app.html");
+  await waitForAppReady(page);
+  const login = page.locator("#diaryStorageNote button");
+  const note = page.locator("#memoryNote");
+  await note.fill("오늘 쓴 이야기");
+  await page.getByRole("button", { name: "이전 날짜", exact: true }).click();
+  await note.fill("어제 쓴 이야기");
+  await expect(login).toContainText("저장하고 로그인");
+  await login.click();
+  await expect(page.locator("#authSheet")).toBeHidden();
+  await expect(note).toHaveValue("오늘 쓴 이야기");
+  await expect(page.locator("#memorySaveHint")).toContainText("로그인 전에 이 페이지도 저장");
+  await page.evaluate(() => {
+    const save = savePlanBundleState;
+    savePlanBundleState = (state) => {
+      savePlanBundleState = save;
+      throw new Error("저장 공간이 부족해요.");
+    };
+  });
+  await login.click();
+  await expect(page.locator("#memorySaveHint")).toContainText("저장 공간이 부족");
+  await expect(page.locator("#authSheet")).toBeHidden();
+  await expect(note).toHaveValue("오늘 쓴 이야기");
+  await login.click();
+  await expect(page.locator("#authSheet")).toBeVisible();
+  expect(await page.evaluate(() => Object.fromEntries(getExecutionState().dailyMemories.map((m) => [m.diaryDate, m.note]))))
+    .toEqual({ "2026-12-04": "어제 쓴 이야기", [today]: "오늘 쓴 이야기" });
+});
+
 test("기록 가져오기가 실패하면 계정과 게스트 원본을 보존하고 재시도한다", async ({ page }) => {
   const account = await mockAccountExperience(page);
   await page.goto("/app.html");
   await waitForAppReady(page);
   await page.locator("#memoryNote").fill("잃어버리면 안 되는 첫 기록");
-  await page.locator("#memorySaveButton").click();
+  await page.locator("#diaryStorageNote button").click();
+  await expect(page.locator("#authSheet")).toBeVisible();
   account.user = { id: "retry-diary", provider: "kakao", name: "기록 사용자", email: "retry@example.com", role: "member", plan: "expired" };
   account.accountState = { omwExecutionState: JSON.stringify({ dailyMemories: [{ id: today, diaryDate: today, note: "원래 기록", mood: "proud" }] }) };
   account.revision = 3;

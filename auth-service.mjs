@@ -1,8 +1,11 @@
 import { adminActorSource, createAdminAuditStore } from "./admin-audit.mjs";
-import { ensureAiTrialAbuseMarker, getAiCreditUsage, withAiCreditUserLock } from "./ai-credits-service.mjs";
+import { ensureAiTrialAbuseMarker, withAiCreditUserLock } from "./ai-credits-service.mjs";
 import { PAYMENT_FAILURE_GRACE_MS, PLAN_CONFIG, keepOwnedDiaryDecorations, resolveEffectivePlan } from "./plan-policy.mjs";
 import { createBillingLedger, fingerprint } from "./billing-ledger.mjs";
-import { chargePortOne, deletePortOneBillingKey, lookupPortOnePayment, portOneConfig, verifyPortOneBillingKey } from "./portone-billing.mjs";
+import {
+  chargePortOne, deletePortOneBillingKey, lookupPortOnePayment, openPortOneKey,
+  portOneConfig, sealPortOneKey, verifiedPortOneEvent, verifyPortOneBillingKey,
+} from "./portone-billing.mjs";
 import {
   createEntitlementStore,
   googlePlayConfig,
@@ -357,7 +360,12 @@ export async function resolveAccountPlan(env, user) {
 }
 
 async function publicSessionUser(env, user) {
-  return user ? { ...publicUser(user), plan: await resolveAccountPlan(env, user) } : null;
+  if (!user) return null;
+  const profile = publicUser(user);
+  const plan = await resolveAccountPlan(env, user);
+  // 웹 이용권 없이 Play 구매로만 Pro가 된 경우에는 Google에서 구독을 관리한다.
+  if (!user.billingKey && profile.plan === "free" && plan === "pro") profile.billingProvider = "google_play";
+  return { ...profile, plan };
 }
 
 function publicUser(user) {
@@ -559,13 +567,13 @@ function userBillingProvider(user) {
 }
 
 async function revokeBillingKey(env, user, fetcher = fetch) {
-  if (userBillingProvider(user) === "portone") return deletePortOneBillingKey(env, user.billingKey, fetcher);
+  if (userBillingProvider(user) === "portone") return deletePortOneBillingKey(env, await openPortOneKey(env, user), fetcher);
   return tossBillingRequest(env, `/v1/billing/${encodeURIComponent(user.billingKey)}`, { method: "DELETE", fetcher });
 }
 
 // 이 서명은 같은 회원의 카드 등록에만 쓰이며 다른 계정이나 채널로 옮길 수 없다.
 async function portOneIssueId(env, user, nonce) {
-  const signature = await hmacSign(`card:${env.PORTONE_CHANNEL_KEY}:${user.id}:${user.customerKey}:${nonce}`, sessionSecret(env));
+  const signature = await hmacSign(`card:${env.PORTONE_STORE_ID}:${env.PORTONE_CHANNEL_KEY}:${PLAN_CONFIG.pro.priceKRW}:${user.id}:${user.customerKey}:${nonce}`, sessionSecret(env));
   return `${nonce}_${signature.slice(0, 16)}`;
 }
 
@@ -617,14 +625,16 @@ function timingSafeEqualText(candidate, expected) {
   return mismatch === 0;
 }
 
-function addBillingMonth(value) {
-  const date = new Date(Number(value) || Date.now());
+const KST_OFFSET = 9 * 3600_000;
+
+function addBillingMonth(value, offset = 0) {
+  const date = new Date((Number(value) || Date.now()) + offset);
   const billingDay = date.getUTCDate();
   date.setUTCDate(1);
   date.setUTCMonth(date.getUTCMonth() + 1);
   const lastDayOfBillingMonth = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
   date.setUTCDate(Math.min(billingDay, lastDayOfBillingMonth));
-  return date.getTime();
+  return date.getTime() - offset;
 }
 
 async function tossBillingRequest(env, path, { method = "POST", body, idempotencyKey = "", fetcher = fetch } = {}) {
@@ -669,7 +679,7 @@ async function ensureCustomerKey(ctx, user) {
 
 async function chargeSubscription(env, user, { orderId, idempotencyKey, fetcher = fetch }) {
   if (userBillingProvider(user) === "portone") {
-    return chargePortOne(env, { orderId, billingKey: user.billingKey, customerKey: user.customerKey, amount: PLAN_CONFIG.pro.priceKRW }, idempotencyKey, fetcher);
+    return chargePortOne(env, { orderId, billingKey: await openPortOneKey(env, user), customerKey: user.customerKey, amount: PLAN_CONFIG.pro.priceKRW }, idempotencyKey, fetcher);
   }
   return tossBillingRequest(env, `/v1/billing/${encodeURIComponent(user.billingKey)}`, {
     fetcher,
@@ -706,7 +716,10 @@ export function validateInitialPayment(payment, { orderId, customerKey, amount }
 
 async function recoverInitialPayment(env, order, user, fetcher = fetch) {
   try {
-    if (order.orderId.startsWith("omw_p1_")) return await lookupPortOnePayment(env, { ...order, billingKey: user.billingKey }, fetcher);
+    if (order.orderId.startsWith("omw_p1_")) {
+      if (userBillingProvider(user) !== "portone") return { status: "unknown" };
+      return await lookupPortOnePayment(env, { ...order, billingKey: await openPortOneKey(env, user) }, fetcher);
+    }
     const payment = await tossBillingRequest(env, `/v1/payments/orders/${encodeURIComponent(order.orderId)}`, { method: "GET", fetcher });
     if (payment?.status === "DONE") return { status: "succeeded", payment: validateInitialPayment(payment, { orderId: order.orderId, customerKey: order.customerKey, amount: order.amount }) };
     if (["CANCELED", "ABORTED", "EXPIRED", "FAILED"].includes(payment?.status)) return { status: "failed", code: "PAYMENT_NOT_SUCCEEDED" };
@@ -730,7 +743,7 @@ export function applySuccessfulPayment(user, payment, now) {
   }
   user.proSince = user.proSince || billingStartedAt;
   user.subscriptionStatus = "active";
-  user.currentPeriodEnd = addBillingMonth(billingStartedAt);
+  user.currentPeriodEnd = addBillingMonth(billingStartedAt, userBillingProvider(user) === "portone" ? KST_OFFSET : 0);
   user.lastPaymentKey = payment.paymentKey || null;
   user.lastOrderId = payment.orderId || null;
   user.lastPaymentAt = billingStartedAt;
@@ -1152,7 +1165,9 @@ export async function handleAccountApi(ctx) {
         },
       };
     }
-    if (!PLAN_CONFIG[resolveEffectivePlan(user)].features.diaryStationery) keepSavedStationery(state, existing?.state);
+    if (state.omwExecutionState && !PLAN_CONFIG[await resolveAccountPlan(ctx.env, user)].features.diaryStationery) {
+      keepSavedStationery(state, existing?.state);
+    }
     const record = {
       userId: user.id,
       state,
@@ -1179,6 +1194,7 @@ export async function handleAccountApi(ctx) {
       return { status: 503, json: { error: "계정 삭제 저장소가 준비되지 않았습니다." } };
     }
 
+    if (portOnePending(user)) return pendingPaymentResponse();
     const hasPaymentRecord = Boolean(user.billingKey || user.lastPaymentKey || user.lastOrderId || user.lastPaymentAt);
     if (hasPaymentRecord && !ctx.legalStore) {
       return { status: 503, json: { error: "법정 보관 저장소가 준비되지 않아 지금은 탈퇴를 처리할 수 없습니다." } };
@@ -1384,6 +1400,7 @@ export async function handleAccountApi(ctx) {
         ...(config.enabled && config.provider === "portone" ? {
           provider: "portone", storeId: config.storeId, channelKey: config.channelKey,
           issueId: await portOneIssueId(ctx.env, user, randomId(10)),
+          nextPaymentDate: new Date(addBillingMonth(Date.now(), KST_OFFSET) + KST_OFFSET).toISOString().slice(0, 10),
         } : {}),
         customerKey,
         demo: demoBillingAllowed(ctx.env),
@@ -1394,6 +1411,10 @@ export async function handleAccountApi(ctx) {
   if (path === "/api/billing/status" && method === "GET") {
     const user = await currentSessionUser(ctx);
     if (!user) return { status: 401, json: { error: "로그인 후 이용할 수 있어요." } };
+    if (portOnePending(user)) {
+      await settlePortOneOrder(ctx, user, user.pendingRenewalOrderId || user.pendingOrderId);
+      return { status: 200, json: { user: await publicSessionUser(ctx.env, user), pending: portOnePending(user) } };
+    }
     if (!billingConfig(ctx.env).enabled && !user.pendingOrderId) return { status: 200, json: { user: await publicSessionUser(ctx.env, user), pending: false } };
     const ledger = billingLedger(ctx.env);
     const order = user.pendingOrderId
@@ -1435,9 +1456,12 @@ export async function handleAccountApi(ctx) {
     const issueId = String(body.issueId || "");
     if (!authKey || !customerKey || customerKey !== user.customerKey) return { status: 400, json: { error: "자동결제 인증 정보가 올바르지 않습니다." } };
     if (!config.enabled) return { status: 503, json: { error: "결제 운영 승인이 완료되지 않았습니다." } };
-    if (portOne && (authKey.length > 256 || !/^[A-Za-z0-9_-]{10}_[A-Za-z0-9_-]{16}$/.test(issueId)
-      || issueId !== await portOneIssueId(ctx.env, user, issueId.slice(0, 10)))) {
+    if (portOne && (authKey.length > 256 || /[\s/?#]/.test(authKey) || /^\.{1,2}$/.test(authKey) || !/^[A-Za-z0-9_-]{10}_[A-Za-z0-9_-]{16}$/.test(issueId)
+      || !timingSafeEqualText(issueId, await portOneIssueId(ctx.env, user, issueId.slice(0, 10))))) {
       return { status: 400, json: { error: "이 계정에서 시작한 카드 등록인지 확인할 수 없습니다." } };
+    }
+    if (user.billingKey && user.subscriptionStatus === "past_due" && (portOne || userBillingProvider(user) === "portone")) {
+      return { status: 409, json: { error: "기존 구독의 갱신을 처리하고 있습니다. 새 구독을 시작하기 전에 기존 구독을 확인해 주세요." } };
     }
     if (user.subscriptionStatus === "active" && user.billingKey) return { status: 200, json: { user: publicUser(user), alreadyActive: true } };
     if (!user.billingKey && await resolveAccountPlan(ctx.env, user) === "pro") return { status: 200, json: { user: { ...publicUser(user), plan: "pro" }, alreadyActive: true } };
@@ -1468,6 +1492,9 @@ export async function handleAccountApi(ctx) {
     };
 
     if (order.status === "succeeded") {
+      if (portOne && user.pendingOrderId !== order.orderId) {
+        return { status: 409, json: { error: "이미 처리한 카드 등록입니다. 새로 시작해 주세요." } };
+      }
       return applyLedgerSuccess({ status: "DONE", type: "BILLING", totalAmount: order.amount, currency: order.currency, orderId: order.orderId, customerKey: order.customerKey, paymentKey: order.paymentKey, approvedAt: new Date(order.completedAt).toISOString() }, true);
     }
     if (order.status === "failed") {
@@ -1478,6 +1505,11 @@ export async function handleAccountApi(ctx) {
       if (recovered.status === "succeeded") return applyLedgerSuccess(recovered.payment, true);
       if (recovered.status === "failed") {
         await ledger.markOrderFailed({ orderId: order.orderId, failureCode: recovered.code, failureMessage: "결제사 조회 결과가 완료 상태가 아닙니다.", now: Date.now() });
+        if (portOne && user.pendingOrderId === order.orderId) {
+          user.pendingOrderId = null;
+          user.subscriptionStatus = "payment_failed";
+          await store(ctx).putUser(user);
+        }
         return { status: 402, json: { error: "최초 결제가 완료되지 않았습니다.", code: recovered.code, orderId: order.orderId } };
       }
       return { status: 409, json: { error: "결제 결과를 확인하는 중입니다. 잠시 후 같은 요청을 다시 시도해 주세요.", code: "PAYMENT_RESULT_UNKNOWN", orderId: order.orderId } };
@@ -1488,7 +1520,8 @@ export async function handleAccountApi(ctx) {
     }
     user.pendingOrderId = order.orderId;
     user.subscriptionStatus = "pending";
-    await store(ctx).putUser(user);
+    // 포트원에서는 검증된 카드와 주문을 함께 저장해야 미확인 주문을 대조할 수 있다.
+    if (!portOne) await store(ctx).putUser(user);
 
     let chargeStarted = false;
     try {
@@ -1502,8 +1535,8 @@ export async function handleAccountApi(ctx) {
         });
       if (!issued.billingKey) throw paymentValidationError("BILLING_KEY_MISSING", "빌링키를 발급받지 못했습니다.");
       if (issued.customerKey && issued.customerKey !== account.customerKey) throw paymentValidationError("BILLING_CUSTOMER_MISMATCH", "빌링키의 customerKey가 현재 사용자와 일치하지 않습니다.");
+      user.billingKey = portOne ? await sealPortOneKey(ctx.env, user, issued.billingKey) : issued.billingKey;
       user.billingProvider = portOne ? "portone" : "toss";
-      user.billingKey = issued.billingKey;
       await ledger.recordBillingKeyFingerprint({ userId: user.id, billingKeyFingerprint: await fingerprint(issued.billingKey), now: Date.now() });
       await store(ctx).putUser(user);
 
@@ -1511,12 +1544,15 @@ export async function handleAccountApi(ctx) {
       const payment = await chargeSubscription(ctx.env, user, { orderId: order.orderId, idempotencyKey: order.idempotencyKey, fetcher });
       return await applyLedgerSuccess(payment);
     } catch (error) {
-      if (portOne && !chargeStarted) error.ambiguous = false;
-      const recovered = await recoverInitialPayment(ctx.env, order, user, fetcher);
+      // 발급 검증 전에는 청구가 발생하지 않는다. 청구가 시작된 뒤에는 원거래를 확인해야 한다.
+      const ambiguous = portOne ? chargeStarted : error.ambiguous;
+      const recovered = portOne && !chargeStarted
+        ? { status: "failed" } : await recoverInitialPayment(ctx.env, order, user, fetcher);
       if (recovered.status === "succeeded") return applyLedgerSuccess(recovered.payment, true);
       const now = Date.now();
-      if (recovered.status === "failed" || !error.ambiguous) {
-        await ledger.markOrderFailed({ orderId: order.orderId, failureCode: error.code || recovered.code || "BILLING_ERROR", failureMessage: error.message, now });
+      if (recovered.status === "failed" || !ambiguous) {
+        await ledger.markOrderFailed({ orderId: order.orderId, failureCode: error.code || recovered.code || "BILLING_ERROR", failureMessage: portOne ? "카드 등록 또는 결제 확인 실패" : error.message, now });
+        if (portOne) user.pendingOrderId = null;
         user.subscriptionStatus = "payment_failed";
       } else {
         await ledger.markOrderUnknown({ orderId: order.orderId, failureCode: error.code || "BILLING_RESULT_UNKNOWN", failureMessage: "결제 결과를 확인하지 못했습니다.", now });
@@ -1524,7 +1560,7 @@ export async function handleAccountApi(ctx) {
       }
       user.paymentFailure = { code: error.code || "BILLING_ERROR", at: now };
       await store(ctx).putUser(user);
-      if (recovered.status === "failed" || !error.ambiguous) throw error;
+      if (recovered.status === "failed" || !ambiguous) throw error;
       return { status: 409, json: { error: "결제 결과를 확인하는 중입니다. 잠시 후 같은 요청을 다시 시도해 주세요.", code: "PAYMENT_RESULT_UNKNOWN", orderId: order.orderId } };
     }
   }
@@ -1532,8 +1568,11 @@ export async function handleAccountApi(ctx) {
   if (path === "/api/billing/cancel" && method === "POST") {
     const user = await currentSessionUser(ctx);
     if (!user) return { status: 401, json: { error: "로그인 후 이용할 수 있어요." } };
-    if (["pending", "payment_unknown"].includes(user.subscriptionStatus)) {
+    if (portOnePending(user) || ["pending", "payment_unknown"].includes(user.subscriptionStatus)) {
       return { status: 409, json: { error: "결제 결과를 먼저 확인해야 합니다. 새로고침 후 다시 시도하거나 고객지원에 문의해 주세요.", code: "PAYMENT_RESULT_UNKNOWN" } };
+    }
+    if (!user.billingKey && (await publicSessionUser(ctx.env, user)).billingProvider === "google_play") {
+      return { status: 409, json: { error: "Google Play에서 시작한 구독은 Google Play 정기 결제에서 해지해 주세요.", code: "MANAGE_IN_GOOGLE_PLAY" } };
     }
     if (user.billingKey && !billingConfig(ctx.env, userBillingProvider(user)).configured) {
       return { status: 503, json: { error: "결제사 해지 설정을 확인할 수 없어 구독 상태를 유지했습니다." } };
@@ -1595,10 +1634,7 @@ export async function handleAccountApi(ctx) {
     const requested = Number(ctx.url.searchParams.get("limit") || 0);
     const limit = Math.min(Math.max(requested || ADMIN_PAGE_SIZE, 1), ADMIN_PAGE_SIZE);
     const page = await store(ctx).listUsersPage({ cursor: ctx.url.searchParams.get("cursor") || undefined, limit });
-    const publicUsers = await Promise.all(page.users.map(async (member) => ({
-      ...publicUser(member),
-      aiUsage: await getAiCreditUsage({ store: store(ctx), userId: member.id }).catch(() => null),
-    })));
+    const publicUsers = page.users.map(publicUser);
     return { status: 200, json: { users: publicUsers, cursor: page.cursor ?? null, total: page.total } };
   }
 
@@ -1610,6 +1646,7 @@ export async function handleAccountApi(ctx) {
     if (!target) return { status: 404, json: { error: "회원을 찾을 수 없어요." } };
     /* 바뀌기 전 값을 여기서 붙잡는다. 아래에서 target을 제자리 수정하므로
        putUser 뒤에는 이전 값을 알 수 없다. */
+    if (body.plan && portOnePending(target)) return pendingPaymentResponse();
     const previousPlan = target.plan;
     const previousRole = target.role;
 
@@ -1667,6 +1704,97 @@ export async function handleAccountApi(ctx) {
   return null;
 }
 
+function portOnePending(user) {
+  return [user.pendingOrderId, user.pendingRenewalOrderId].some(id => id?.startsWith("omw_p1_"));
+}
+
+function pendingPaymentResponse() {
+  return { status: 409, json: { code: "PAYMENT_RESULT_UNKNOWN", error: "결제 결과를 확인한 뒤 다시 시도해 주세요." } };
+}
+
+// 갱신은 청구 전에 D1에 주문을 선점한다. 응답이 유실되면 멱등 키 만료 후에도 조회만 한다.
+async function renewPortOne(ctx, user, now) {
+  const ledger = billingLedger(ctx.env);
+  const order = await ledger.createOrReusePaymentOrder({
+    userId: user.id, customerKey: user.customerKey, purpose: "renewal", provider: "portone",
+    amount: PLAN_CONFIG.pro.priceKRW, now,
+    logicalRequestKey: `portone:${user.currentPeriodEnd}:${user.paymentRetryCount || 0}`,
+  });
+  if (order.status === "created" && !await ledger.claimPaymentOrder({ orderId: order.orderId, now })) return "unknown";
+  user.pendingRenewalOrderId = order.orderId;
+  await ctx.store.putUser(user);
+  if (order.status !== "created") return settlePortOneOrder(ctx, user, order.orderId, now);
+  let payment;
+  try {
+    payment = await chargeSubscription(ctx.env, user, { orderId: order.orderId, idempotencyKey: order.idempotencyKey, fetcher: ctx.fetcher });
+  } catch {
+    return settlePortOneOrder(ctx, user, order.orderId, now);
+  }
+  return settlePortOneOrder(ctx, user, order.orderId, now, payment);
+}
+
+async function settlePortOneOrder(ctx, user, orderId, now = Date.now(), verifiedPayment = null) {
+  const ledger = billingLedger(ctx.env);
+  const order = await ledger.getPaymentOrder(orderId);
+  if (!order || !orderId.startsWith("omw_p1_") || userBillingProvider(user) !== "portone"
+    || order.userId !== user.id || order.customerKey !== user.customerKey || order.currency !== "KRW"
+    || order.amount !== PLAN_CONFIG.pro.priceKRW || !user.billingKey) return "unknown";
+  const renewal = order.purpose === "renewal";
+  const pending = renewal ? "pendingRenewalOrderId" : "pendingOrderId";
+  if (user[pending] !== orderId) return "unknown";
+  const result = verifiedPayment ? { status: "succeeded", payment: verifiedPayment }
+    : order.status === "failed" ? { status: "failed", code: order.failureCode }
+    : await recoverInitialPayment(ctx.env, order, user, ctx.fetcher);
+  if (result.status === "succeeded") {
+    const payment = validateInitialPayment(result.payment, order);
+    await ledger.markOrderSucceeded({ orderId, paymentKey: payment.paymentKey, now: Date.parse(payment.approvedAt), metadata: { recovered: !verifiedPayment } });
+    applySuccessfulPayment(user, payment, now);
+  } else if (result.status === "failed") {
+    await ledger.markOrderFailed({ orderId, failureCode: result.code, now });
+    user[pending] = null;
+    user.paymentFailure = { code: result.code, at: now };
+    user.subscriptionStatus = "payment_failed";
+    if (renewal && result.code !== "CANCELLED") {
+      user.paymentGraceUntil ||= now + PAYMENT_FAILURE_GRACE_MS;
+      user.paymentRetryCount = (user.paymentRetryCount || 0) + 1;
+      if (user.paymentRetryCount < MAX_PAYMENT_RETRIES) {
+        user.subscriptionStatus = "past_due";
+        user.nextPaymentRetryAt = now + PAYMENT_RETRY_INTERVAL_MS;
+      } else user.nextPaymentRetryAt = null;
+    }
+  } else {
+    if (order.status === "pending") await ledger.markOrderUnknown({ orderId, failureCode: "PORTONE_PAYMENT_UNCONFIRMED", now });
+    return "unknown";
+  }
+  await ctx.store.putUser(user);
+  return result.status;
+}
+
+export async function handlePortOneWebhook(ctx, headers, raw) {
+  const { env } = ctx;
+  if (!portOneConfig(env).configured || !env.BILLING_DB || !env.PORTONE_WEBHOOK_SECRET) return 503;
+  const event = await verifiedPortOneEvent(env, headers, raw);
+  if (!event) return 401;
+  const id = event.data.paymentId;
+  if (!["Transaction.Paid", "Transaction.Failed", "Transaction.Cancelled", "Transaction.PartialCancelled"].includes(event.type)
+    || typeof id !== "string" || !id.startsWith("omw_p1_")) return 204;
+  const ledger = billingLedger(env);
+  const order = await ledger.getPaymentOrder(id);
+  if (!order) return 204;
+  // 환불은 결제 승인과 분리한다. 운영자가 원거래와 취소 내역을 대조하기 위한 기록만 남긴다.
+  if (event.type.endsWith("Cancelled") && order.status === "succeeded") {
+    await ledger.appendBillingEvent({ orderId: id, eventType: "review_" + event.type, deduplicationKey: headers.get("webhook-id"), now: Date.now() });
+    return 204;
+  }
+  if (["failed", "cancelled"].includes(order.status)) return 204;
+  const user = await ctx.store.getUser(order.userId);
+  if (!user || ![user.pendingOrderId, user.pendingRenewalOrderId].includes(id)) {
+    return order.status === "succeeded" ? 204 : 503;
+  }
+  // 서명된 메시지도 권한 부여의 근거로 직접 사용하지 않고 서버에서 거래를 다시 조회한다.
+  return await settlePortOneOrder(ctx, user, id) === "unknown" ? 503 : 204;
+}
+
 export async function renewDueSubscriptions({ env, store: userStore, now = Date.now(), fetcher = fetch }) {
   const users = await userStore.listUsers();
   let processed = 0;
@@ -1682,14 +1810,36 @@ export async function renewDueSubscriptions({ env, store: userStore, now = Date.
       processed += 1;
       continue;
     }
+    if (portOnePending(user) && user.billingKey && env.BILLING_DB) {
+      const renewal = Boolean(user.pendingRenewalOrderId);
+      processed += 1;
+      try {
+        const result = await settlePortOneOrder({ env, store: userStore, fetcher }, user, user.pendingRenewalOrderId || user.pendingOrderId, now);
+        if (result === "succeeded") { if (renewal) renewed += 1; }
+        else if (result === "failed" && user.subscriptionStatus === "payment_failed") failed += 1;
+        else retrying += 1;
+      } catch { retrying += 1; }
+      continue;
+    }
     if (!billingConfig(env, userBillingProvider(user)).enabled) continue;
     if (!["active", "past_due"].includes(user.subscriptionStatus) || !user.billingKey) continue;
     if (user.subscriptionStatus === "active" && Number(user.currentPeriodEnd || 0) > now) continue;
     if (user.subscriptionStatus === "past_due" && Number(user.nextPaymentRetryAt || 0) > now) continue;
     processed += 1;
+    if (userBillingProvider(user) === "portone") {
+      try {
+        const result = await renewPortOne({ env, store: userStore, fetcher }, user, now);
+        if (result === "succeeded") renewed += 1;
+        else if (result === "failed" && user.subscriptionStatus === "payment_failed") failed += 1;
+        else retrying += 1;
+      } catch {
+        // 주문 또는 저장소 오류는 카드 거절로 처리하지 않는다.
+        retrying += 1;
+      }
+      continue;
+    }
     // KV의 읽기가 겹쳐도 같은 기간은 같은 주문과 멱등 키로 청구한다.
-    const prefix = userBillingProvider(user) === "portone" ? "omw_p1_renew_" : "omw_renew_";
-    user.pendingRenewalOrderId = user.pendingRenewalOrderId || `${prefix}${(await fingerprint(`${user.id}:${user.customerKey}:${user.currentPeriodEnd}`)).slice(0, 40)}`;
+    user.pendingRenewalOrderId = user.pendingRenewalOrderId || `omw_renew_${(await fingerprint(`${user.id}:${user.customerKey}:${user.currentPeriodEnd}`)).slice(0, 40)}`;
     const order = { orderId: user.pendingRenewalOrderId, customerKey: user.customerKey, amount: PLAN_CONFIG.pro.priceKRW };
     await userStore.putUser(user);
     try {

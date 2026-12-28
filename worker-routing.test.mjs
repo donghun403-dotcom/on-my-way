@@ -400,6 +400,23 @@ function htmlAssets(body = "<!doctype html><html><head><title>t</title></head><b
   };
 }
 
+test("심사 전용 카드 창은 일반 페이지와 분리하고 웹 결제를 켜면 닫는다", async () => {
+  const env = { APP_ENV: "production", PAYMENTS_ENABLED: "false", ...htmlAssets() };
+  const origin = "https://onmyway.olivenrich.com";
+  const path = origin + "/pg-review.html";
+  const review = await worker.fetch(new Request(path), env);
+  assert.equal(review.status, 200);
+  assert.match(review.headers.get("content-security-policy"), /cdn\.portone\.io/);
+  assert.doesNotMatch(await review.text(), BEACON);
+  const home = await worker.fetch(new Request(origin), env);
+  assert.doesNotMatch(home.headers.get("content-security-policy"), /portone/);
+  const back = await worker.fetch(new Request(path + "?result=ignored"), env);
+  assert.equal(back.status, 303);
+  assert.equal(back.headers.get("location"), path);
+  const closed = await worker.fetch(new Request(path), { ...env, PAYMENTS_ENABLED: "true" });
+  assert.equal(closed.status, 404);
+});
+
 test("운영 환경에서만 HTML 응답의 </head> 앞에 Web Analytics 비콘을 주입한다", async () => {
   const prod = await worker.fetch(new Request("https://onmyway.olivenrich.com/"), { APP_ENV: "production", ...htmlAssets() });
   const prodHtml = await prod.text();
@@ -436,4 +453,56 @@ test("다이어리 사진의 로컬 blob 미리보기를 이미지에만 허용�
   assert.match(csp, /img-src[^;]*\bblob:/);
   assert.doesNotMatch(csp, /script-src[^;]*\bblob:/);
   assert.match(csp, /object-src 'none'/);
+});
+
+/* ---------- SNS 유입 ----------
+   2026-12-09 확인: 페이스북은 스킴 없는 주소를 http://로 연결하고, 앱 안 브라우저는 https로
+   올려 주지 않는다. 그 화면에서는 글꼴·로그인·가격 요청이 전부 다른 출처가 되어 실패했다. */
+test("운영에 http로 들어온 방문자를 같은 주소의 https로 보낸다", async () => {
+  const response = await worker.fetch(
+    new Request("http://onmyway.example/app.html?tab=memory"),
+    { APP_ENV: "production", ...htmlAssets() },
+  );
+  assert.equal(response.status, 308);
+  assert.equal(response.headers.get("location"), "https://onmyway.example/app.html?tab=memory");
+});
+
+test("운영이 아닌 환경의 http는 그대로 응답한다", async () => {
+  const response = await worker.fetch(new Request("http://127.0.0.1:8787/"), { APP_ENV: "preview", ...htmlAssets() });
+  assert.equal(response.status, 200);
+});
+
+test("SNS 방문과 첫 기록은 정해 둔 출처만 집계한다", async () => {
+  const fixture = funnelFixture();
+  for (const step of ["visit_instagram", "first_diary_facebook", "first_diary_other", "visit_other", "visit_evil"]) {
+    await worker.fetch(
+      new Request("https://onmyway.example/api/funnel", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ step }),
+      }),
+      fixture.env,
+    );
+  }
+  assert.deepEqual(
+    fixture.puts.map(({ value }) => Object.keys(JSON.parse(value))[0]),
+    ["visit_instagram", "first_diary_facebook", "first_diary_other"],
+  );
+});
+
+test("사진 시작은 기존 집계와 한 번에 저장하며 정해진 단계만 더한다", async () => {
+  const fixture = funnelFixture();
+  for (const step of ["photo_start", "visit_threads", "first_diary_threads", "pricing_viewed", "pro_cta_clicked", "photo_unknown"]) {
+    await worker.fetch(new Request("https://onmyway.example/api/funnel", {
+      method: "POST",
+      body: JSON.stringify({ step, photoStart: true }),
+    }), fixture.env);
+  }
+  assert.deepEqual(fixture.puts.map(({ value }) => JSON.parse(value)), [
+    { photo_start: 1 },
+    { visit_threads: 1 },
+    { first_diary_threads: 1, photo_first_diary: 1 },
+    { pricing_viewed: 1, photo_pricing_viewed: 1 },
+    { pro_cta_clicked: 1, photo_pro_cta_clicked: 1 },
+  ]);
 });
