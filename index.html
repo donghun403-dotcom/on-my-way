@@ -824,9 +824,16 @@
         <h2 id="billingConfirmTitle">월 <span data-policy-plan="pro" data-policy-field="price-won">—</span>으로 Pro를 시작할까요?</h2>
         <p>첫 결제 승인 즉시 문구 상자와 올리 AI를 한 달간 이용하고, 이후 매월 자동 결제돼요. AI에는 기능별 이용 한도가 적용돼요.</p>
         <p>마이페이지에서 언제든 해지할 수 있으며, 해지 후에도 결제한 기간까지 이용할 수 있어요. <a href="/terms" target="_blank" rel="noopener">이용약관·환불 안내</a></p>
+        <div class="billing-contact" id="billingBuyerFields" hidden>
+          <p id="billingNextDate"></p>
+          <p>카드 등록을 진행하면 아래 정보와 구매자 식별자가 포트원과 KG이니시스에 전달됩니다. <a href="/privacy" target="_blank" rel="noopener">개인정보 처리방침</a></p>
+          <label>구매자 이름<input id="billingBuyerName" autocomplete="name" maxlength="30" required disabled></label>
+          <label>휴대폰 번호<input id="billingBuyerPhone" type="tel" autocomplete="tel" inputmode="tel" maxlength="13" placeholder="010-1234-5678" required disabled></label>
+          <label>이메일<input id="billingBuyerEmail" type="email" autocomplete="email" maxlength="254" required disabled></label>
+        </div>
         <div class="billing-confirm-actions">
           <button class="primary" id="billingConfirmButton" type="submit" value="confirm"><span data-policy-plan="pro" data-policy-field="price-won">—</span> 결제하고 Pro 시작</button>
-          <button id="billingContinueTrialButton" type="submit" value="cancel">나중에 하기</button>
+          <button id="billingContinueTrialButton" type="submit" value="cancel" formnovalidate>나중에 하기</button>
         </div>
       </form>
     </dialog>

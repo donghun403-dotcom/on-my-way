@@ -15,6 +15,7 @@ import { EnergyLedgerObject } from "./energy-ledger-object.mjs";
 import { createEnergyLedgerClient, describeTrial } from "./energy-ledger-client.mjs";
 import {
   handleAccountApi,
+  handlePortOneWebhook,
   parseCookies,
   createKvStore,
   createLegalRetentionStore,
@@ -78,6 +79,14 @@ const REVIEW_POLICY = [
   "frame-src https://checkout-service.prod.iamport.co https://payment-bridge.prod.iamport.co https://service.iamport.kr https://*.inicis.com",
   "form-action 'self' https://*.inicis.com https://checkout-service.prod.iamport.co",
 ].join("; ");
+
+// 활성화된 웹 구독 화면에만 심사 페이지와 동일한 결제 호스트를 추가한다.
+const PORTONE_POLICY = CONTENT_SECURITY_POLICY.split("; ").map(directive => {
+  const name = directive.split(" ")[0];
+  if (!["script-src", "connect-src", "frame-src", "form-action"].includes(name)) return directive;
+  const extra = REVIEW_POLICY.split("; ").find(item => item.startsWith(name + " "));
+  return [...new Set([...directive.split(" "), ...extra.split(" ")])].join(" ");
+}).join("; ");
 
 function secureResponse(response, policy = CONTENT_SECURITY_POLICY) {
   const secured = new Response(response.body, response);
@@ -320,7 +329,7 @@ function publicAiResult(result) {
   return payload;
 }
 
-async function readBoundedJson(request, maxBytes) {
+async function readBoundedText(request, maxBytes) {
   const reader = request.body?.getReader();
   if (!reader) {
     const error = new Error("요청 형식이 올바르지 않아요.");
@@ -360,6 +369,11 @@ async function readBoundedJson(request, maxBytes) {
   } finally {
     reader.releaseLock();
   }
+  return text;
+}
+
+async function readBoundedJson(request, maxBytes) {
+  const text = await readBoundedText(request, maxBytes);
   try {
     return JSON.parse(text);
   } catch {
@@ -604,6 +618,18 @@ async function handleFetch(request, env) {
       legalStore: createLegalRetentionStore(env.LEGAL_RETENTION_KV || env.USERS_KV),
     };
 
+    if (url.pathname === "/api/billing/portone/webhook") {
+      const reply = status => new Response(null, { status, headers: { "Cache-Control": "no-store" } });
+      if (request.method !== "POST") return reply(405);
+      if (!env.USERS_KV) return reply(503);
+      try {
+        const raw = await readBoundedText(request, 64 * 1024);
+        return reply(await handlePortOneWebhook(accountContext, request.headers, raw));
+      } catch (error) {
+        return reply([400, 413].includes(error.status) ? error.status : 503);
+      }
+    }
+
     if (url.pathname === "/api/health" && request.method === "GET") {
       const billing = billingStatus(env);
       const guestAi = getGuestAiReadiness(env);
@@ -657,6 +683,10 @@ async function handleFetch(request, env) {
         if (result) return accountResultToResponse(result);
         return json({ error: "요청을 처리할 수 없어요." }, 404);
       } catch (error) {
+        if (url.pathname.startsWith("/api/billing/")) {
+          const status = [400, 402, 409, 503].includes(error.status) ? error.status : 500;
+          return json({ error: "결제 정보를 확인하지 못했어요. 구독 상태를 확인해 주세요." }, status);
+        }
         console.error("Account API failed", error);
         return json({ error: "요청 처리 중 문제가 생겼어요." }, 500);
       }
@@ -737,7 +767,18 @@ export default {
       if (url.search) return secureResponse(Response.redirect(new URL(url.pathname, url.origin), 303));
       return secureResponse(await handleFetch(request, env), REVIEW_POLICY);
     }
-    return withWebAnalytics(secureResponse(await handleFetch(request, env)), env);
+    const checkout = ["/", "/index.html", "/app", "/app.html"].includes(url.pathname)
+      && env.BILLING_PROVIDER === "portone" && billingStatus(env).enabled;
+    const billingReturn = ["/", "/index.html", "/app", "/app.html"].includes(url.pathname)
+      && (url.searchParams.has("billing") || url.searchParams.has("billingKey"));
+    // 결제 복귀 쿼리는 정적 파일 요청이나 Web Analytics로 보내지 않는다.
+    const resource = billingReturn && request.method === "GET" ? new Request(url.origin + url.pathname, request) : request;
+    const response = secureResponse(await handleFetch(resource, env), checkout ? PORTONE_POLICY : CONTENT_SECURITY_POLICY);
+    if (billingReturn) {
+      response.headers.set("Cache-Control", "no-store");
+      return response;
+    }
+    return withWebAnalytics(response, env);
   },
   async scheduled(_controller, env, ctx) {
     if (!env.USERS_KV) return;

@@ -1962,11 +1962,21 @@ function authRedirectTarget() {
   return path;
 }
 
-let tossPaymentsSdkPromise = null;
+const billingSdkLoads = new Map();
+// 카드 등록 복귀 값은 첫 비동기 요청 전에 주소에서 제거하고 한 번만 소비한다.
+let billingReturnParams = (() => {
+  const params = new URLSearchParams(location.search);
+  if (!params.has("billing") && !params.has("billingKey")) return null;
+  const clean = new URLSearchParams(params);
+  for (const key of ["billing", "billingKey", "issueId", "txType", "transactionType", "billingIssueToken",
+    "authKey", "customerKey", "code", "message", "pgCode", "pgMessage", "storeId", "paymentId", "paymentToken"]) clean.delete(key);
+  window.history.replaceState(null, "", location.pathname + (clean.size ? "?" + clean : "") + location.hash);
+  return params;
+})();
 let billingConfirmationPromise = null;
 let billingStartPromise = null;
 
-function confirmPaidSubscription(environment) {
+function confirmPaidSubscription(config) {
   const price = proPriceKRW();
   // 청구할 금액을 확인하지 못한 채로 결제 동의를 받지 않는다.
   if (price === null) {
@@ -1974,11 +1984,44 @@ function confirmPaidSubscription(environment) {
     return Promise.resolve(false);
   }
   if (!billingConfirmDialog || typeof billingConfirmDialog.showModal !== "function") {
+    if (config.provider === "portone") throw new Error("카드 등록을 위해 최신 브라우저에서 열어 주세요.");
     return Promise.resolve(window.confirm(`오늘 ${formatWonText(price)}을 결제하고 매월 자동 갱신합니다. 마이페이지에서 언제든 해지할 수 있어요. Pro를 시작할까요?`));
   }
   if (billingConfirmationPromise) return billingConfirmationPromise;
   const testNotice = billingConfirmDialog.querySelector("#billingTestNotice");
-  if (testNotice) testNotice.hidden = environment !== "test";
+  if (testNotice) testNotice.hidden = config.environment !== "test";
+  const buyerFields = billingConfirmDialog.querySelector("#billingBuyerFields");
+  const needBuyer = config.provider === "portone";
+  const nameInput = buyerFields.querySelector("#billingBuyerName");
+  const emailInput = buyerFields.querySelector("#billingBuyerEmail");
+  const phoneInput = buyerFields.querySelector("#billingBuyerPhone");
+  buyerFields.hidden = !needBuyer;
+  for (const input of buyerFields.querySelectorAll("input")) input.disabled = !needBuyer;
+  nameInput.value = needBuyer ? authUiState.user?.name || "" : "";
+  emailInput.value = needBuyer ? authUiState.user?.email || "" : "";
+  phoneInput.value = "";
+  if (needBuyer) {
+    billingConfirmDialog.querySelector("#billingNextDate").textContent =
+      config.nextPaymentDate ? "오늘 결제 시 다음 결제 예정일은 " + config.nextPaymentDate + "입니다. (한국 시간)" : "";
+  }
+  function validateBuyer(event) {
+    if (!needBuyer || event.submitter?.value !== "confirm") return;
+    const name = nameInput.value.trim();
+    const phone = phoneInput.value.replace(/[- ]/g, "");
+    const email = emailInput.value.trim();
+    if (!name || new TextEncoder().encode(name).length > 30) {
+      nameInput.setCustomValidity("구매자 이름을 30바이트 이내로 입력해 주세요.");
+    } else if (!/^01[016789][0-9]{7,8}$/.test(phone)) {
+      phoneInput.setCustomValidity("휴대폰 번호를 확인해 주세요.");
+    } else if (!/^[a-zA-Z0-9.]+@[a-zA-Z0-9.]+[.][a-zA-Z]+$/.test(email)) {
+      emailInput.setCustomValidity("이니시스에 사용할 수 있는 이메일을 입력해 주세요. 특수문자는 @와 .만 허용됩니다.");
+    } else return;
+    event.preventDefault();
+    event.target.reportValidity();
+  }
+  const clearValidation = (event) => event.target.setCustomValidity?.("");
+  billingConfirmDialog.addEventListener("submit", validateBuyer);
+  billingConfirmDialog.addEventListener("input", clearValidation);
 
   let resolveConfirmation;
   const confirmation = new Promise((resolve) => {
@@ -1987,7 +2030,17 @@ function confirmPaidSubscription(environment) {
   const handleClose = () => {
     const confirmed = billingConfirmDialog.returnValue === "confirm";
     billingConfirmationPromise = null;
-    resolveConfirmation(confirmed);
+    const buyer = confirmed && needBuyer ? {
+      fullName: nameInput.value.trim(), email: emailInput.value.trim(), phoneNumber: phoneInput.value.replace(/\D/g, ""),
+    } : confirmed;
+    billingConfirmDialog.removeEventListener("submit", validateBuyer);
+    billingConfirmDialog.removeEventListener("input", clearValidation);
+    for (const input of buyerFields.querySelectorAll("input")) {
+      input.value = "";
+      input.setCustomValidity("");
+      input.disabled = true;
+    }
+    resolveConfirmation(buyer);
   };
   billingConfirmationPromise = confirmation;
   billingConfirmDialog.returnValue = "";
@@ -1996,6 +2049,7 @@ function confirmPaidSubscription(environment) {
     billingConfirmDialog.showModal();
   } catch (error) {
     billingConfirmDialog.removeEventListener("close", handleClose);
+    handleClose();
     billingConfirmationPromise = null;
     throw error;
   }
@@ -2010,21 +2064,24 @@ function setBillingStartPending(pending) {
   });
 }
 
-function loadTossPaymentsSdk() {
-  if (typeof window.TossPayments === "function") return Promise.resolve();
-  if (tossPaymentsSdkPromise) return tossPaymentsSdkPromise;
-  tossPaymentsSdkPromise = new Promise((resolve, reject) => {
+function loadBillingSdk(portOne) {
+  const source = portOne ? "https://cdn.portone.io/v2/browser-sdk.js" : "https://js.tosspayments.com/v2/standard";
+  const loaded = () => portOne ? typeof window.PortOne?.requestIssueBillingKey === "function" : typeof window.TossPayments === "function";
+  if (loaded()) return Promise.resolve();
+  if (billingSdkLoads.has(source)) return billingSdkLoads.get(source);
+  const loading = new Promise((resolve, reject) => {
     const script = document.createElement("script");
-    script.src = "https://js.tosspayments.com/v2/standard";
+    script.src = source;
     script.async = true;
-    script.onload = () => typeof window.TossPayments === "function" ? resolve() : reject(new Error("결제 모듈을 확인하지 못했습니다."));
+    script.onload = () => loaded() ? resolve() : reject(new Error("결제 모듈을 확인하지 못했습니다."));
     script.onerror = () => reject(new Error("결제 모듈을 불러오지 못했습니다."));
     document.head.append(script);
   }).catch((error) => {
-    tossPaymentsSdkPromise = null;
+    billingSdkLoads.delete(source);
     throw error;
   });
-  return tossPaymentsSdkPromise;
+  billingSdkLoads.set(source, loading);
+  return loading;
 }
 
 async function performStartSubscription() {
@@ -2032,10 +2089,10 @@ async function performStartSubscription() {
     openAuthSheet();
     return;
   }
-  /* 셸에서는 여기서 갈라진다. 아래 토스 흐름은 앱 안에서 카드 결제를 여는 것이고,
+  /* 셸에서는 여기서 갈라진다. 아래 웹 흐름은 앱 안에서 카드 결제를 여는 것이고,
      디지털 상품에 대해서는 구글 정책 위반이다. 결제를 시작하는 입구가 여기 하나뿐이라
      (드로어·마이페이지·가격 페이지 CTA가 모두 startSubscription을 거친다) 갈림길도
-     하나면 된다 — 버튼마다 배선하면 새로 생긴 버튼이 조용히 토스로 샌다. */
+     하나면 된다 — 버튼마다 배선하면 새로 생긴 버튼이 웹 결제 경로로 샌다. */
   if (nativeBilling) {
     await startStorePurchase();
     return;
@@ -2046,7 +2103,8 @@ async function performStartSubscription() {
   }
   try {
     const config = await accountRequest("/api/billing/config");
-    if (config.enabled && config.configured && config.clientKey) {
+    const portOne = config.provider === "portone";
+    if (config.enabled && config.configured && (portOne || config.clientKey)) {
       const status = await accountRequest("/api/billing/status");
       if (status.user) authUiState.user = status.user;
       if (status.pending) throw new Error("이전 결제 결과를 확인하고 있어요. 새로고침 후 다시 확인해 주세요.");
@@ -2054,8 +2112,21 @@ async function performStartSubscription() {
         showToast("이미 Pro를 이용 중이에요.");
         return;
       }
-      if (!await confirmPaidSubscription(config.environment)) return;
-      await loadTossPaymentsSdk();
+      const confirmed = await confirmPaidSubscription(config);
+      if (!confirmed) return;
+      await loadBillingSdk(portOne);
+      if (portOne) {
+        const result = await window.PortOne.requestIssueBillingKey({
+          storeId: config.storeId, channelKey: config.channelKey, billingKeyMethod: "CARD",
+          issueId: config.issueId, issueName: "On My Way Pro 월간 이용권", displayAmount: proPriceKRW(), currency: "KRW",
+          offerPeriod: { interval: "1m" },
+          customer: { customerId: config.customerKey, ...confirmed },
+          redirectUrl: `${location.origin}/app.html?billing=portone&issueId=${encodeURIComponent(config.issueId)}`,
+        });
+        if (result?.code) throw new Error("카드 등록이 취소되었거나 완료되지 않았어요.");
+        if (result?.billingKey) await activateWebSubscription({ billingKey: result.billingKey, issueId: config.issueId });
+        return;
+      }
       if (typeof window.TossPayments !== "function") throw new Error("결제 모듈을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.");
       const tossPayments = window.TossPayments(config.clientKey);
       const payment = tossPayments.payment({ customerKey: config.customerKey });
@@ -2195,29 +2266,28 @@ function handleAuthQueryParams() {
   window.history.replaceState(null, "", `${location.pathname}${query ? `?${query}` : ""}${location.hash}`);
 }
 
+async function activateWebSubscription(body) {
+  const data = await accountRequest("/api/billing/activate", { method: "POST", body: JSON.stringify(body) });
+  authUiState.user = data.user;
+  aiUsageState = null;
+  await loadAiUsage({ force: true }).catch(() => null);
+  syncServerPlanToLocal();
+  renderAccountUi();
+  showToast(data.alreadyActive ? "이미 Pro를 이용 중이에요." : "Pro 월간 이용권을 사용할 수 있어요!");
+}
+
 async function handleBillingQueryParams() {
-  const params = new URLSearchParams(location.search);
+  const params = billingReturnParams;
+  billingReturnParams = null;
+  if (!params || nativeBilling || API_ORIGIN) return;
   const billing = params.get("billing");
-  if (!billing) return;
-  // 인증 정보는 승인 요청 동안에도 주소나 이후 페이지의 referrer에 남기지 않는다.
-  const cleanParams = new URLSearchParams(params);
-  ["billing", "authKey", "customerKey", "code", "message"].forEach((key) => cleanParams.delete(key));
-  const cleanQuery = cleanParams.toString();
-  window.history.replaceState(null, "", `${location.pathname}${cleanQuery ? `?${cleanQuery}` : ""}${location.hash}`);
   try {
     if (billing === "success") {
-      const data = await accountRequest("/api/billing/activate", {
-        method: "POST",
-        body: JSON.stringify({ authKey: params.get("authKey"), customerKey: params.get("customerKey") }),
-      });
-      authUiState.user = data.user;
-      aiUsageState = null;
-      await loadAiUsage({ force: true }).catch(() => null);
-      syncServerPlanToLocal();
-      renderAccountUi();
-      showToast(data.alreadyActive ? "이미 Pro를 이용 중이에요." : "Pro 월간 이용권을 사용할 수 있어요!");
+      await activateWebSubscription({ authKey: params.get("authKey"), customerKey: params.get("customerKey") });
+    } else if (billing === "portone" && !params.has("code") && params.get("billingKey") && params.get("issueId")) {
+      await activateWebSubscription({ billingKey: params.get("billingKey"), issueId: params.get("issueId") });
     } else {
-      showToast(params.get("message") || "결제가 취소되었어요. 다시 시도할 수 있어요.");
+      showToast("결제가 취소되었어요. 다시 시도할 수 있어요.");
     }
   } catch (error) {
     showToast(error.message);
@@ -2612,13 +2682,13 @@ function renderPricingExperience() {
     pricingProCtaStatus.textContent = offerPlay
       ? "웹 결제는 준비 중이에요. Android 앱에서 Pro를 구독하면 같은 계정으로 웹에서도 이용할 수 있어요."
       : paymentsEnabled
-      ? nativeBilling ? "구독과 결제는 Google Play가 처리해요." : "카드 결제는 토스페이먼츠가 안전하게 처리해요."
+      ? nativeBilling ? "구독과 결제는 Google Play가 처리해요." : "카드 등록 전에 월 이용료와 자동 결제 조건을 확인할 수 있어요."
       : "웹 결제가 열리기 전에는 청구되지 않아요.";
   }
   renderPricingUsage();
 }
 
-/* 셸에서는 구글 플레이가 결제 수단이다. /api/health의 payments는 웹 카드 결제(토스)
+/* 셸에서는 구글 플레이가 결제 수단이다. /api/health의 payments는 웹 카드 결제
    연동 여부라 셸에서는 항상 false이고, 그 값 하나로 CTA의 disabled를 정하면 다리가
    있어도 모든 Pro 버튼이 죽는다 — 기기에서 "안 눌린다"로 나타난 게 이것이다.
    서버가 못 떠도 다리가 있으면 결제는 된다(구매 판정은 어차피 서버 검증이 한다). */

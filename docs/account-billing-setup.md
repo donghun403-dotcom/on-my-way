@@ -2,7 +2,19 @@
 
 배포 환경의 Production·고정 Staging·PR Preview 경계와 Staging 외부 설정 절차는 [deployment-environments.md](deployment-environments.md)에 따릅니다. Staging 배포 workflow는 Worker 배포 전에 Staging D1 migration과 결제 원장 schema를 검증합니다. Production OAuth와 Worker 설정은 이 단계에서 변경하지 않습니다.
 
-애플리케이션에는 소셜 OAuth, 계정 저장·동기화, 관리자 권한과 Toss Payments 빌링 코드가 포함되어 있습니다. 다만 외부 서비스 설정이 필요하고 운영 결제는 `PAYMENTS_ENABLED=false`로 비활성화되어 있습니다. 이 문서는 설정과 출시 조건을 설명하며 실제 결제나 새 크레딧 정책의 배포 완료를 보장하지 않습니다.
+애플리케이션에는 소셜 OAuth, 계정 저장·동기화, 관리자 권한과 웹 정기결제 코드가 포함되어 있습니다. 다만 외부 서비스 설정이 필요하고 운영 결제는 `PAYMENTS_ENABLED=false`로 비활성화되어 있습니다. 이 문서는 설정과 출시 조건을 설명하며 웹 결제 개통 여부는 실제 배포 설정과 결제사 승인 내역을 함께 확인합니다.
+
+## 웹 카드 정기결제 · 포트원 V2 / KG이니시스
+
+신규 웹 구독의 연동 대상은 포트원의 KG이니시스 V2 카드 정기결제 채널이다. 결제창에서 카드 등록만 수행하고 최초 3,900원과 매월 갱신은 On My Way 서버가 청구한다. 포트원에서 별도 결제 예약을 만들면 이중으로 갱신되므로 자체 크론만 사용한다.
+
+- 포트원 가맹 신청에서 **KG이니시스 → 신용카드 정기결제(결제창)**를 선택한다. [계약·카드사 심사 절차](https://help.portone.io/content/inicis-contract)를 따른다. 운영 개통은 가맹점 심사 승인과 해당 상점 키 설정 후 가능하다.
+- 해당 환경에 `BILLING_PROVIDER=portone`, `PORTONE_STORE_ID`, `PORTONE_CHANNEL_KEY`, `PORTONE_CHANNEL_MODE`를 설정하고 V2 API Secret은 `PORTONE_API_SECRET`으로 비밀 저장소에 등록한다. 테스트는 별도 상점과 TEST 채널·`test`, 운영은 해당 운영 상점의 LIVE 채널·`live`를 사용한다. SDK의 카드 빌링키 발급을 허용하는 채널을 선택한다. 수동 승인과 포트원 구독 스케줄은 사용하지 않는다.
+- 빌링키 암호화용 `PORTONE_KEY_ENCRYPTION_SECRET`(무작위 32바이트의 Base64)과 해당 상점의 웹훅 서명 검증용 `PORTONE_WEBHOOK_SECRET`을 서버 비밀 저장소에 각각 등록한다. API 인증, 세션 서명, 암호화에 같은 키를 쓰지 않는다. 암호화 키를 교체하거나 상점·채널을 바꾸기 전에는 기존 카드의 복호화와 해지 경로를 보전한다.
+- 포트원 V2 웹훅 수신 경로는 각 환경의 `POST /api/billing/portone/webhook`이다. 결제·실패·취소·부분 취소 이벤트를 연동한다. 원문 서명과 상점 검증 후 미확정 주문은 결제사에 재조회한다. 승인 후 취소 통지는 원장에 검토 건으로만 기록한다.
+- [개통 점검표](portone-launch.md)에서 실제 작업이 남은 항목을 확인한다. 현재 고정 Staging은 Toss 테스트 키 전용이고, Production 배포 검증은 웹 결제 비활성을 강제한다.
+- 테스트 환경에서 카드 등록·첫 승인·동일 요청 재시도·다음 달 갱신·해지를 실제 테스트 채널로 확인한다. 운영 결제 배포 시에는 승인된 운영 설정에 맞춰 배포 워크플로의 비활성 검증과 `PAYMENTS_ENABLED`를 함께 전환한다. 그 전까지 운영 신규 청구는 닫혀 있다.
+- 기존 토스 구독·테스트 저장 자료는 발급한 결제사로 조회·해지한다. Google Play 결제는 앱 안의 별도 경로를 사용한다. 아래 Toss 키 관련 기록은 이전 연동에 해당한다.
 
 ## 1. 회원 저장소
 
